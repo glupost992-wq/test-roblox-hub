@@ -558,6 +558,193 @@ local function newObj(key)
     return o
 end
 
+local GuiOcclude = (function()
+    local provider = nil
+    local rects = {}
+    local nRects = 0
+
+    local function clipLineRect(x1, y1, x2, y2, l, t, r, b)
+        local dx, dy = x2 - x1, y2 - y1
+        local t0, t1 = 0, 1
+        local p, q, u
+
+        p, q = -dx, x1 - l
+        if p == 0 then
+            if q < 0 then return true, x1, y1, x2, y2 end
+        else
+            u = q / p
+            if p < 0 then if u > t1 then return true, x1, y1, x2, y2 end; if u > t0 then t0 = u end
+            else if u < t0 then return true, x1, y1, x2, y2 end; if u < t1 then t1 = u end end
+        end
+
+        p, q = dx, r - x1
+        if p == 0 then
+            if q < 0 then return true, x1, y1, x2, y2 end
+        else
+            u = q / p
+            if p < 0 then if u > t1 then return true, x1, y1, x2, y2 end; if u > t0 then t0 = u end
+            else if u < t0 then return true, x1, y1, x2, y2 end; if u < t1 then t1 = u end end
+        end
+
+        p, q = -dy, y1 - t
+        if p == 0 then
+            if q < 0 then return true, x1, y1, x2, y2 end
+        else
+            u = q / p
+            if p < 0 then if u > t1 then return true, x1, y1, x2, y2 end; if u > t0 then t0 = u end
+            else if u < t0 then return true, x1, y1, x2, y2 end; if u < t1 then t1 = u end end
+        end
+
+        p, q = dy, b - y1
+        if p == 0 then
+            if q < 0 then return true, x1, y1, x2, y2 end
+        else
+            u = q / p
+            if p < 0 then if u > t1 then return true, x1, y1, x2, y2 end; if u > t0 then t0 = u end
+            else if u < t0 then return true, x1, y1, x2, y2 end; if u < t1 then t1 = u end end
+        end
+
+        if t0 >= t1 - 1e-4 then return true, x1, y1, x2, y2 end
+        if t0 <= 0 and t1 >= 1 then
+            return false, 0, 0, 0, 0
+        elseif t0 <= 0 then
+            x1, y1 = x1 + dx * t1, y1 + dy * t1
+        elseif t1 >= 1 then
+            x2, y2 = x1 + dx * t0, y1 + dy * t0
+        else
+            if t0 >= (1 - t1) then
+                x2, y2 = x1 + dx * t0, y1 + dy * t0
+            else
+                x1, y1 = x1 + dx * t1, y1 + dy * t1
+            end
+        end
+        local ndx, ndy = x2 - x1, y2 - y1
+        if (ndx * ndx + ndy * ndy) < 2.25 then
+            return false, 0, 0, 0, 0
+        end
+        return true, x1, y1, x2, y2
+    end
+
+    local function rectHit(l, t, r, b)
+        for i = 1, nRects do
+            local rc = rects[i]
+            if l < rc.r and r > rc.l and t < rc.b and b > rc.t then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function clipSeg(x1, y1, x2, y2)
+        local vis
+        for i = 1, nRects do
+            local rc = rects[i]
+            vis, x1, y1, x2, y2 = clipLineRect(x1, y1, x2, y2, rc.l, rc.t, rc.r, rc.b)
+            if not vis then return false, 0, 0, 0, 0 end
+        end
+        return true, x1, y1, x2, y2
+    end
+
+    local M = {}
+    function M.setProvider(fn)
+        provider = fn
+    end
+    function M.beginFrame()
+        if provider then
+            provider(rects)
+            nRects = #rects
+        else
+            nRects = 0
+        end
+    end
+    function M.rectHit(l, t, r, b)
+        if nRects == 0 then return false end
+        return rectHit(l, t, r, b)
+    end
+    function M.setLine(o, p1, p2, col, thick, alpha)
+        if nRects > 0 then
+            local ok, x1, y1, x2, y2 = clipSeg(p1.X, p1.Y, p2.X, p2.Y)
+            if not ok then
+                o.Visible = false
+                return false
+            end
+            o.From = (x1 == p1.X and y1 == p1.Y) and p1 or v2(x1, y1)
+            o.To = (x2 == p2.X and y2 == p2.Y) and p2 or v2(x2, y2)
+        else
+            o.From, o.To = p1, p2
+        end
+        o.Color, o.Thickness, o.Transparency, o.Visible = col, thick, alpha, true
+        return true
+    end
+    function M.setLineXY(o, x1, y1, x2, y2, col, thick, alpha)
+        if nRects > 0 then
+            local ok
+            ok, x1, y1, x2, y2 = clipSeg(x1, y1, x2, y2)
+            if not ok then
+                o.Visible = false
+                return false
+            end
+        end
+        o.From, o.To = v2(x1, y1), v2(x2, y2)
+        o.Color, o.Thickness, o.Transparency, o.Visible = col, thick, alpha, true
+        return true
+    end
+    function M.setSquare(o, x, y, w, h, col, alpha, filled, thick)
+        if nRects > 0 and rectHit(x, y, x + w, y + h) then
+            o.Visible = false
+            return false
+        end
+        o.Position, o.Size = v2(x, y), v2(w, h)
+        o.Filled = (filled ~= false)
+        if thick ~= nil and not o.Filled then o.Thickness = thick end
+        o.Color, o.Transparency, o.Visible = col, alpha, true
+        return true
+    end
+    function M.setCircle(o, pos, rad, sides, filled, col, alpha, thick)
+        if nRects > 0 and rectHit(pos.X - rad, pos.Y - rad, pos.X + rad, pos.Y + rad) then
+            o.Visible = false
+            return false
+        end
+        o.Position, o.Radius, o.NumSides, o.Filled = pos, rad, sides, (filled ~= false)
+        if thick ~= nil then o.Thickness = thick end
+        o.Color, o.Transparency, o.Visible = col, alpha, true
+        return true
+    end
+    function M.setTriangle(o, pA, pB, pC, col, alpha, filled)
+        if nRects > 0 and rectHit(min(pA.X, pB.X, pC.X), min(pA.Y, pB.Y, pC.Y), max(pA.X, pB.X, pC.X), max(pA.Y, pB.Y, pC.Y)) then
+            o.Visible = false
+            return false
+        end
+        o.PointA, o.PointB, o.PointC = pA, pB, pC
+        o.Filled = (filled ~= false)
+        o.Color, o.Transparency, o.Visible = col, alpha, true
+        return true
+    end
+    function M.setText(o, pos, text, sz, font, col, alpha, outline, center)
+        local isCenter = (center ~= false)
+        o.Size, o.Font, o.Center, o.Outline = sz, font, isCenter, (outline ~= false)
+        if o.Text ~= text then o.Text = text end
+        if nRects > 0 then
+            local okB, tb = pcall(function() return o.TextBounds end)
+            local bw, bh
+            if okB and tb and tb.X > 0 and tb.Y > 0 then
+                bw, bh = tb.X, tb.Y
+            else
+                local nChars = select(2, text:gsub("[^\128-\191]", ""))
+                bw, bh = max(14, nChars * sz * 0.56), sz + 4
+            end
+            local l = isCenter and (pos.X - bw * 0.5) or pos.X
+            if rectHit(l - 2, pos.Y - 3, l + bw + 2, pos.Y + bh + 3) then
+                o.Visible = false
+                return false
+            end
+        end
+        o.Color, o.Transparency, o.Position, o.Visible = col, alpha, pos, true
+        return true
+    end
+    return M
+end)()
+
 local visParams = RaycastParams.new()
 local okFilter = pcall(function()
     visParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -1354,8 +1541,7 @@ local function updateAfterimages(cam, root)
                 end
                 local p = clamp((now - item.born) / item.life, 0, 1)
                 local c = sandevistanColor(p, item.style, item.customCol, item.spawnHue)
-                ln.From, ln.To = prevPt, curPt
-                ln.Color, ln.Thickness, ln.Transparency, ln.Visible = c, 1.8, (1 - p) * 0.88, true
+                GuiOcclude.setLine(ln, prevPt, curPt, c, 1.8, (1 - p) * 0.88)
             end
             prevPt = curPt
         end
@@ -1393,8 +1579,8 @@ local function setRingPair(glowArr, lineArr, idx, p1, p2, vis, col, glowCol, alp
     local ln = lineArr[idx]
     if not ln then ln = poolGet("Line") pcall(function() ln.ZIndex = 3 end) lineArr[idx] = ln end
     if vis then
-        gl.From, gl.To, gl.Color, gl.Thickness, gl.Transparency, gl.Visible = p1, p2, glowCol, thick + 3, alpha * 0.24, true
-        ln.From, ln.To, ln.Color, ln.Thickness, ln.Transparency, ln.Visible = p1, p2, col, thick, alpha, true
+        GuiOcclude.setLine(gl, p1, p2, glowCol, thick + 3, alpha * 0.24)
+        GuiOcclude.setLine(ln, p1, p2, col, thick, alpha)
     else
         gl.Visible, ln.Visible = false, false
     end
@@ -1576,8 +1762,7 @@ local function updateJumpRings(cam, char, root, humanoid)
                     local p2 = cam:WorldToViewportPoint(r.pos + v3(cx * (dRad * (1.12 + ease * 0.18)), yT, sz * (dRad * (1.12 + ease * 0.18))))
                     if p1.Z > 0.1 and p2.Z > 0.1 then
                         local sparkCol = (t < 0.25) and WHITE:Lerp(r.glowCol, t / 0.25) or r.glowCol
-                        sp.line.From, sp.line.To = v2(p1.X, p1.Y), v2(p2.X, p2.Y)
-                        sp.line.Color, sp.line.Thickness, sp.line.Transparency, sp.line.Visible = sparkCol, 1.6, alpha, true
+                        GuiOcclude.setLine(sp.line, v2(p1.X, p1.Y), v2(p2.X, p2.Y), sparkCol, 1.6, alpha)
                     else
                         sp.line.Visible = false
                     end
@@ -1606,8 +1791,8 @@ local function setHatEdge(idx, a2, b2, cEdge, cGlow, rimAlpha)
     local ln = hatLines[idx]
     if not ln then ln = poolGet("Line") pcall(function() ln.ZIndex = 19 end) hatLines[idx] = ln end
     if a2 and b2 then
-        gl.From, gl.To, gl.Color, gl.Thickness, gl.Transparency, gl.Visible = a2, b2, cGlow, 4, rimAlpha * 0.28, true
-        ln.From, ln.To, ln.Color, ln.Thickness, ln.Transparency, ln.Visible = a2, b2, cEdge, 1.5, rimAlpha, true
+        GuiOcclude.setLine(gl, a2, b2, cGlow, 4, rimAlpha * 0.28)
+        GuiOcclude.setLine(ln, a2, b2, cEdge, 1.5, rimAlpha)
     else
         gl.Visible, ln.Visible = false, false
     end
@@ -1659,8 +1844,7 @@ local function updateChinaHat(cam, char)
             local cf = isOuter and tilt1 or tilt2
             local sp = cam:WorldToViewportPoint(cf:PointToWorldSpace(v3(cos(na) * rad, 0, sin(na) * rad)))
             if sp.Z > 0.1 then
-                nd.Position, nd.Radius, nd.NumSides, nd.Filled = v2(sp.X, sp.Y), isOuter and 2.6 or 1.8, 10, true
-                nd.Color, nd.Transparency, nd.Visible = isOuter and nodeTint or col, isOuter and rimAlpha or (rimAlpha * 0.85), true
+                GuiOcclude.setCircle(nd, v2(sp.X, sp.Y), isOuter and 2.6 or 1.8, 10, true, isOuter and nodeTint or col, isOuter and rimAlpha or (rimAlpha * 0.85))
             else
                 nd.Visible = false
             end
@@ -1690,8 +1874,7 @@ local function updateChinaHat(cam, char)
             if crownBasePts[i] then
                 local _, sr = col, rimCol
                 if not isCustom then _, sr = styleColors(ch.Style, ch.Color, 1, i * 0.35) end
-                nd.Position, nd.Radius, nd.NumSides, nd.Filled = crownBasePts[i], 2.4, 10, true
-                nd.Color, nd.Transparency, nd.Visible = sr, rimAlpha, true
+                GuiOcclude.setCircle(nd, crownBasePts[i], 2.4, 10, true, sr, rimAlpha)
             else
                 nd.Visible = false
             end
@@ -1743,8 +1926,7 @@ local function updateChinaHat(cam, char)
             if crownTipPts[i] then
                 local sc, sr = col, rimCol
                 if not isCustom then sc, sr = styleColors(ch.Style, ch.Color, 1, (i - 1) * 0.4) end
-                nd.Position, nd.Radius, nd.NumSides, nd.Filled = crownTipPts[i], isMajor and 2.8 or 2.0, 10, true
-                nd.Color, nd.Transparency, nd.Visible = WHITE:Lerp(isMajor and sr or sc, 0.45), rimAlpha, true
+                GuiOcclude.setCircle(nd, crownTipPts[i], isMajor and 2.8 or 2.0, 10, true, WHITE:Lerp(isMajor and sr or sc, 0.45), rimAlpha)
             else
                 nd.Visible = false
             end
@@ -1774,8 +1956,7 @@ local function updateChinaHat(cam, char)
                     pcall(function() tri.ZIndex = 1 + rank end)
                 end
                 if p1 and p2 and pt then
-                    tri.PointA, tri.PointB, tri.PointC = pt, p1, p2
-                    tri.Filled, tri.Color, tri.Transparency, tri.Visible = true, (i % 2 == 1) and sc or sc:Lerp(sr, 0.22), fillAlpha, true
+                    GuiOcclude.setTriangle(tri, pt, p1, p2, (i % 2 == 1) and sc or sc:Lerp(sr, 0.22), fillAlpha, true)
                 else
                     tri.Visible = false
                 end
@@ -1841,8 +2022,7 @@ local function updateChinaHat(cam, char)
                 if pApex and p1 and p2 then
                     local sc, sr = col, rimCol
                     if not isCustom then sc, sr = styleColors(ch.Style, ch.Color, 1, cf.idx * 0.35) end
-                    tri.PointA, tri.PointB, tri.PointC = pApex, p1, p2
-                    tri.Filled, tri.Color, tri.Transparency, tri.Visible = true, cf.upper and sc:Lerp(sr, 0.25) or sc, fillAlpha, true
+                    GuiOcclude.setTriangle(tri, pApex, p1, p2, cf.upper and sc:Lerp(sr, 0.25) or sc, fillAlpha, true)
                 else
                     tri.Visible = false
                 end
@@ -1870,8 +2050,7 @@ local function updateChinaHat(cam, char)
             end
             local np = nodeCoords[n]
             if np then
-                nd.Position, nd.Radius, nd.NumSides, nd.Filled = np, (n == 3) and 3.0 or 2.1, 10, true
-                nd.Color, nd.Transparency, nd.Visible = WHITE:Lerp(rimCol, (n == 3) and 0.25 or 0.5), (n == 3) and (rimAlpha * 0.72) or rimAlpha, true
+                GuiOcclude.setCircle(nd, np, (n == 3) and 3.0 or 2.1, 10, true, WHITE:Lerp(rimCol, (n == 3) and 0.25 or 0.5), (n == 3) and (rimAlpha * 0.72) or rimAlpha)
             else
                 nd.Visible = false
             end
@@ -1899,8 +2078,7 @@ local function updateChinaHat(cam, char)
                 local triO = hatTris[tIdx]
                 if not triO then triO = poolGet("Triangle") pcall(function() triO.ZIndex = 2 end) hatTris[tIdx] = triO end
                 if pOut and pIn and pTip then
-                    triO.PointA, triO.PointB, triO.PointC = pTip, pOut, pIn
-                    triO.Filled, triO.Color, triO.Transparency, triO.Visible = true, col, fillAlpha, true
+                    GuiOcclude.setTriangle(triO, pTip, pOut, pIn, col, fillAlpha, true)
                 else
                     triO.Visible = false
                 end
@@ -1908,8 +2086,7 @@ local function updateChinaHat(cam, char)
                 local triI = hatTris[tIdx]
                 if not triI then triI = poolGet("Triangle") pcall(function() triI.ZIndex = 3 end) hatTris[tIdx] = triI end
                 if pMidO and pMidI and pMidT then
-                    triI.PointA, triI.PointB, triI.PointC = pMidT, pMidO, pMidI
-                    triI.Filled, triI.Color, triI.Transparency, triI.Visible = true, rimCol, clamp(fillAlpha * 0.78, 0.05, 0.85), true
+                    GuiOcclude.setTriangle(triI, pMidT, pMidO, pMidI, rimCol, clamp(fillAlpha * 0.78, 0.05, 0.85), true)
                 else
                     triI.Visible = false
                 end
@@ -1920,8 +2097,7 @@ local function updateChinaHat(cam, char)
             local nd = hatNodes[(side < 0) and 1 or 2]
             if not nd then nd = poolGet("Circle") pcall(function() nd.ZIndex = 20 end) hatNodes[(side < 0) and 1 or 2] = nd end
             if pTip then
-                nd.Position, nd.Radius, nd.NumSides, nd.Filled = pTip, 2.5, 10, true
-                nd.Color, nd.Transparency, nd.Visible = WHITE:Lerp(rimCol, 0.3), rimAlpha, true
+                GuiOcclude.setCircle(nd, pTip, 2.5, 10, true, WHITE:Lerp(rimCol, 0.3), rimAlpha)
             else
                 nd.Visible = false
             end
@@ -1959,8 +2135,7 @@ local function updateChinaHat(cam, char)
             local nd = hatNodes[ndIdx]
             if not nd then nd = poolGet("Circle") pcall(function() nd.ZIndex = 20 end) hatNodes[ndIdx] = nd end
             if pRoot then
-                nd.Position, nd.Radius, nd.NumSides, nd.Filled = pRoot, 2.7, 10, true
-                nd.Color, nd.Transparency, nd.Visible = WHITE:Lerp(rimCol, 0.25), rimAlpha, true
+                GuiOcclude.setCircle(nd, pRoot, 2.7, 10, true, WHITE:Lerp(rimCol, 0.25), rimAlpha)
             else
                 nd.Visible = false
             end
@@ -1969,8 +2144,7 @@ local function updateChinaHat(cam, char)
         if not cNd then cNd = poolGet("Circle") pcall(function() cNd.ZIndex = 20 end) hatNodes[3] = cNd end
         local pCenter = projW2(cam, haloPos + v3(0, 0.04, 0))
         if pCenter then
-            cNd.Position, cNd.Radius, cNd.NumSides, cNd.Filled = pCenter, 3.0 + sin(t * 4) * 0.5, 10, true
-            cNd.Color, cNd.Transparency, cNd.Visible = WHITE:Lerp(col, 0.3), rimAlpha * 0.9, true
+            GuiOcclude.setCircle(cNd, pCenter, 3.0 + sin(t * 4) * 0.5, 10, true, WHITE:Lerp(col, 0.3), rimAlpha * 0.9)
         else
             cNd.Visible = false
         end
@@ -2002,8 +2176,7 @@ local function updateChinaHat(cam, char)
             local nd = hatNodes[ndIdx]
             if not nd then nd = poolGet("Circle") pcall(function() nd.ZIndex = 20 end) hatNodes[ndIdx] = nd end
             if lastPt then
-                nd.Position, nd.Radius, nd.NumSides, nd.Filled = lastPt, 2.6, 10, true
-                nd.Color, nd.Transparency, nd.Visible = WHITE:Lerp(rimCol, 0.3), rimAlpha, true
+                GuiOcclude.setCircle(nd, lastPt, 2.6, 10, true, WHITE:Lerp(rimCol, 0.3), rimAlpha)
             else
                 nd.Visible = false
             end
@@ -2036,8 +2209,7 @@ local function updateChinaHat(cam, char)
             local nd = hatNodes[k]
             if not nd then nd = poolGet("Circle") pcall(function() nd.ZIndex = 20 end) hatNodes[k] = nd end
             if pOut then
-                nd.Position, nd.Radius, nd.NumSides, nd.Filled = pOut, 2.8 + sin(t * 4 + k) * 0.5, 10, true
-                nd.Color, nd.Transparency, nd.Visible = WHITE:Lerp(sr, 0.35), rimAlpha, true
+                GuiOcclude.setCircle(nd, pOut, 2.8 + sin(t * 4 + k) * 0.5, 10, true, WHITE:Lerp(sr, 0.35), rimAlpha)
             else
                 nd.Visible = false
             end
@@ -2093,8 +2265,7 @@ local function updateChinaHat(cam, char)
                 pcall(function() tri.ZIndex = 1 + rank end)
             end
             if ok then
-                tri.PointA, tri.PointB, tri.PointC = apex2, p1, p2
-                tri.Filled, tri.Color, tri.Transparency, tri.Visible = true, segCol, fillAlpha, true
+                GuiOcclude.setTriangle(tri, apex2, p1, p2, segCol, fillAlpha, true)
             else
                 tri.Visible = false
             end
@@ -2112,8 +2283,7 @@ local function updateChinaHat(cam, char)
     for k = ribIdx + 1, #hatLines do hatLines[k].Visible = false end
     local apNd = hatNodes[1]
     if not apNd then apNd = poolGet("Circle") pcall(function() apNd.ZIndex = 20 end) hatNodes[1] = apNd end
-    apNd.Position, apNd.Radius, apNd.NumSides, apNd.Filled = apex2, 2.3, 10, true
-    apNd.Color, apNd.Transparency, apNd.Visible = WHITE:Lerp(rimCol, 0.35), rimAlpha, true
+    GuiOcclude.setCircle(apNd, apex2, 2.3, 10, true, WHITE:Lerp(rimCol, 0.35), rimAlpha)
     for n = 2, #hatNodes do hatNodes[n].Visible = false end
 end
 
@@ -2125,7 +2295,7 @@ local function setAuraInner(idx, p1, p2, col, alpha, thick)
     local ln = auraDrawInner[idx]
     if not ln then ln = poolGet("Line") pcall(function() ln.ZIndex = 3 end) auraDrawInner[idx] = ln end
     if p1 and p2 then
-        ln.From, ln.To, ln.Color, ln.Thickness, ln.Transparency, ln.Visible = p1, p2, col, thick, alpha, true
+        GuiOcclude.setLine(ln, p1, p2, col, thick, alpha)
     else
         ln.Visible = false
     end
@@ -2136,8 +2306,7 @@ local function setAuraNode(idx, worldPos, cam, rad, col, alpha)
     if not nd then nd = poolGet("Circle") pcall(function() nd.ZIndex = 4 end) auraDrawNodes[idx] = nd end
     local sp = cam:WorldToViewportPoint(worldPos)
     if sp.Z > 0.1 then
-        nd.Position, nd.Radius, nd.NumSides, nd.Filled = v2(sp.X, sp.Y), rad, 10, true
-        nd.Color, nd.Transparency, nd.Visible = col, alpha, true
+        GuiOcclude.setCircle(nd, v2(sp.X, sp.Y), rad, 10, true, col, alpha)
     else
         nd.Visible = false
     end
@@ -4260,20 +4429,15 @@ local function drawBox(d, parts, rd)
 
         if e.BoxFill and (not lod or h >= 6) then
             local F = ensure(d, "fill", 1)[1]
-            F.Position, F.Size = v2(left, top), v2(w, h)
-            F.Filled, F.Color = true, rgb(10, 12, 18):Lerp(col, 0.28)
-            F.Transparency, F.Visible = clamp(e.FillOpacity * 0.95, 0.04, 0.82) * alpha, true
+            GuiOcclude.setSquare(F, left, top, w, h, rgb(10, 12, 18):Lerp(col, 0.28), clamp(e.FillOpacity * 0.95, 0.04, 0.82) * alpha, true)
 
             if (not lod or h >= 18) and w >= 8 then
                 local FG = ensure(d, "fillgrad", 1)[1]
-                FG.Position, FG.Size = v2(left, top), v2(w, max(2, h * 0.44))
-                FG.Filled, FG.Color = true, col:Lerp(WHITE, 0.16)
-                FG.Transparency, FG.Visible = clamp(e.FillOpacity * 0.65, 0.03, 0.55) * alpha, true
+                GuiOcclude.setSquare(FG, left, top, w, max(2, h * 0.44), col:Lerp(WHITE, 0.16), clamp(e.FillOpacity * 0.65, 0.03, 0.55) * alpha, true)
 
                 if not lod or h >= 24 then
                     local FB = ensure(d, "fillbar", 1)[1]
-                    FB.From, FB.To = v2(left + 1, top + 1), v2(right - 1, top + 1)
-                    FB.Color, FB.Thickness, FB.Transparency, FB.Visible = glowCol, 1.5, alpha * 0.78, true
+                    GuiOcclude.setLineXY(FB, left + 1, top + 1, right - 1, top + 1, glowCol, 1.5, alpha * 0.78)
                 else
                     hideKey(d, "fillbar")
                 end
@@ -4294,9 +4458,7 @@ local function drawBox(d, parts, rd)
             for i = n + 1, #GL do GL[i].Visible = false end
             for i = 1, n do
                 local x1, y1, x2, y2 = segment(bt, i, left, top, right, bottom, len, 0.5)
-                local o = GL[i]
-                o.From, o.To = v2(x1, y1), v2(x2, y2)
-                o.Color, o.Thickness, o.Transparency, o.Visible = glowCol, thick + 4.5, alpha * 0.22, true
+                GuiOcclude.setLineXY(GL[i], x1, y1, x2, y2, glowCol, thick + 4.5, alpha * 0.22)
             end
         else
             hideKey(d, "linesglow")
@@ -4307,9 +4469,7 @@ local function drawBox(d, parts, rd)
             for i = n + 1, #O do O[i].Visible = false end
             for i = 1, n do
                 local x1, y1, x2, y2 = segment(bt, i, left, top, right, bottom, len, 1)
-                local o = O[i]
-                o.From, o.To = v2(x1, y1), v2(x2, y2)
-                o.Color, o.Thickness, o.Transparency, o.Visible = BLACK, thick + 2, alpha * 0.85, true
+                GuiOcclude.setLineXY(O[i], x1, y1, x2, y2, BLACK, thick + 2, alpha * 0.85)
             end
         else
             hideKey(d, "outline")
@@ -4319,9 +4479,7 @@ local function drawBox(d, parts, rd)
         for i = n + 1, #L do L[i].Visible = false end
         for i = 1, n do
             local x1, y1, x2, y2 = segment(bt, i, left, top, right, bottom, len, 0.5)
-            local o = L[i]
-            o.From, o.To = v2(x1, y1), v2(x2, y2)
-            o.Color, o.Thickness, o.Transparency, o.Visible = col, thick, alpha, true
+            GuiOcclude.setLineXY(L[i], x1, y1, x2, y2, col, thick, alpha)
         end
     else
         hideKey(d, "lines") hideKey(d, "corners") hideKey(d, "outline")
@@ -4437,16 +4595,9 @@ local function drawBox(d, parts, rd)
                             local a, b = clipSegmentScreen(cam, wp, wp + offs[k], 0.25)
                             if a and b then
                                 trackPt(a); trackPt(b)
-                                if GL then
-                                    GL[li].From, GL[li].To = a, b
-                                    GL[li].Color, GL[li].Thickness, GL[li].Transparency, GL[li].Visible = glowCol, thick + 4.2, alpha * 0.22, true
-                                end
-                                if BG then
-                                    BG[li].From, BG[li].To = a, b
-                                    BG[li].Color, BG[li].Thickness, BG[li].Transparency, BG[li].Visible = BLACK, thick + 2, alpha * 0.85, true
-                                end
-                                L[li].From, L[li].To = a, b
-                                L[li].Color, L[li].Thickness, L[li].Transparency, L[li].Visible = col, thick, alpha, true
+                                if GL then GuiOcclude.setLine(GL[li], a, b, glowCol, thick + 4.2, alpha * 0.22) end
+                                if BG then GuiOcclude.setLine(BG[li], a, b, BLACK, thick + 2, alpha * 0.85) end
+                                GuiOcclude.setLine(L[li], a, b, col, thick, alpha)
                             else
                                 if GL then GL[li].Visible = false end
                                 if BG then BG[li].Visible = false end
@@ -4462,16 +4613,9 @@ local function drawBox(d, parts, rd)
                 local a, b = clipSegmentScreen(cam, box3DW[ed[1]], box3DW[ed[2]], 0.25)
                 if a and b then
                     trackPt(a); trackPt(b)
-                    if GL then
-                        GL[i].From, GL[i].To = a, b
-                        GL[i].Color, GL[i].Thickness, GL[i].Transparency, GL[i].Visible = glowCol, thick + 4.2, alpha * 0.22, true
-                    end
-                    if BG then
-                        BG[i].From, BG[i].To = a, b
-                        BG[i].Color, BG[i].Thickness, BG[i].Transparency, BG[i].Visible = BLACK, thick + 2, alpha * 0.85, true
-                    end
-                    L[i].From, L[i].To = a, b
-                    L[i].Color, L[i].Thickness, L[i].Transparency, L[i].Visible = col, thick, alpha, true
+                    if GL then GuiOcclude.setLine(GL[i], a, b, glowCol, thick + 4.2, alpha * 0.22) end
+                    if BG then GuiOcclude.setLine(BG[i], a, b, BLACK, thick + 2, alpha * 0.85) end
+                    GuiOcclude.setLine(L[i], a, b, col, thick, alpha)
                 else
                     if GL then GL[i].Visible = false end
                     if BG then BG[i].Visible = false end
@@ -4497,10 +4641,8 @@ local function drawBox(d, parts, rd)
                 local F3 = ensure(d, "fill3d", 2)
                 local fCol = rgb(10, 14, 22):Lerp(col, 0.38)
                 local fTr = clamp(e.FillOpacity * 0.85, 0.05, 0.62) * alpha
-                F3[1].PointA, F3[1].PointB, F3[1].PointC = p5, p6, p8
-                F3[1].Filled, F3[1].Color, F3[1].Transparency, F3[1].Visible = true, fCol, fTr, true
-                F3[2].PointA, F3[2].PointB, F3[2].PointC = p5, p8, p7
-                F3[2].Filled, F3[2].Color, F3[2].Transparency, F3[2].Visible = true, fCol, fTr, true
+                GuiOcclude.setTriangle(F3[1], p5, p6, p8, fCol, fTr, true)
+                GuiOcclude.setTriangle(F3[2], p5, p8, p7, fCol, fTr, true)
             else
                 hideKey(d, "fill3d")
             end
@@ -4593,31 +4735,26 @@ local function drawHealthBar(d, parts, rd, dt)
                 local alpha = rd.alpha
 
                 local BDR = ensure(d, "hp3dbdr", 1)[1]
-                BDR.From, BDR.To = pBot - dir * 1.4, pTop + dir * 1.4
-                BDR.Color, BDR.Thickness, BDR.Transparency, BDR.Visible = BLACK, barW + 2.6, alpha * 0.88, true
+                GuiOcclude.setLine(BDR, pBot - dir * 1.4, pTop + dir * 1.4, BLACK, barW + 2.6, alpha * 0.88)
 
                 local BG = ensure(d, "hp3dbg", 1)[1]
-                BG.From, BG.To = pBot, pTop
-                BG.Color, BG.Thickness, BG.Transparency, BG.Visible = rgb(14, 16, 23), barW, alpha * 0.88, true
+                GuiOcclude.setLine(BG, pBot, pTop, rgb(14, 16, 23), barW, alpha * 0.88)
 
                 if e.HealthTrail and rd._hpTrail > rd._hpSmooth + 0.005 then
                     local TR = ensure(d, "hp3dtrail", 1)[1]
-                    TR.From, TR.To = pBot, pBot:Lerp(pTop, rd._hpTrail)
-                    TR.Color, TR.Thickness, TR.Transparency, TR.Visible = rgb(255, 115, 130):Lerp(WHITE, 0.42), barW, alpha * 0.88, true
+                    GuiOcclude.setLine(TR, pBot, pBot:Lerp(pTop, rd._hpTrail), rgb(255, 115, 130):Lerp(WHITE, 0.42), barW, alpha * 0.88)
                 else
                     hideKey(d, "hp3dtrail")
                 end
 
                 local pFillTop = pBot:Lerp(pTop, max(0.03, rd._hpSmooth))
                 local F = ensure(d, "hp3dfill", 1)[1]
-                F.From, F.To = pBot, pFillTop
-                F.Color, F.Thickness, F.Transparency, F.Visible = hpCol, barW, alpha, true
+                GuiOcclude.setLine(F, pBot, pFillTop, hpCol, barW, alpha)
 
                 if sLen >= 20 and rd._hpSmooth >= 0.05 then
                     local gOff = perp * (barW * 0.22)
                     local G = ensure(d, "hp3dgloss", 1)[1]
-                    G.From, G.To = pBot + gOff, pFillTop + gOff
-                    G.Color, G.Thickness, G.Transparency, G.Visible = hpCol:Lerp(WHITE, 0.60), max(1, barW * 0.34), alpha * 0.68, true
+                    GuiOcclude.setLine(G, pBot + gOff, pFillTop + gOff, hpCol:Lerp(WHITE, 0.60), max(1, barW * 0.34), alpha * 0.68)
                 else
                     hideKey(d, "hp3dgloss")
                 end
@@ -4627,8 +4764,7 @@ local function drawHealthBar(d, parts, rd, dt)
                     local halfW = barW * 0.56
                     for ti = 1, 3 do
                         local tp = pBot:Lerp(pTop, ti * 0.25)
-                        TK[ti].From, TK[ti].To = tp - perp * halfW, tp + perp * halfW
-                        TK[ti].Color, TK[ti].Thickness, TK[ti].Transparency, TK[ti].Visible = BLACK, 1, alpha * 0.55, true
+                        GuiOcclude.setLine(TK[ti], tp - perp * halfW, tp + perp * halfW, BLACK, 1, alpha * 0.55)
                     end
                 else
                     hideKey(d, "hp3dticks")
@@ -4652,21 +4788,18 @@ local function drawHealthBar(d, parts, rd, dt)
 
     if not thin then
         local BDR = ensure(d, "hpbdr", 1)[1]
-        BDR.Position, BDR.Size = v2(x - 1, top - 1), v2(barW + 2, barH + 2)
-        BDR.Filled, BDR.Color, BDR.Transparency, BDR.Visible = true, BLACK, rd.alpha * 0.88, true
+        GuiOcclude.setSquare(BDR, x - 1, top - 1, barW + 2, barH + 2, BLACK, rd.alpha * 0.88, true)
     else
         hideKey(d, "hpbdr")
     end
 
     local BG = ensure(d, "hpbg", 1)[1]
-    BG.Position, BG.Size = v2(x, top), v2(barW, barH)
-    BG.Filled, BG.Color, BG.Transparency, BG.Visible = true, rgb(14, 16, 23), rd.alpha * 0.86, true
+    GuiOcclude.setSquare(BG, x, top, barW, barH, rgb(14, 16, 23), rd.alpha * 0.86, true)
 
     if e.HealthTrail and rd._hpTrail > rd._hpSmooth + 0.005 then
         local trH = max(1, floor(barH * rd._hpTrail + 0.5))
         local TR = ensure(d, "hptrail", 1)[1]
-        TR.Position, TR.Size = v2(x, bottom - trH), v2(barW, trH)
-        TR.Filled, TR.Color, TR.Transparency, TR.Visible = true, rgb(255, 115, 130):Lerp(WHITE, 0.42), rd.alpha * 0.88, true
+        GuiOcclude.setSquare(TR, x, bottom - trH, barW, trH, rgb(255, 115, 130):Lerp(WHITE, 0.42), rd.alpha * 0.88, true)
     else
         hideKey(d, "hptrail")
     end
@@ -4674,13 +4807,11 @@ local function drawHealthBar(d, parts, rd, dt)
     local fillH = max(1, floor(barH * rd._hpSmooth + 0.5))
     local fillTop = bottom - fillH
     local F = ensure(d, "hpfill", 1)[1]
-    F.Position, F.Size = v2(x, fillTop), v2(barW, fillH)
-    F.Filled, F.Color, F.Transparency, F.Visible = true, hpCol, rd.alpha, true
+    GuiOcclude.setSquare(F, x, fillTop, barW, fillH, hpCol, rd.alpha, true)
 
     if not thin and fillH >= 8 then
         local G = ensure(d, "hpgloss", 1)[1]
-        G.From, G.To = v2(x + 0.5, fillTop), v2(x + 0.5, bottom)
-        G.Color, G.Thickness, G.Transparency, G.Visible = hpCol:Lerp(WHITE, 0.58), 1, rd.alpha * 0.65, true
+        GuiOcclude.setLineXY(G, x + 0.5, fillTop, x + 0.5, bottom, hpCol:Lerp(WHITE, 0.58), 1, rd.alpha * 0.65)
     else
         hideKey(d, "hpgloss")
     end
@@ -4689,8 +4820,7 @@ local function drawHealthBar(d, parts, rd, dt)
         local TK = ensure(d, "hpticks", 3)
         for ti = 1, 3 do
             local ty = floor(top + barH * (ti * 0.25) + 0.5)
-            TK[ti].From, TK[ti].To = v2(x, ty), v2(x + barW, ty)
-            TK[ti].Color, TK[ti].Thickness, TK[ti].Transparency, TK[ti].Visible = BLACK, 1, rd.alpha * 0.52, true
+            GuiOcclude.setLineXY(TK[ti], x, ty, x + barW, ty, BLACK, 1, rd.alpha * 0.52)
         end
     else
         hideKey(d, "hpticks")
@@ -4705,31 +4835,22 @@ local function drawHeadDot(d, parts, rd)
     end
     local col = boxColor(rd)
     local c = ensure(d, "headdot", 1)[1]
-    c.Position = rd.headDotScreen
-    c.Radius, c.NumSides, c.Filled, c.Thickness = rd.headDotR, 20, e.HeadDotFilled, 1.5
-    c.Color, c.Transparency, c.Visible = col, rd.alpha, true
+    GuiOcclude.setCircle(c, rd.headDotScreen, rd.headDotR, 20, e.HeadDotFilled, col, rd.alpha, 1.5)
     if rd.priority then
         local r = ensure(d, "headdotring", 1)[1]
         local pulse = 1 + sin(clock() * 6.5) * 0.22
-        r.Position = rd.headDotScreen
-        r.Radius, r.NumSides, r.Filled, r.Thickness = rd.headDotR * (1.85 * pulse), 20, false, 1.4
-        r.Color, r.Transparency, r.Visible = WHITE:Lerp(col, 0.35), rd.alpha * 0.88, true
+        GuiOcclude.setCircle(r, rd.headDotScreen, rd.headDotR * (1.85 * pulse), 20, false, WHITE:Lerp(col, 0.35), rd.alpha * 0.88, 1.4)
         local cr = ensure(d, "headdotcross", 4)
         local rIn, rOut = rd.headDotR * 1.15, rd.headDotR * 2.15 + 2
         local cp = rd.headDotScreen
         local cCol = WHITE:Lerp(col, 0.25)
-        cr[1].From, cr[1].To = cp - v2(rOut, 0), cp - v2(rIn, 0)
-        cr[2].From, cr[2].To = cp + v2(rIn, 0), cp + v2(rOut, 0)
-        cr[3].From, cr[3].To = cp - v2(0, rOut), cp - v2(0, rIn)
-        cr[4].From, cr[4].To = cp + v2(0, rIn), cp + v2(0, rOut)
-        for ti = 1, 4 do
-            cr[ti].Color, cr[ti].Thickness, cr[ti].Transparency, cr[ti].Visible = cCol, 1.3, rd.alpha * 0.9, true
-        end
+        GuiOcclude.setLine(cr[1], cp - v2(rOut, 0), cp - v2(rIn, 0), cCol, 1.3, rd.alpha * 0.9)
+        GuiOcclude.setLine(cr[2], cp + v2(rIn, 0), cp + v2(rOut, 0), cCol, 1.3, rd.alpha * 0.9)
+        GuiOcclude.setLine(cr[3], cp - v2(0, rOut), cp - v2(0, rIn), cCol, 1.3, rd.alpha * 0.9)
+        GuiOcclude.setLine(cr[4], cp + v2(0, rIn), cp + v2(0, rOut), cCol, 1.3, rd.alpha * 0.9)
     elseif not e.AdaptiveLOD or (rd.bH or 0) >= 24 then
         local r = ensure(d, "headdotring", 1)[1]
-        r.Position = rd.headDotScreen
-        r.Radius, r.NumSides, r.Filled, r.Thickness = rd.headDotR + 1.8, 20, false, 1.1
-        r.Color, r.Transparency, r.Visible = e.BoxGlow and col:Lerp(WHITE, 0.45) or BLACK, rd.alpha * (e.BoxGlow and 0.45 or 0.72), true
+        GuiOcclude.setCircle(r, rd.headDotScreen, rd.headDotR + 1.8, 20, false, e.BoxGlow and col:Lerp(WHITE, 0.45) or BLACK, rd.alpha * (e.BoxGlow and 0.45 or 0.72), 1.1)
         hideKey(d, "headdotcross")
     else
         hideKey(d, "headdotring") hideKey(d, "headdotcross")
@@ -4771,25 +4892,21 @@ local function drawLook(d, parts, rd)
 
     if e.BoxGlow and (not e.AdaptiveLOD or (rd.bH or 0) >= 24) then
         local LG = ensure(d, "lookglow", 1)[1]
-        LG.From, LG.To = pA, pB
-        LG.Color, LG.Thickness, LG.Transparency, LG.Visible = col:Lerp(WHITE, 0.28), lookingAtMe and 5 or 4, rd.alpha * 0.24, true
+        GuiOcclude.setLine(LG, pA, pB, col:Lerp(WHITE, 0.28), lookingAtMe and 5 or 4, rd.alpha * 0.24)
     else
         hideKey(d, "lookglow")
     end
 
     local L = ensure(d, "look", 1)[1]
-    L.From, L.To = pA, pB
-    L.Color, L.Thickness, L.Transparency, L.Visible = col, lookingAtMe and 2.1 or 1.5, rd.alpha * 0.94, true
+    GuiOcclude.setLine(L, pA, pB, col, lookingAtMe and 2.1 or 1.5, rd.alpha * 0.94)
 
     local dot = ensure(d, "lookdot", 1)[1]
     local dotR = lookingAtMe and (3.6 + sin(clock() * 8) * 0.65) or 2.6
-    dot.Position, dot.Radius, dot.NumSides, dot.Filled = pB, dotR, 12, true
-    dot.Color, dot.Transparency, dot.Visible = WHITE:Lerp(col, 0.45), rd.alpha, true
+    GuiOcclude.setCircle(dot, pB, dotR, 12, true, WHITE:Lerp(col, 0.45), rd.alpha)
 
     if lookingAtMe or e.BoxGlow then
         local lr = ensure(d, "lookring", 1)[1]
-        lr.Position, lr.Radius, lr.NumSides, lr.Filled, lr.Thickness = pB, dotR + 2.4, 14, false, 1.1
-        lr.Color, lr.Transparency, lr.Visible = col, rd.alpha * (lookingAtMe and 0.85 or 0.48), true
+        GuiOcclude.setCircle(lr, pB, dotR + 2.4, 14, false, col, rd.alpha * (lookingAtMe and 0.85 or 0.48), 1.1)
     else
         hideKey(d, "lookring")
     end
@@ -4879,16 +4996,9 @@ local function drawSkeleton(d, parts, rd)
             a, b = clipSegmentScreen(cam, wA, wB, 0.25)
         end
         if a and b then
-            if gl then
-                gl.From, gl.To = a, b
-                gl.Color, gl.Thickness, gl.Transparency, gl.Visible = glowCol, skThick + 3.5, alpha * 0.22, true
-            end
-            if bg then
-                bg.From, bg.To = a, b
-                bg.Color, bg.Thickness, bg.Transparency, bg.Visible = BLACK, skThick + 2, alpha * 0.72, true
-            end
-            line.From, line.To = a, b
-            line.Color, line.Thickness, line.Transparency, line.Visible = col, skThick, alpha, true
+            if gl then GuiOcclude.setLine(gl, a, b, glowCol, skThick + 3.5, alpha * 0.22) end
+            if bg then GuiOcclude.setLine(bg, a, b, BLACK, skThick + 2, alpha * 0.72) end
+            GuiOcclude.setLine(line, a, b, col, skThick, alpha)
         else
             if gl then gl.Visible = false end
             if bg then bg.Visible = false end
@@ -4958,9 +5068,7 @@ local function drawSkeleton(d, parts, rd)
         local jCol = WHITE:Lerp(col, 0.38)
         for i = jn + 1, #J do J[i].Visible = false end
         for i = 1, jn do
-            local c = J[i]
-            c.Position, c.Radius, c.NumSides, c.Filled = skelJointPts[i], jr, 10, true
-            c.Color, c.Transparency, c.Visible = jCol, alpha * 0.92, true
+            GuiOcclude.setCircle(J[i], skelJointPts[i], jr, 10, true, jCol, alpha * 0.92)
         end
     else
         hideKey(d, "skeljoints")
@@ -4974,9 +5082,7 @@ local function showEspText(T, key, sz, text, color, y, font, alpha, outline, cx)
         t.Center, t.OutlineColor = true, BLACK
         T[key] = t
     end
-    t.Size, t.Font, t.Transparency, t.Outline = sz, font, alpha, outline
-    t.Position = v2(cx, floor(y + 0.5))
-    t.Text, t.Color, t.Visible = text, color, true
+    return GuiOcclude.setText(t, v2(cx, floor(y + 0.5)), text, sz, font, color, alpha, outline, true)
 end
 
 local function utf8Count(s)
@@ -5069,7 +5175,6 @@ local function drawText(d, parts, rd, doText)
     local yt = clamp(rawYT, 8, vp.Y - 42)
 
     if rd._nameStr then
-        showEspText(T, "name", size, rd._nameStr, usePlate and WHITE:Lerp(col, 0.22) or col, yt, font, alpha, outline, cx)
         if usePlate then
             if rd._npSz ~= size or rd._npFont ~= font then
                 rd._npSz, rd._npFont = size, font
@@ -5085,13 +5190,22 @@ local function drawText(d, parts, rd, doText)
             local px = clamp(floor(cx - nw / 2 + 0.5), 6, max(6, vp.X - nw - 6))
             local py = floor(yt - 2 + 0.5)
             local NBG = ensure(d, "namebg", 1)[1]
-            NBG.Position, NBG.Size = v2(px, py), v2(nw, size + 5)
-            NBG.Filled, NBG.Color, NBG.Transparency, NBG.Visible = true, rgb(12, 15, 23), alpha * 0.80, true
-
-            local NBAR = ensure(d, "namebar", 1)[1]
-            NBAR.From, NBAR.To = v2(px + 1, py + size + 5), v2(px + nw - 1, py + size + 5)
-            NBAR.Color, NBAR.Thickness, NBAR.Transparency, NBAR.Visible = col:Lerp(WHITE, 0.28), 1.8, alpha * 0.96, true
+            local plateVis = GuiOcclude.setSquare(NBG, px, py, nw, size + 5, rgb(12, 15, 23), alpha * 0.80, true)
+            if plateVis then
+                local nameShown = showEspText(T, "name", size, rd._nameStr, WHITE:Lerp(col, 0.22), yt, font, alpha, outline, cx)
+                if nameShown then
+                    local NBAR = ensure(d, "namebar", 1)[1]
+                    GuiOcclude.setLineXY(NBAR, px + 1, py + size + 5, px + nw - 1, py + size + 5, col:Lerp(WHITE, 0.28), 1.8, alpha * 0.96)
+                else
+                    NBG.Visible = false
+                    hideKey(d, "namebar")
+                end
+            else
+                if T.name then T.name.Visible = false end
+                hideKey(d, "namebar")
+            end
         else
+            showEspText(T, "name", size, rd._nameStr, col, yt, font, alpha, outline, cx)
             hideKey(d, "namebg") hideKey(d, "namebar")
         end
 
@@ -5101,11 +5215,9 @@ local function drawText(d, parts, rd, doText)
             local topY = usePlate and (floor(yt - 2 + 0.5) + size + 5) or (yt + size)
             if stemP.Y > topY + 1 and stemP.Y <= vp.Y - 12 and (stemP.Y - topY) <= 95 and abs(stemP.X - cx) <= 120 then
                 local NP = ensure(d, "namepin", 1)[1]
-                NP.From, NP.To = v2(cx, topY), stemP
-                NP.Color, NP.Thickness, NP.Transparency, NP.Visible = col:Lerp(WHITE, 0.35), 1.2, alpha * 0.72, true
+                GuiOcclude.setLine(NP, v2(cx, topY), stemP, col:Lerp(WHITE, 0.35), 1.2, alpha * 0.72)
                 local ND = ensure(d, "namepindot", 1)[1]
-                ND.Position, ND.Radius, ND.NumSides, ND.Filled = stemP, 2.4, 10, true
-                ND.Color, ND.Transparency, ND.Visible = WHITE:Lerp(col, 0.35), alpha * 0.9, true
+                GuiOcclude.setCircle(ND, stemP, 2.4, 10, true, WHITE:Lerp(col, 0.35), alpha * 0.9)
             else
                 hideKey(d, "namepin") hideKey(d, "namepindot")
             end
@@ -5132,9 +5244,8 @@ local function drawText(d, parts, rd, doText)
 
     if showTool then
         local useToolPlate = usePlate and (not lod or h >= 28)
-        if useToolPlate then yb += 2 end
-        showEspText(T, "tool", subSize, rd._toolStr, TOOL_COLOR, yb, font, alpha, outline, cx)
         if useToolPlate then
+            yb += 2
             if not rd._toolMeasW and T.tool then
                 local okB, bx = pcall(function() return T.tool.TextBounds.X end)
                 if okB and type(bx) == "number" and bx > 4 then
@@ -5145,12 +5256,22 @@ local function drawText(d, parts, rd, doText)
             local tx = clamp(floor(cx - tw / 2 + 0.5), 6, max(6, vp.X - tw - 6))
             local ty = floor(yb - 1 + 0.5)
             local TBG = ensure(d, "toolbg", 1)[1]
-            TBG.Position, TBG.Size = v2(tx, ty), v2(tw, subSize + 3)
-            TBG.Filled, TBG.Color, TBG.Transparency, TBG.Visible = true, rgb(12, 15, 22), alpha * 0.72, true
-            local TBAR = ensure(d, "toolbar", 1)[1]
-            TBAR.From, TBAR.To = v2(tx + 1, ty + subSize + 3), v2(tx + tw - 1, ty + subSize + 3)
-            TBAR.Color, TBAR.Thickness, TBAR.Transparency, TBAR.Visible = TOOL_COLOR, 1.2, alpha * 0.85, true
+            local toolPlateVis = GuiOcclude.setSquare(TBG, tx, ty, tw, subSize + 3, rgb(12, 15, 22), alpha * 0.72, true)
+            if toolPlateVis then
+                local toolShown = showEspText(T, "tool", subSize, rd._toolStr, TOOL_COLOR, yb, font, alpha, outline, cx)
+                if toolShown then
+                    local TBAR = ensure(d, "toolbar", 1)[1]
+                    GuiOcclude.setLineXY(TBAR, tx + 1, ty + subSize + 3, tx + tw - 1, ty + subSize + 3, TOOL_COLOR, 1.2, alpha * 0.85)
+                else
+                    TBG.Visible = false
+                    hideKey(d, "toolbar")
+                end
+            else
+                if T.tool then T.tool.Visible = false end
+                hideKey(d, "toolbar")
+            end
         else
+            showEspText(T, "tool", subSize, rd._toolStr, TOOL_COLOR, yb, font, alpha, outline, cx)
             hideKey(d, "toolbg") hideKey(d, "toolbar")
         end
     else
@@ -5181,32 +5302,27 @@ local function drawTracer(d, rd)
 
     if e.BoxGlow then
         local G = ensure(d, "tracerglow", 1)[1]
-        G.From, G.To = from, to
-        G.Color, G.Thickness, G.Transparency, G.Visible = col:Lerp(WHITE, 0.25), e.TracerThickness + 4, a * 0.20, true
+        GuiOcclude.setLine(G, from, to, col:Lerp(WHITE, 0.25), e.TracerThickness + 4, a * 0.20)
     else
         hideKey(d, "tracerglow")
     end
 
     if e.TracerOutline then
         local B = ensure(d, "tracerbg", 1)[1]
-        B.From, B.To = from, to
-        B.Color, B.Thickness, B.Transparency, B.Visible = BLACK, e.TracerThickness + 2, a * 0.78, true
+        GuiOcclude.setLine(B, from, to, BLACK, e.TracerThickness + 2, a * 0.78)
     else
         hideKey(d, "tracerbg")
     end
 
     local T = ensure(d, "tracer", 1)[1]
-    T.From, T.To = from, to
-    T.Color, T.Thickness, T.Transparency, T.Visible = col, e.TracerThickness, a, true
+    GuiOcclude.setLine(T, from, to, col, e.TracerThickness, a)
 
     if not e.AdaptiveLOD or (rd.bH or 0) >= 18 then
         local dr = clamp(e.TracerThickness + 1.5, 2.5, 4.2)
         local TD = ensure(d, "tracerdot", 1)[1]
-        TD.Position, TD.Radius, TD.NumSides, TD.Filled = to, dr, 12, true
-        TD.Color, TD.Transparency, TD.Visible = WHITE:Lerp(col, 0.35), a, true
+        GuiOcclude.setCircle(TD, to, dr, 12, true, WHITE:Lerp(col, 0.35), a)
         local TR = ensure(d, "tracerring", 1)[1]
-        TR.Position, TR.Radius, TR.NumSides, TR.Filled, TR.Thickness = to, dr + 2.4, 14, false, 1.1
-        TR.Color, TR.Transparency, TR.Visible = col, a * 0.55, true
+        GuiOcclude.setCircle(TR, to, dr + 2.4, 14, false, col, a * 0.55, 1.1)
     else
         hideKey(d, "tracerdot") hideKey(d, "tracerring")
     end
@@ -5244,35 +5360,24 @@ local function drawArrow(d, rd)
         local bg = ensure(d, "arrowbg", 2)
         local bPerp = v2(-dir.Y, dir.X) * (len * 0.50 + 2.6)
         local bTip, bBack, bNotch = tip + dir * 2.8, back - dir * 1.8, notch - dir * 1.5
-        bg[1].PointA, bg[1].PointB, bg[1].PointC = bTip, bBack + bPerp, bNotch
-        bg[2].PointA, bg[2].PointB, bg[2].PointC = bTip, bNotch, bBack - bPerp
-        for bi = 1, 2 do
-            bg[bi].Filled, bg[bi].Color, bg[bi].Transparency, bg[bi].Visible = true, BLACK, rd.alpha * 0.85, true
-        end
+        GuiOcclude.setTriangle(bg[1], bTip, bBack + bPerp, bNotch, BLACK, rd.alpha * 0.85, true)
+        GuiOcclude.setTriangle(bg[2], bTip, bNotch, bBack - bPerp, BLACK, rd.alpha * 0.85, true)
 
         local tri = ensure(d, "arrowtri", 2)
-        tri[1].PointA, tri[1].PointB, tri[1].PointC = tip, back + perp, notch
-        tri[2].PointA, tri[2].PointB, tri[2].PointC = tip, notch, back - perp
-        tri[1].Filled, tri[1].Color, tri[1].Transparency, tri[1].Visible = true, col, rd.alpha, true
-        tri[2].Filled, tri[2].Color, tri[2].Transparency, tri[2].Visible = true, col:Lerp(WHITE, 0.16), rd.alpha, true
+        GuiOcclude.setTriangle(tri[1], tip, back + perp, notch, col, rd.alpha, true)
+        GuiOcclude.setTriangle(tri[2], tip, notch, back - perp, col:Lerp(WHITE, 0.16), rd.alpha, true)
 
         local gl = ensure(d, "arrowglow", 2)
         local glCol = WHITE:Lerp(col, 0.35)
-        gl[1].From, gl[1].To = tip, back + perp
-        gl[2].From, gl[2].To = tip, back - perp
-        for _, g in ipairs(gl) do
-            g.Color, g.Thickness, g.Transparency, g.Visible = glCol, 1.5, rd.alpha * 0.92, true
-        end
+        GuiOcclude.setLine(gl[1], tip, back + perp, glCol, 1.5, rd.alpha * 0.92)
+        GuiOcclude.setLine(gl[2], tip, back - perp, glCol, 1.5, rd.alpha * 0.92)
     else
         hideKey(d, "arrowglow")
         local A = ensure(d, "arrows", 4)
-        A[1].From, A[1].To = tip, back + perp
-        A[2].From, A[2].To = tip, back - perp
-        A[3].From, A[3].To = back + perp, notch
-        A[4].From, A[4].To = back - perp, notch
-        for _, a in ipairs(A) do
-            a.Thickness, a.Color, a.Transparency, a.Visible = 2, col, rd.alpha, true
-        end
+        GuiOcclude.setLine(A[1], tip, back + perp, col, 2, rd.alpha)
+        GuiOcclude.setLine(A[2], tip, back - perp, col, 2, rd.alpha)
+        GuiOcclude.setLine(A[3], back + perp, notch, col, 2, rd.alpha)
+        GuiOcclude.setLine(A[4], back - perp, notch, col, 2, rd.alpha)
     end
 end
 
@@ -5305,8 +5410,8 @@ local function drawPriorityMarker(d, parts, rd)
         local j = (k % 8) + 1
         local p1, p2 = clipSegmentScreen(cam, prioPtsWIn[k], prioPtsWIn[j], 0.25)
         if p1 and p2 then
-            BG[k].From, BG[k].To, BG[k].Color, BG[k].Thickness, BG[k].Transparency, BG[k].Visible = p1, p2, BLACK, 3.5, rd.alpha * 0.68, true
-            LN[k].From, LN[k].To, LN[k].Color, LN[k].Thickness, LN[k].Transparency, LN[k].Visible = p1, p2, col, 1.6, rd.alpha, true
+            GuiOcclude.setLine(BG[k], p1, p2, BLACK, 3.5, rd.alpha * 0.68)
+            GuiOcclude.setLine(LN[k], p1, p2, col, 1.6, rd.alpha)
         else
             BG[k].Visible, LN[k].Visible = false, false
         end
@@ -5315,8 +5420,8 @@ local function drawPriorityMarker(d, parts, rd)
         local tk = 8 + k
         local p1, po = clipSegmentScreen(cam, prioPtsWIn[k * 2 - 1], prioPtsWOut[k], 0.25)
         if p1 and po then
-            BG[tk].From, BG[tk].To, BG[tk].Color, BG[tk].Thickness, BG[tk].Transparency, BG[tk].Visible = p1, po, BLACK, 3.5, rd.alpha * 0.68, true
-            LN[tk].From, LN[tk].To, LN[tk].Color, LN[tk].Thickness, LN[tk].Transparency, LN[tk].Visible = p1, po, spikeCol, 1.6, rd.alpha, true
+            GuiOcclude.setLine(BG[tk], p1, po, BLACK, 3.5, rd.alpha * 0.68)
+            GuiOcclude.setLine(LN[tk], p1, po, spikeCol, 1.6, rd.alpha)
         else
             BG[tk].Visible, LN[tk].Visible = false, false
         end
@@ -5466,8 +5571,7 @@ local function updateKillBursts()
                 local pA, pB = clipSegmentScreen(cam, kb.pos + dir * r0, kb.pos + dir * r1, 0.20)
                 local ln = kb.lines[s]
                 if pA and pB then
-                    ln.From, ln.To = pA, pB
-                    ln.Color, ln.Thickness, ln.Transparency, ln.Visible = flashCol, rayTh, alpha, true
+                    GuiOcclude.setLine(ln, pA, pB, flashCol, rayTh, alpha)
                 else
                     ln.Visible = false
                 end
@@ -5483,7 +5587,7 @@ local function updateKillBursts()
                     local ln = kb.lines[10 + r]
                     local pA, pB = clipSegmentScreen(cam, prevW, wp, 0.20)
                     if pA and pB then
-                        ln.From, ln.To, ln.Color, ln.Thickness, ln.Transparency, ln.Visible = pA, pB, ringCol, ringTh, alpha * 0.88, true
+                        GuiOcclude.setLine(ln, pA, pB, ringCol, ringTh, alpha * 0.88)
                     else
                         ln.Visible = false
                     end
@@ -5493,7 +5597,7 @@ local function updateKillBursts()
             local lastLn = kb.lines[22]
             local pA, pB = clipSegmentScreen(cam, prevW, firstW, 0.20)
             if pA and pB then
-                lastLn.From, lastLn.To, lastLn.Color, lastLn.Thickness, lastLn.Transparency, lastLn.Visible = pA, pB, ringCol, ringTh, alpha * 0.88, true
+                GuiOcclude.setLine(lastLn, pA, pB, ringCol, ringTh, alpha * 0.88)
             else
                 lastLn.Visible = false
             end
@@ -5518,11 +5622,8 @@ local function updateDamagePopups()
             local sp = cam:WorldToViewportPoint(p.worldPos + v3(p.vx * elapsed, elapsed * 2.4 - elapsed * elapsed * 0.75, p.vz * elapsed))
             if sp.Z > 0.1 then
                 local t = p.text
-                t.Text = p.str
-                t.Color = p.isCrit and rgb(255, 215, 70):Lerp(col, 0.35) or col
-                t.Size = p.baseSize
-                t.Position = v2(floor(sp.X + 0.5), floor(sp.Y + 0.5))
-                t.Transparency, t.Visible = 1 - prog * prog, true
+                t.Outline, t.OutlineColor = true, BLACK
+                GuiOcclude.setText(t, v2(floor(sp.X + 0.5), floor(sp.Y + 0.5)), p.str, p.baseSize, FONTS[cfg().ESP.FontName] or 2, p.isCrit and rgb(255, 215, 70):Lerp(col, 0.35) or col, 1 - prog * prog, true, true)
             else
                 p.text.Visible = false
             end
@@ -5917,11 +6018,9 @@ local function updateLookingAlert()
             local p1 = center + Vector2.new(math.cos(a1) * radius, math.sin(a1) * radius)
             local p2 = center + Vector2.new(math.cos(a2) * radius, math.sin(a2) * radius)
             local bg = ov(LA_BG_KEYS[idx][s], "Line", 4)
-            bg.From, bg.To = p1, p2
-            bg.Color, bg.Thickness, bg.Transparency, bg.Visible = BLACK, 5, pulse * 0.65, true
+            GuiOcclude.setLine(bg, p1, p2, BLACK, 5, pulse * 0.65)
             local ln = ov(LA_LN_KEYS[idx][s], "Line", 5)
-            ln.From, ln.To = p1, p2
-            ln.Color, ln.Thickness, ln.Transparency, ln.Visible = L.Color, 2.5, pulse, true
+            GuiOcclude.setLine(ln, p1, p2, L.Color, 2.5, pulse)
         end
         local tip = center + Vector2.new(math.cos(baseA) * (radius + 9), math.sin(baseA) * (radius + 9))
         local w1 = center + Vector2.new(math.cos(baseA - 0.14) * (radius + 1), math.sin(baseA - 0.14) * (radius + 1))
@@ -5929,11 +6028,9 @@ local function updateLookingAlert()
         for k = 1, 2 do
             local wp = k == 1 and w1 or w2
             local tbg = ov(LA_TB_KEYS[idx][k], "Line", 4)
-            tbg.From, tbg.To = wp, tip
-            tbg.Color, tbg.Thickness, tbg.Transparency, tbg.Visible = BLACK, 4.5, pulse * 0.65, true
+            GuiOcclude.setLine(tbg, wp, tip, BLACK, 4.5, pulse * 0.65)
             local tln = ov(LA_TL_KEYS[idx][k], "Line", 5)
-            tln.From, tln.To = wp, tip
-            tln.Color, tln.Thickness, tln.Transparency, tln.Visible = L.Color, 2, pulse, true
+            GuiOcclude.setLine(tln, wp, tip, L.Color, 2, pulse)
         end
     end
     for idx = shown + 1, 4 do
@@ -5949,15 +6046,11 @@ local function updateLookingAlert()
 
     local nearest = lookAlertDirs[1]
     local badge = ov("laTxt", "Text", 6)
-    if count == 1 then
-        badge.Text = string.format("СМОТРИТ: %s (%d ст)", utf8Trunc(nearest.name or "", 14), math.floor(nearest.dist or 0))
-    else
-        badge.Text = string.format("НА ВАС СМОТРЯТ: %d (ближ. %s)", count, utf8Trunc(nearest.name or "", 12))
-    end
-    badge.Size, badge.Font, badge.Center, badge.Outline = 12, 2, true, true
-    badge.Color, badge.OutlineColor = L.Color, BLACK
-    badge.Position = Vector2.new(center.X, center.Y - radius - 22)
-    badge.Transparency, badge.Visible = pulse, true
+    local badgeTxt = (count == 1)
+        and string.format("СМОТРИТ: %s (%d ст)", utf8Trunc(nearest.name or "", 14), math.floor(nearest.dist or 0))
+        or string.format("НА ВАС СМОТРЯТ: %d (ближ. %s)", count, utf8Trunc(nearest.name or "", 12))
+    badge.OutlineColor = BLACK
+    GuiOcclude.setText(badge, Vector2.new(center.X, center.Y - radius - 22), badgeTxt, 12, 2, L.Color, pulse, true, true)
 end
 
 local stepState = {}
@@ -7272,16 +7365,13 @@ local function drawObject(idx, pos, text, color, dist)
     end
 
     local t = D.text
-    t.Text = O.ShowDistance and string.format("%s [%d]", text, math.floor(dist)) or text
-    t.Size, t.Font, t.Outline = e.TextSize, FONTS[e.FontName] or 2, e.TextOutline
-    t.Position = Vector2.new(math.floor(sp.X + 0.5), math.floor(sp.Y - e.TextSize - 2 + 0.5))
-    t.Color, t.Transparency, t.Visible = color, 1, true
+    local objTxt = O.ShowDistance and string.format("%s [%d]", text, math.floor(dist)) or text
+    GuiOcclude.setText(t, Vector2.new(math.floor(sp.X + 0.5), math.floor(sp.Y - e.TextSize - 2 + 0.5)), objTxt, e.TextSize, FONTS[e.FontName] or 2, color, 1, e.TextOutline, true)
 
     local l = D.line
     if O.ShowTracer then
         local vp = cam.ViewportSize
-        l.From, l.To = Vector2.new(vp.X / 2, vp.Y), Vector2.new(sp.X, sp.Y)
-        l.Color, l.Thickness, l.Transparency, l.Visible = color, 1, 0.6, true
+        GuiOcclude.setLine(l, Vector2.new(vp.X / 2, vp.Y), Vector2.new(sp.X, sp.Y), color, 1, 0.6)
     else
         l.Visible = false
     end
@@ -8760,6 +8850,10 @@ Library, SaveManager = (function()
     function lib:Unload()
         if lib._unloaded then return end
         lib._unloaded = true
+        if GuiOcclude and GuiOcclude.setProvider then
+            GuiOcclude.setProvider(nil)
+            GuiOcclude.beginFrame()
+        end
         if lib._cancelKeyListen then pcall(lib._cancelKeyListen) end
         closeActivePopup()
         hideTip()
@@ -8802,16 +8896,33 @@ Library, SaveManager = (function()
         out = out or {}
         table.clear(out)
         if lib._unloaded then return out end
+        local cam = workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or v2(1920, 1080)
+        local ovPos = (overlay and overlay.Parent) and overlay.AbsolutePosition or v2(0, 0)
+        local ovSize = (overlay and overlay.Parent) and overlay.AbsoluteSize or vp
+        local offX, offY = -ovPos.X, -ovPos.Y
+        if ovSize.Y > 10 and ovSize.Y < vp.Y - 2 then
+            local okIn, topIn = pcall(function() return GuiSvc:GetGuiInset() end)
+            local insetY = (okIn and typeof(topIn) == "Vector2" and topIn.Y > 0) and topIn.Y or (vp.Y - ovSize.Y)
+            offY = insetY - ovPos.Y
+        end
+        if ovSize.X > 10 and ovSize.X < vp.X - 2 then
+            local okIn, topIn = pcall(function() return GuiSvc:GetGuiInset() end)
+            local insetX = (okIn and typeof(topIn) == "Vector2" and topIn.X > 0) and topIn.X or (vp.X - ovSize.X)
+            offX = insetX - ovPos.X
+        end
         local function pushGui(inst)
             if inst and inst.Parent and inst.Visible then
                 local p, s = inst.AbsolutePosition, inst.AbsoluteSize
                 if s.X > 1 and s.Y > 1 then
-                    out[#out + 1] = { l = p.X - 1, t = p.Y - 1, r = p.X + s.X + 1, b = p.Y + s.Y + 1 }
+                    local l = p.X + offX - 4
+                    local t = p.Y + offY - 4
+                    out[#out + 1] = { l = l, t = t, r = l + s.X + 8, b = t + s.Y + 8 }
                 end
             end
         end
         local w = lib._window
-        if w and w._visible then
+        if w and (w._visible or (w.MainFrame and w.MainFrame.Visible)) then
             pushGui(w.MainFrame)
             pushGui(w.PreviewFrame)
         end
@@ -8822,6 +8933,9 @@ Library, SaveManager = (function()
             if ch:IsA("Frame") then pushGui(ch) end
         end
         return out
+    end
+    if GuiOcclude and GuiOcclude.setProvider then
+        GuiOcclude.setProvider(function(out) return lib:GetVisibleRects(out) end)
     end
 
     function lib:ApplyTheme(name, updateAccent)
@@ -15246,202 +15360,6 @@ do
     end
 end
 
-local occludeEspWithGui
-do
-    local ESP_OCCLUDE_KEYS = {}
-    for k, cls in pairs(KEYCLS) do
-        if k ~= "radar" and k ~= "radarbg" and k ~= "radarlook" and k ~= "radarprio" then
-            ESP_OCCLUDE_KEYS[#ESP_OCCLUDE_KEYS + 1] = { k = k, cls = cls }
-        end
-    end
-
-    local guiRects = {}
-
-    local function clipLineRect(x1, y1, x2, y2, l, t, r, b)
-        local dx, dy = x2 - x1, y2 - y1
-        local t0, t1 = 0, 1
-        local p, q, u
-
-        p, q = -dx, x1 - l
-        if p == 0 then
-            if q < 0 then return true, x1, y1, x2, y2 end
-        else
-            u = q / p
-            if p < 0 then if u > t1 then return true, x1, y1, x2, y2 end; if u > t0 then t0 = u end
-            else if u < t0 then return true, x1, y1, x2, y2 end; if u < t1 then t1 = u end end
-        end
-
-        p, q = dx, r - x1
-        if p == 0 then
-            if q < 0 then return true, x1, y1, x2, y2 end
-        else
-            u = q / p
-            if p < 0 then if u > t1 then return true, x1, y1, x2, y2 end; if u > t0 then t0 = u end
-            else if u < t0 then return true, x1, y1, x2, y2 end; if u < t1 then t1 = u end end
-        end
-
-        p, q = -dy, y1 - t
-        if p == 0 then
-            if q < 0 then return true, x1, y1, x2, y2 end
-        else
-            u = q / p
-            if p < 0 then if u > t1 then return true, x1, y1, x2, y2 end; if u > t0 then t0 = u end
-            else if u < t0 then return true, x1, y1, x2, y2 end; if u < t1 then t1 = u end end
-        end
-
-        p, q = dy, b - y1
-        if p == 0 then
-            if q < 0 then return true, x1, y1, x2, y2 end
-        else
-            u = q / p
-            if p < 0 then if u > t1 then return true, x1, y1, x2, y2 end; if u > t0 then t0 = u end
-            else if u < t0 then return true, x1, y1, x2, y2 end; if u < t1 then t1 = u end end
-        end
-
-        if t0 >= t1 - 1e-4 then return true, x1, y1, x2, y2 end
-        if t0 <= 0 and t1 >= 1 then
-            return false, 0, 0, 0, 0
-        elseif t0 <= 0 then
-            x1, y1 = x1 + dx * t1, y1 + dy * t1
-        elseif t1 >= 1 then
-            x2, y2 = x1 + dx * t0, y1 + dy * t0
-        else
-            if t0 >= (1 - t1) then
-                x2, y2 = x1 + dx * t0, y1 + dy * t0
-            else
-                x1, y1 = x1 + dx * t1, y1 + dy * t1
-            end
-        end
-        local ndx, ndy = x2 - x1, y2 - y1
-        if (ndx * ndx + ndy * ndy) < 2.25 then
-            return false, 0, 0, 0, 0
-        end
-        return true, x1, y1, x2, y2
-    end
-
-    local function boxOverlapsGui(l, t, r, b, nRects)
-        for i = 1, nRects do
-            local rc = guiRects[i]
-            if l < rc.r and r > rc.l and t < rc.b and b > rc.t then
-                return true
-            end
-        end
-        return false
-    end
-
-    local function occludeLine(o, nRects)
-        if not (o and o.Visible) then return end
-        local pf, pt = o.From, o.To
-        local ox1, oy1, ox2, oy2 = pf.X, pf.Y, pt.X, pt.Y
-        local x1, y1, x2, y2 = ox1, oy1, ox2, oy2
-        local vis
-        for i = 1, nRects do
-            local rc = guiRects[i]
-            vis, x1, y1, x2, y2 = clipLineRect(x1, y1, x2, y2, rc.l, rc.t, rc.r, rc.b)
-            if not vis then
-                o.Visible = false
-                return
-            end
-        end
-        if x1 ~= ox1 or y1 ~= oy1 or x2 ~= ox2 or y2 ~= oy2 then
-            o.From, o.To = v2(x1, y1), v2(x2, y2)
-        end
-    end
-
-    local function occludeObj(o, cls, nRects)
-        if not (o and o.Visible) then return end
-        if cls == "Line" then
-            occludeLine(o, nRects)
-        elseif cls == "Square" then
-            local p, s = o.Position, o.Size
-            if boxOverlapsGui(p.X, p.Y, p.X + s.X, p.Y + s.Y, nRects) then
-                o.Visible = false
-            end
-        elseif cls == "Circle" then
-            local p, r = o.Position, o.Radius
-            if boxOverlapsGui(p.X - r, p.Y - r, p.X + r, p.Y + r, nRects) then
-                o.Visible = false
-            end
-        elseif cls == "Triangle" then
-            local a, b, c = o.PointA, o.PointB, o.PointC
-            if boxOverlapsGui(min(a.X, b.X, c.X), min(a.Y, b.Y, c.Y), max(a.X, b.X, c.X), max(a.Y, b.Y, c.Y), nRects) then
-                o.Visible = false
-            end
-        elseif cls == "Text" then
-            local p = o.Position
-            local okB, tb = pcall(function() return o.TextBounds end)
-            local bw, bh
-            if okB and tb and tb.X > 0 and tb.Y > 0 then
-                bw, bh = tb.X, tb.Y
-            else
-                local sz = o.Size or 13
-                bw, bh = max(12, #(o.Text or "") * sz * 0.54), sz + 3
-            end
-            local l = o.Center and (p.X - bw * 0.5) or p.X
-            if boxOverlapsGui(l, p.Y, l + bw, p.Y + bh, nRects) then
-                o.Visible = false
-            end
-        end
-    end
-
-    occludeEspWithGui = function()
-        if not (Library and Library.GetVisibleRects) then return end
-        Library:GetVisibleRects(guiRects)
-        local nRects = #guiRects
-        if nRects == 0 then return end
-
-        for _, d in pairs(playersData) do
-            local dr = d.drawings
-            if dr and not d._espHidden then
-                for i = 1, #ESP_OCCLUDE_KEYS do
-                    local item = ESP_OCCLUDE_KEYS[i]
-                    local arr = dr[item.k]
-                    if arr then
-                        for _, o in pairs(arr) do
-                            occludeObj(o, item.cls, nRects)
-                        end
-                    end
-                end
-            end
-        end
-
-        if Obj and Obj.draws then
-            for _, D in pairs(Obj.draws) do
-                occludeObj(D.text, "Text", nRects)
-                occludeLine(D.line, nRects)
-            end
-        end
-
-        for _, dp in ipairs(damagePopups) do
-            occludeObj(dp.text, "Text", nRects)
-        end
-
-        for _, kb in ipairs(killBursts) do
-            if kb.lines then
-                for _, ln in ipairs(kb.lines) do occludeLine(ln, nRects) end
-            end
-        end
-
-        if Aware and Aware.stepRings then
-            for _, sr in ipairs(Aware.stepRings) do
-                if sr.glow then for _, ln in ipairs(sr.glow) do occludeLine(ln, nRects) end end
-                if sr.lines then for _, ln in ipairs(sr.lines) do occludeLine(ln, nRects) end end
-                if sr.glow2 then for _, ln in ipairs(sr.glow2) do occludeLine(ln, nRects) end end
-                if sr.lines2 then for _, ln in ipairs(sr.lines2) do occludeLine(ln, nRects) end end
-                if sr.sparks then for _, sp in ipairs(sr.sparks) do occludeLine(sp.line, nRects) end end
-            end
-        end
-
-        if ovState and ovState.la then
-            for name, o in pairs(overlayObjs) do
-                if o.Visible and name:sub(1, 2) == "la" then
-                    occludeObj(o, name == "laTxt" and "Text" or "Line", nRects)
-                end
-            end
-        end
-    end
-end
-
 renderConn = RunService.RenderStepped:Connect(function(dt)
     if isUnloaded then return end
 
@@ -15451,6 +15369,7 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
 
     updateRainbow()
     trackFPS(dt)
+    GuiOcclude.beginFrame()
 
     run("world", WorldMod.update, dt)
     run("third person", ThirdPerson.update)
@@ -15463,7 +15382,6 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
     run("looking alert", Aware.updateLookingAlert)
     run("footstep rings", Aware.updateFootstepRings)
     run("objects", updateObjects)
-    run("esp gui occlude", occludeEspWithGui)
     run("tags", updateDefaultTags)
     run("vignette", HUD.updateVignette, dt)
     run("speed lines", HUD.updateSpeedLines, dt)
