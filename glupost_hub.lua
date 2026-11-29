@@ -281,6 +281,46 @@ local Profile = {
             ChamsVis = Color3.fromRGB(75, 240, 165), ChamsOcc = Color3.fromRGB(255, 75, 105),
         },
     },
+    Aimbot = {
+        Enabled = false,
+        KeyMode = "Зажатие (Hold)",
+        FOV = 200,
+        TargetPart = "Head",
+        MaxDistance = 500,
+        TeamCheck = true,
+        WallCheck = true,
+        SilentAim = false,
+        AutoFire = false,
+        FireRate = 0.10,
+
+        Smoothness = 0.35,
+        MaxSpeed = 0.70,
+        JitterX = 0.15,
+        JitterY = 0.15,
+        JitterFreq = 10,
+        CurveDrift = 0.25,
+        DelayMs = 40,
+        MicroPause = 0.20,
+        Deadzone = 0.20,
+        Prefire = 0.0,
+        Overshoot = 0.08,
+
+        ErrorChance = 0.0,
+        ErrorMagnitude = 2.0,
+        LagSpike = false,
+        LagDuration = 0.20,
+
+        ShowFOV = true,
+        FOVColor = Color3.fromRGB(242, 66, 94),
+        ShowTarget = true,
+        TargetColor = Color3.fromRGB(255, 80, 80),
+        DrawTracer = false,
+        TracerColor = Color3.fromRGB(255, 255, 255),
+
+        AutoFPLock = true,
+        HideCursor = true,
+        CursorLock = true,
+    },
     Radar = {
         Enabled = false, Size = 148, Range = 180, Position = "BottomLeft",
         PosX = -1, PosY = -1,
@@ -1333,7 +1373,10 @@ end
 
 local function cloneGhostPart(src, mat, col, tr, model, solidGlow)
     if not isPartValid(src) or src.Transparency >= 1 then return nil end
+    local oldArch = src.Archivable
+    if not oldArch then pcall(function() src.Archivable = true end) end
     local ok, ghost = pcall(function() return src:Clone() end)
+    if not oldArch then pcall(function() src.Archivable = oldArch end) end
     if not ok or not ghost then return nil end
     for _, child in ipairs(ghost:GetDescendants()) do
         if not child:IsA("SpecialMesh") and not child:IsA("BlockMesh") and not child:IsA("CylinderMesh") then
@@ -3534,7 +3577,7 @@ local function updateLocalEffects(dt)
                     local span = p1 - p0
                     local dist = max(0.05, span.Magnitude)
                     local mid = (p0 + p1) * 0.5
-                    local segCF = cfNew(mid, p1)
+                    local segCF = (span.Magnitude > 1e-4) and cfNew(mid, p1) or ((anchorCF - anchorCF.Position) + mid)
                     local r = entry.rad
                     local f = entry.f
 
@@ -3569,7 +3612,8 @@ local function updateLocalEffects(dt)
                     for _, tf in ipairs(ch.tufts) do
                         local si = tf.segIdx
                         local p0, p1 = pts[si - 1], pts[si]
-                        local segCF = cfNew((p0 + p1) * 0.5, p1)
+                        local mid = (p0 + p1) * 0.5
+                        local segCF = ((p1 - p0).Magnitude > 1e-4) and cfNew(mid, p1) or ((anchorCF - anchorCF.Position) + mid)
                         local r = ch.segs[si].rad
                         local f = ch.segs[si].f
                         local tfCol = (f < 0.6) and c1:Lerp(c2, f / 0.6) or c2:Lerp(tipCol, (f - 0.6) / 0.4)
@@ -3584,7 +3628,8 @@ local function updateLocalEffects(dt)
                     for _, sp in ipairs(ch.spikes) do
                         local si = sp.segIdx
                         local p0, p1 = pts[si - 1], pts[si]
-                        local segCF = cfNew((p0 + p1) * 0.5, p1)
+                        local mid = (p0 + p1) * 0.5
+                        local segCF = ((p1 - p0).Magnitude > 1e-4) and cfNew(mid, p1) or ((anchorCF - anchorCF.Position) + mid)
                         local r = ch.segs[si].rad
                         sp.entry.part.CFrame = segCF * cfNew(0, r * 0.85, -0.04 * wSz) * cfAng(-0.38, 0, 0)
                         sp.entry.part.Color = c2
@@ -3593,7 +3638,8 @@ local function updateLocalEffects(dt)
                 end
                 if ch.tipL and ch.tipR then
                     local pPrev, pEnd = pts[n - 1], pts[n]
-                    local tipCF = cfNew(pEnd, pEnd + (pEnd - pPrev))
+                    local tipDelta = pEnd - pPrev
+                    local tipCF = (tipDelta.Magnitude > 1e-4) and cfNew(pEnd, pEnd + tipDelta) or ((anchorCF - anchorCF.Position) + pEnd)
                     if ch.tipC then
                         ch.tipC.part.CFrame = tipCF * cfNew(0, 0, -0.24 * wSz)
                         ch.tipC.part.Color = tipCol
@@ -3650,7 +3696,7 @@ local function syncVMHighlights(cam, e, fill, outline, ft, ot)
     table.clear(vmActiveMap)
     if e.IncludeViewmodel and cam then
         for _, vm in ipairs(cam:GetChildren()) do
-            if vm:IsA("Model") and vm.Name ~= "GlupostSandevistanGhost" then
+            if vm:IsA("Model") and vm.Name:sub(1, 7) ~= "Glupost" then
                 vmActiveMap[vm] = true
                 local hl = selfVmHighlights[vm]
                 if not hl or hl.Parent ~= vm then
@@ -3856,11 +3902,11 @@ local function applySelfMaterials(char, cam, e, fill, outline)
 
     if e.IncludeViewmodel and cam then
         for _, ch in ipairs(cam:GetChildren()) do
-            if ch:IsA("Model") and ch.Name ~= "GlupostSandevistanGhost" then
+            if ch:IsA("Model") and ch.Name:sub(1, 7) ~= "Glupost" then
                 for _, sub in ipairs(ch:GetDescendants()) do
                     if sub:IsA("BasePart") then applySelfPartMaterial(sub, mat, fill, tr, refl) end
                 end
-            elseif ch:IsA("BasePart") and ch.Name ~= "GlupostWeatherPart" then
+            elseif ch:IsA("BasePart") and ch.Name:sub(1, 7) ~= "Glupost" then
                 applySelfPartMaterial(ch, mat, fill, tr, refl)
             end
         end
@@ -4076,6 +4122,10 @@ local function cacheParts(plr, char)
     }
     local d = playersData[plr]
     if d then
+        if d.highlight and (not d.parts or d.parts.Character ~= char) then
+            safeDestroy(d.highlight)
+            d.highlight = nil
+        end
         d.parts = parts
         d._lastHP = hum and hum.Health or nil
     else
@@ -6801,6 +6851,7 @@ local function kbTag(optIdx, fallback)
 end
 local KB_DEFS = {
     { function() return cfg().ESP.Enabled end, "ВХ (ESP)", "KeyESP", "F1" },
+    { function() return cfg().Aimbot.Enabled end, "Аимбот", "KeyAim", "LeftShift" },
     { function() return cfg().ESP.Skeleton end, "Скелет", "KeySkel", "F3" },
     { function() return cfg().ESP.Chams end, "Чамсы врагов" },
     { function() return cfg().Afterimage.Enabled end, "Sandevistan" },
@@ -8362,6 +8413,8 @@ local function restore()
     if not tpOrig then return end
     pcall(function()
         LP.CameraMode = tpOrig.mode
+        local curMax = LP.CameraMaxZoomDistance
+        if tpOrig.minZ > curMax then LP.CameraMaxZoomDistance = math.max(tpOrig.minZ, tpOrig.maxZ) end
         LP.CameraMinZoomDistance = tpOrig.minZ
         LP.CameraMaxZoomDistance = tpOrig.maxZ
         local char = LP and LP.Character
@@ -8388,13 +8441,15 @@ local function update()
         }
     end
     local dist = clamp(T.Distance or 10, 2, 26)
+    local targetMax = math.max(dist, 2)
     if LP.CameraMode ~= Enum.CameraMode.Classic
         or math.abs(LP.CameraMinZoomDistance - dist) > 0.05
-        or math.abs(LP.CameraMaxZoomDistance - math.max(dist, 2)) > 0.05 then
+        or math.abs(LP.CameraMaxZoomDistance - targetMax) > 0.05 then
         pcall(function()
             LP.CameraMode = Enum.CameraMode.Classic
+            if dist > LP.CameraMaxZoomDistance then LP.CameraMaxZoomDistance = targetMax end
             LP.CameraMinZoomDistance = dist
-            LP.CameraMaxZoomDistance = math.max(dist, 2)
+            LP.CameraMaxZoomDistance = targetMax
         end)
     end
     if hum then
@@ -8443,6 +8498,402 @@ local function update()
 end
 
 return { update = update, restore = restore }
+end)()
+
+local Aimbot = (function()
+    local UP_AXIS = v3(0, 1, 0)
+    local FALLBACK_RIGHT = v3(1, 0, 0)
+    local NEAREST_CANDIDATES = { "Head", "UpperTorso", "Torso", "HumanoidRootPart" }
+
+    local aimTarget = nil
+    local fovCircle, targetCircle, tracerLine = nil, nil, nil
+    local aimStartTime = 0
+    local lastPause = 0
+    local driftPhase = 0
+    local jitterTime = 0
+    local lastFire = 0
+    local lagUntil = 0
+    local nextLagCheck = 0
+    local toggleActive = false
+
+    local cursorLocked = false
+    local prevMouseBehavior = nil
+    local prevMouseIcon = nil
+
+    local cachedKeyStr = nil
+    local cachedKeyCode = nil
+
+    local function randRange(a, b)
+        return a + math.random() * (b - a)
+    end
+
+    local function safeUnit(vec, fb)
+        local m = vec.Magnitude
+        if m < 1e-4 then return fb end
+        return vec / m
+    end
+
+    local function setCursorLocked(locked, A)
+        if locked then
+            if not cursorLocked then
+                prevMouseBehavior = UIS.MouseBehavior
+                prevMouseIcon = UIS.MouseIconEnabled
+                cursorLocked = true
+            end
+            if A and A.CursorLock then
+                UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+            elseif prevMouseBehavior ~= nil then
+                UIS.MouseBehavior = prevMouseBehavior
+            end
+            if A and A.HideCursor then
+                UIS.MouseIconEnabled = false
+            elseif prevMouseIcon ~= nil then
+                UIS.MouseIconEnabled = prevMouseIcon
+            end
+        elseif cursorLocked then
+            if prevMouseBehavior ~= nil then
+                pcall(function() UIS.MouseBehavior = prevMouseBehavior end)
+            end
+            if prevMouseIcon ~= nil then
+                pcall(function() UIS.MouseIconEnabled = prevMouseIcon end)
+            end
+            prevMouseBehavior = nil
+            prevMouseIcon = nil
+            cursorLocked = false
+        end
+    end
+
+    local function isFirstPerson(cam)
+        if cfg().ThirdPerson.Enabled then return false end
+        if LP.CameraMode == Enum.CameraMode.LockFirstPerson then return true end
+        local char = LP.Character
+        local head = char and char:FindFirstChild("Head")
+        if not isPartValid(head) then return false end
+        return (cam.CFrame.Position - partPos(head)).Magnitude < 2.2
+    end
+
+    local function isKeyHeld(keyName)
+        if keyName == "MB1" or keyName == "MouseButton1" then
+            return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+        elseif keyName == "MB2" or keyName == "MouseButton2" then
+            return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        elseif keyName == "MB3" or keyName == "MouseButton3" then
+            return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton3)
+        end
+        if cachedKeyStr ~= keyName then
+            cachedKeyStr = keyName
+            local okK, kc = pcall(function() return Enum.KeyCode[keyName] end)
+            cachedKeyCode = (okK and typeof(kc) == "EnumItem") and kc or nil
+        end
+        if cachedKeyCode then
+            return UIS:IsKeyDown(cachedKeyCode)
+        end
+        return false
+    end
+
+    local function isAimKeyActive(A)
+        local o = Library and Library.Options and Library.Options.KeyAim
+        local keyName = (o and type(o.Value) == "string" and o.Value ~= "") and o.Value or "LeftShift"
+        if A.KeyMode == "Всегда (Always)" or keyName == "None" then
+            return true
+        elseif A.KeyMode == "Переключение (Toggle)" then
+            return toggleActive
+        end
+        return isKeyHeld(keyName)
+    end
+
+    local function validTargetChar(plr, A)
+        if plr == LP then return nil end
+        if A.TeamCheck and isTeammate(plr) then return nil end
+        local char = getChar(plr)
+        if not char then return nil end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return nil end
+        return char
+    end
+
+    local function pickPart(char, A, cam, center)
+        if A.TargetPart == "Ближайшая (Nearest)" then
+            local bestPart, bestScrDist = nil, math.huge
+            for _, name in ipairs(NEAREST_CANDIDATES) do
+                local p = char:FindFirstChild(name)
+                if isPartValid(p) then
+                    local scr, on = cam:WorldToViewportPoint(partPos(p))
+                    if on and scr.Z > 0 then
+                        local d = (v2(scr.X, scr.Y) - center).Magnitude
+                        if d < bestScrDist then
+                            bestPart, bestScrDist = p, d
+                        end
+                    end
+                end
+            end
+            if bestPart then return bestPart end
+        else
+            local p = char:FindFirstChild(A.TargetPart)
+            if isPartValid(p) then return p end
+            if A.TargetPart == "UpperTorso" then
+                local r6Torso = char:FindFirstChild("Torso")
+                if isPartValid(r6Torso) then return r6Torso end
+            end
+        end
+        local head = char:FindFirstChild("Head")
+        if isPartValid(head) then return head end
+        local root = getRootPart(char)
+        if isPartValid(root) then return root end
+        return nil
+    end
+
+    local function isAimVisible(cam, char, part, A)
+        if not A.WallCheck then return true end
+        local origin = cam.CFrame.Position
+        local delta = partPos(part) - origin
+        if delta.Magnitude < 0.01 then return true end
+        local smart = cfg().ESP.SmartVisCheck
+        tclear(visIgnore)
+        visIgnore[1] = cam
+        if LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
+        visParams.FilterDescendantsInstances = visIgnore
+        for _ = 1, (smart and 5 or 1) do
+            local hit = rawRay(origin, delta, visParams)
+            if not hit then return true end
+            local inst = hit.Instance
+            if inst:IsDescendantOf(char) then return true end
+            if not smart or inst:IsA("Terrain") then return false end
+            if inst.Transparency >= 0.3 or not inst.CanCollide then
+                visIgnore[#visIgnore + 1] = inst
+                visParams.FilterDescendantsInstances = visIgnore
+            else
+                return false
+            end
+        end
+        local finalHit = rawRay(origin, delta, visParams)
+        return finalHit == nil or finalHit.Instance:IsDescendantOf(char)
+    end
+
+    local function closestToFov(cam, A)
+        local vp = cam.ViewportSize
+        local center = v2(vp.X * 0.5, vp.Y * 0.5)
+        local camPos = cam.CFrame.Position
+        local fovRad = clamp(A.FOV or 200, 10, 2000)
+        local maxDist = clamp(A.MaxDistance or 500, 10, 25000)
+        local best, bestDist = nil, math.huge
+
+        for _, plr in ipairs(Players:GetPlayers()) do
+            local char = validTargetChar(plr, A)
+            if char then
+                local part = pickPart(char, A, cam, center)
+                if isPartValid(part) then
+                    local pPos = partPos(part)
+                    local dist3D = (pPos - camPos).Magnitude
+                    if dist3D <= maxDist then
+                        local scr, onScreen = cam:WorldToViewportPoint(pPos)
+                        if onScreen and scr.Z > 0 then
+                            local d = (v2(scr.X, scr.Y) - center).Magnitude
+                            if d <= fovRad and d < bestDist and isAimVisible(cam, char, part, A) then
+                                best, bestDist = part, d
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+
+    local function humanizedDirection(camDir, desired, dt, A)
+        driftPhase = driftPhase + dt * randRange(0.7, 1.6)
+        local right = safeUnit(camDir:Cross(UP_AXIS), FALLBACK_RIGHT)
+        if A.CurveDrift > 0 then
+            desired = safeUnit(desired + right * sin(driftPhase) * math.rad(A.CurveDrift), desired)
+        end
+
+        if A.JitterX > 0 or A.JitterY > 0 then
+            jitterTime = jitterTime + dt * (A.JitterFreq or 10)
+            local jx = sin(jitterTime * 2 * math.pi) * math.rad(A.JitterX)
+            local jy = cos(jitterTime * 2 * math.pi) * math.rad(A.JitterY)
+            desired = safeUnit(desired + right * jx + UP_AXIS * jy, desired)
+        end
+
+        if A.Overshoot > 0 and math.random() < 0.02 then
+            local swing = desired - camDir
+            if swing.Magnitude > 1e-4 then
+                desired = safeUnit(desired + swing * A.Overshoot, desired)
+            end
+        end
+
+        if A.ErrorChance > 0 and math.random() < A.ErrorChance then
+            local side2 = safeUnit(desired:Cross(UP_AXIS), right)
+            local errAngle = math.rad(A.ErrorMagnitude * randRange(-1, 1))
+            desired = safeUnit(desired + side2 * sin(errAngle), desired)
+        end
+
+        return desired
+    end
+
+    local function hideVisuals()
+        if fovCircle then fovCircle.Visible = false end
+        if targetCircle then targetCircle.Visible = false end
+        if tracerLine then tracerLine.Visible = false end
+    end
+
+    local function drawVisuals(cam, A)
+        if not A.Enabled then
+            hideVisuals()
+            return
+        end
+        local vp = cam.ViewportSize
+        local center = v2(vp.X * 0.5, vp.Y * 0.5)
+
+        if A.ShowFOV then
+            if not fovCircle then fovCircle = Drawing.new("Circle") end
+            GuiOcclude.setCircle(fovCircle, center, clamp(A.FOV or 200, 10, 2000), 64, false, A.FOVColor, 0.62, 1.5)
+        elseif fovCircle then
+            fovCircle.Visible = false
+        end
+
+        local targetOn, scr = false, nil
+        if isPartValid(aimTarget) and (A.ShowTarget or A.DrawTracer) then
+            local sp, on = cam:WorldToViewportPoint(partPos(aimTarget))
+            if on and sp.Z > 0 then
+                targetOn = true
+                scr = v2(sp.X, sp.Y)
+            end
+        end
+
+        if A.ShowTarget and targetOn then
+            if not targetCircle then targetCircle = Drawing.new("Circle") end
+            GuiOcclude.setCircle(targetCircle, scr, 14, 32, false, A.TargetColor, 0.85, 2)
+        elseif targetCircle then
+            targetCircle.Visible = false
+        end
+
+        if A.DrawTracer and targetOn then
+            if not tracerLine then tracerLine = Drawing.new("Line") end
+            GuiOcclude.setLine(tracerLine, v2(vp.X * 0.5, vp.Y), scr, A.TracerColor, 1.2, 0.55)
+        elseif tracerLine then
+            tracerLine.Visible = false
+        end
+    end
+
+    local function update(dt)
+        local A = cfg().Aimbot
+        local cam = workspace.CurrentCamera
+        if not cam then
+            setCursorLocked(false, A)
+            hideVisuals()
+            return
+        end
+
+        if (not A.Enabled) or (A.KeyMode ~= "Переключение (Toggle)") then
+            toggleActive = false
+        end
+        local menuOpen = (Library and Library._window and Library._window._visible) == true
+        local myChar = LP and LP.Character
+        local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+        local selfDead = (myHum ~= nil and myHum.Health <= 0)
+        local blocked = (not A.Enabled) or menuOpen or selfDead or (UIS:GetFocusedTextBox() ~= nil) or ((Library and Library._listeningKey) == true)
+
+        if blocked or not isAimKeyActive(A) then
+            aimTarget = nil
+            lastPause = 0
+            lagUntil = 0
+            setCursorLocked(false, A)
+            drawVisuals(cam, A)
+            return
+        end
+
+        local newTarget = closestToFov(cam, A)
+        if not isPartValid(newTarget) then
+            aimTarget = nil
+            lastPause = 0
+            setCursorLocked(false, A)
+            drawVisuals(cam, A)
+            return
+        end
+
+        if newTarget ~= aimTarget then
+            aimTarget = newTarget
+            aimStartTime = clock()
+            lastPause = 0
+        end
+
+        setCursorLocked(true, A)
+        drawVisuals(cam, A)
+
+        local now = clock()
+        if (now - aimStartTime) * 1000 < (A.DelayMs or 0) then return end
+
+        if A.LagSpike then
+            if now < lagUntil then return end
+            if now >= nextLagCheck then
+                nextLagCheck = now + 0.15
+                if math.random() < 0.06 then
+                    lagUntil = now + clamp(A.LagDuration or 0.2, 0.05, 1)
+                    return
+                end
+            end
+        end
+
+        if lastPause == 0 and A.MicroPause > 0 and math.random() < A.MicroPause * 0.02 then
+            lastPause = now
+        end
+        if lastPause > 0 then
+            if now - lastPause < randRange(0.03, 0.12) then return end
+            lastPause = 0
+        end
+
+        local camCF = cam.CFrame
+        local camPos = camCF.Position
+        local targetPos = partPos(aimTarget)
+        if A.Prefire > 0 then
+            local vel = aimTarget.AssemblyLinearVelocity or aimTarget.Velocity
+            local dist = (targetPos - camPos).Magnitude
+            targetPos = targetPos + vel * (dist / 1500) * (A.Prefire / 5)
+        end
+
+        local camDir = camCF.LookVector
+        local desired = safeUnit(targetPos - camPos, camDir)
+        local aimAngle = math.acos(clamp(camDir:Dot(desired), -1, 1))
+        local stepDt = min(dt or 0.016, 0.1)
+
+        if not A.SilentAim and aimAngle >= math.rad(A.Deadzone or 0) then
+            desired = humanizedDirection(camDir, desired, stepDt, A)
+            if A.AutoFPLock and isFirstPerson(cam) then
+                cam.CFrame = cfNew(camPos, camPos + desired)
+            else
+                local sf = clamp(clamp(1 - A.Smoothness, 0.01, 1) * A.MaxSpeed * stepDt * 15, 0.005, 1)
+                cam.CFrame = cfNew(camPos, camPos + safeUnit(camDir:Lerp(desired, sf), desired))
+            end
+        end
+
+        if A.AutoFire and (now - lastFire) >= (A.FireRate or 0.1) then
+            local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+            if tool then pcall(function() tool:Activate() end) end
+            lastFire = now
+        end
+    end
+
+    local function toggleState()
+        toggleActive = not toggleActive
+    end
+
+    local function cleanup()
+        aimTarget = nil
+        lastPause = 0
+        lagUntil = 0
+        toggleActive = false
+        setCursorLocked(false, cfg().Aimbot)
+        safeDestroy(fovCircle); fovCircle = nil
+        safeDestroy(targetCircle); targetCircle = nil
+        safeDestroy(tracerLine); tracerLine = nil
+    end
+
+    return {
+        update = update,
+        toggleState = toggleState,
+        cleanup = cleanup,
+        getTarget = function() return aimTarget end,
+    }
 end)()
 
 local trackFPS
@@ -9000,6 +9451,11 @@ Library, SaveManager = (function()
         if kind == "eye" then
             ring(1, 3, 12, 8, 5, 1.3)
             part(5.5, 5.5, 3, 3, 99)
+        elseif kind == "crosshair" then
+            ring(2, 2, 10, 10, 99, 1.3)
+            part(6.4, 0.5, 1.2, 3.2, 1); part(6.4, 10.3, 1.2, 3.2, 1)
+            part(0.5, 6.4, 3.2, 1.2, 1); part(10.3, 6.4, 3.2, 1.2, 1)
+            part(6, 6, 2, 2, 99)
         elseif kind == "sparkles" then
             part(6, 1, 1.8, 12, 1); part(1, 6, 12, 1.8, 1)
             part(3.5, 3.5, 7, 7, 1, 45).BackgroundTransparency = 0.45
@@ -10316,9 +10772,10 @@ Library, SaveManager = (function()
             conn(pOrbit.MouseButton1Click, function()
                 autoSpin = not autoSpin
                 pOrbit.BackgroundColor3 = autoSpin and TH.AccentSoft or TH.CtrlBg
+                pOrbit.BackgroundTransparency = TH.CtrlAlpha
                 pOrbit.TextColor3 = autoSpin and TH.Accent or TH.SubText
                 pOrbitSt.Color = autoSpin and TH.Accent or TH.Border
-                pOrbitSt.Transparency = autoSpin and 0.6 or 0
+                pOrbitSt.Transparency = autoSpin and 0.18 or 0.12
             end)
             conn(stage.InputBegan, function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
@@ -11033,7 +11490,8 @@ Library, SaveManager = (function()
                                 local np = p + v3(sin(yawT) * cos(pitchT), sin(pitchT), cos(yawT) * cos(pitchT)) * (0.25 * scW)
                                 local prof = (0.052 + (sin((f ^ 0.80) * math.pi) ^ 1.2) * 0.165 + (1 - f) * 0.020) * scW
                                 local segLen = max(0.05, (np - p).Magnitude)
-                                local segCF = cfNew((p + np) * 0.5, np)
+                                local mid = (p + np) * 0.5
+                                local segCF = ((np - p).Magnitude > 1e-4) and cfNew(mid, np) or cfNew(mid)
                                 local part = ch.segs[s]
                                 part.Size = v3(prof * 1.56, prof * 1.44, segLen * 1.88)
                                 part.CFrame = segCF
@@ -11058,7 +11516,8 @@ Library, SaveManager = (function()
                                 pPrev, pLast = p, np
                                 p = np
                             end
-                            local tipCF = cfNew(pLast, pLast + (pLast - pPrev))
+                            local tipDelta = pLast - pPrev
+                            local tipCF = (tipDelta.Magnitude > 1e-4) and cfNew(pLast, pLast + tipDelta) or cfNew(pLast)
                             ch.tipC.Size = v3(0.05 * scW, 0.05 * scW, 0.62 * scW)
                             ch.tipL.Size = v3(0.04 * scW, 0.07 * scW, 0.46 * scW)
                             ch.tipR.Size = ch.tipL.Size
@@ -11084,7 +11543,8 @@ Library, SaveManager = (function()
                                 local np = p + v3(sin(yawK) * cos(pitchK), sin(pitchK), cos(yawK) * cos(pitchK)) * (0.29 * scW)
                                 local rad = (0.095 + sin((f ^ 0.85) * math.pi) * 0.115) * (1 - f * 0.56) * scW
                                 local segLen = max(0.05, (np - p).Magnitude)
-                                local segCF = cfNew((p + np) * 0.5, np)
+                                local mid = (p + np) * 0.5
+                                local segCF = ((np - p).Magnitude > 1e-4) and cfNew(mid, np) or cfNew(mid)
                                 local part = ch.segs[s]
                                 part.Size = v3(rad * 1.48, rad * 1.18, segLen * 1.78)
                                 part.CFrame = segCF
@@ -11107,7 +11567,8 @@ Library, SaveManager = (function()
                                 pPrev, pLast = p, np
                                 p = np
                             end
-                            local tipCF = cfNew(pLast, pLast + (pLast - pPrev))
+                            local tipDelta = pLast - pPrev
+                            local tipCF = (tipDelta.Magnitude > 1e-4) and cfNew(pLast, pLast + tipDelta) or cfNew(pLast)
                             ch.tipC.Size = v3(0.045 * scW, 0.05 * scW, 0.60 * scW)
                             ch.tipL.Size = v3(0.035 * scW, 0.08 * scW, 0.46 * scW)
                             ch.tipR.Size = ch.tipL.Size
@@ -11231,7 +11692,7 @@ Library, SaveManager = (function()
                         local sz = wThick * (1.10 - fade * 0.76)
                         local segLen = max(0.24, (pNext - pPos).Magnitude * 1.45)
                         fxTrailParts[i].Size = v3(sz, sz, segLen)
-                        fxTrailParts[i].CFrame = cfNew(pPos, pNext)
+                        fxTrailParts[i].CFrame = ((pNext - pPos).Magnitude > 1e-4) and cfNew(pPos, pNext) or cfNew(pPos)
                         fxTrailParts[i].Color = (seg == 0) and tCore or tCol:Lerp(tCol2, fade)
                         fxTrailParts[i].Transparency = 0.06 + fade * 0.72
                     end
@@ -11420,18 +11881,24 @@ Library, SaveManager = (function()
                 pvFooter.Text = (#modeTags > 0) and (table.concat(modeTags, " · ") .. string.format("  %.1fx", 1 / zoomMult)) or "ЛКМ: вращать · Колесо: зум"
 
                 -- 5) 2D ESP Overlay Projected From Real 3D Rig
-                if not espOn then
+                local function hideOverlay2D()
                     pvFill.Visible, pvFillBar.Visible, pvGlowBox.Visible = false, false, false
                     pvHpBg.Visible, pvHeadDot.Visible, pvLookLine.Visible = false, false, false
                     pvNameBg.Visible, pvNameLbl.Visible, pvSubLbl.Visible = false, false, false
                     for i = 1, #pvSegs do pvSegs[i].Visible = false end
                     for i = 1, #pvBones do pvBones[i].Visible = false end
                     for i = 1, #pvJointFrames do pvJointFrames[i].Visible = false end
+                end
+                if not espOn then
+                    hideOverlay2D()
                     return
                 end
 
                 local W, H = ov2d.AbsoluteSize.X, ov2d.AbsoluteSize.Y
-                if W < 20 or H < 20 then return end
+                if W < 20 or H < 20 then
+                    hideOverlay2D()
+                    return
+                end
                 local aspect = W / H
 
                 local cPts = {}
@@ -11452,7 +11919,10 @@ Library, SaveManager = (function()
                         end
                     end
                 end
-                if #cPts < 4 then return end
+                if #cPts < 4 then
+                    hideOverlay2D()
+                    return
+                end
 
                 local bw, bh = max(12, maxSX - minSX), max(24, maxSY - minSY)
                 local col = e.Rainbow and rainbow or e.Colors.Enemy
@@ -11820,7 +12290,7 @@ Library, SaveManager = (function()
                 function obj:OnChanged(fn) tinsert(obj._cbs, fn) end
                 function obj:SetValue(nv)
                     local num = tonumber(nv)
-                    if not num then refresh() return end
+                    if not num or num ~= num then refresh() return end
                     num = clamp(floor(num * mult + 0.5) / mult, mn, mx)
                     if obj.Value == num then refresh() return end
                     obj.Value = num
@@ -12468,7 +12938,9 @@ Library, SaveManager = (function()
                         waitConn = UIS.InputBegan:Connect(function(inp)
                             local newK = nil
                             if inp.UserInputType == Enum.UserInputType.Keyboard then
-                                newK = (inp.KeyCode == Enum.KeyCode.Escape) and "None" or inp.KeyCode.Name
+                                if inp.KeyCode ~= Enum.KeyCode.Unknown then
+                                    newK = (inp.KeyCode == Enum.KeyCode.Escape) and "None" or inp.KeyCode.Name
+                                end
                             elseif inp.UserInputType == Enum.UserInputType.MouseButton1 then
                                 if idx == "MenuKey" then finishListen(nil) return end
                                 newK = "MB1"
@@ -12520,8 +12992,8 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 5 or order == 7 then
-                local secTxt = (order == 1 and "ВИЗУАЛЫ") or (order == 5 and "МИР И ПОИСК") or "СИСТЕМА"
+            if order == 1 or order == 6 or order == 8 then
+                local secTxt = (order == 1 and "ВИЗУАЛЫ И БОЙ") or (order == 6 and "МИР И ПОИСК") or "СИСТЕМА"
                 regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 18),
                     BackgroundTransparency = 1,
@@ -12885,6 +13357,7 @@ Toggles = Library.Toggles
 
 local Tabs = {
     ESP       = Window:AddTab("ВХ (ESP)", "eye"),
+    Aimbot    = Window:AddTab("Аимбот", "crosshair"),
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
     Overlay   = Window:AddTab("HUD и Прицел", "layers"),
     Awareness = Window:AddTab("Угрозы", "radar"),
@@ -13188,20 +13661,23 @@ local UiBg = (function()
         for _, c in ipairs(candidates) do tinsert(erisUrls, c.u) end
 
         -- 2) AniList Character 88349 (Eris Boreas Greyrat) official portrait fallback
-        if #erisUrls == 0 then
+        if #erisUrls <= 1 then
             local rawAL = postJson("https://graphql.anilist.co", '{"query":"{Character(id:88349){image{large}}}"}')
             if rawAL then
                 local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, rawAL)
                 local img = ok and type(data) == "table" and data.data and data.data.Character and data.data.Character.image
                 if img then
                     local u = normalizeNetUrl(img.large or img.medium)
-                    if u then tinsert(erisUrls, u) end
+                    if u and not seen[u] then
+                        seen[u] = true
+                        tinsert(erisUrls, u)
+                    end
                 end
             end
         end
 
         -- 3) Jikan API (MAL) Eris Boreas Greyrat portrait fallback
-        if #erisUrls == 0 then
+        if #erisUrls <= 1 then
             local rawJK = fetchUrlBytes("https://api.jikan.moe/v4/characters?q=Eris%20Boreas%20Greyrat&limit=3", { ["Accept"] = "application/json" })
             if rawJK then
                 local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, rawJK)
@@ -13211,15 +13687,15 @@ local UiBg = (function()
                         if imgs then
                             local u1 = normalizeNetUrl(imgs.jpg and imgs.jpg.image_url)
                             local u2 = normalizeNetUrl(imgs.webp and imgs.webp.image_url)
-                            if u1 then tinsert(erisUrls, u1) end
-                            if u2 then tinsert(erisUrls, u2) end
+                            if u1 and not seen[u1] then seen[u1] = true tinsert(erisUrls, u1) end
+                            if u2 and not seen[u2] then seen[u2] = true tinsert(erisUrls, u2) end
                         end
                     end
                 end
             end
         end
 
-        if #erisUrls == 0 then
+        if #erisUrls <= 1 then
             erisFetchFailedAt = clock()
             return false
         end
@@ -13228,12 +13704,13 @@ local UiBg = (function()
     end
 
     local function downloadSourceAsync(cacheKey, isEris, erisIdx)
+        local isSilentBg = isEris or (cacheKey == DEFAULT_ERIS_URL)
         local failAt = urlFailed[cacheKey]
         if urlPending[cacheKey] or (failAt and clock() - failAt < 10) then return end
         local assetFn = getCustomAssetFn()
         if type(assetFn) ~= "function" or type(writefile) ~= "function" then
             urlFailed[cacheKey] = clock()
-            if not isEris then
+            if not isSilentBg then
                 pcall(function()
                     Library:Notify({
                         Title = "Фон UI",
@@ -13271,7 +13748,7 @@ local UiBg = (function()
             if not ext then
                 urlPending[cacheKey] = nil
                 urlFailed[cacheKey] = clock()
-                if not isEris then
+                if not isSilentBg then
                     pcall(function()
                         Library:Notify({
                             Title = "Фон UI",
@@ -13298,7 +13775,7 @@ local UiBg = (function()
                 local curNorm = UiBg.normalizeId(cur.BgId)
                 if cur.BgEnabled and curNorm == cacheKey then
                     pcall(UiBg.apply)
-                    if not isEris then
+                    if not isSilentBg then
                         pcall(function()
                             Library:Notify({ Title = "Фон UI", Description = "Картинка по ссылке загружена", Time = 3 })
                         end)
@@ -13306,7 +13783,7 @@ local UiBg = (function()
                 end
             else
                 urlFailed[cacheKey] = clock()
-                if not isEris then
+                if not isSilentBg then
                     pcall(function()
                         Library:Notify({ Title = "Фон UI", Description = "Ошибка создания custom asset из файла", Time = 4 })
                     end)
@@ -13854,6 +14331,110 @@ local function resyncChams()
     for plr, d in pairs(playersData) do
         syncChams(plr, d, renderData[plr], chamsAllowed[plr] == true)
     end
+end
+
+do
+    CUR_TAB, CUR_GROUP = "Аимбот", "Основные настройки"
+    local am = Tabs.Aimbot:AddLeftGroupbox("Основные настройки")
+    addToggle(am, "AimOn", "Включить Аимбот", { "Aimbot", "Enabled" },
+        "Главный переключатель наведения на врагов в радиусе FOV.",
+        function(v)
+            if not v then Aimbot.cleanup() end
+        end)
+    am:AddLabel("Клавиша аимбота"):AddKeyPicker("KeyAim", {
+        Default = "LeftShift", Mode = "Hold", NoUI = false, Text = "Клавиша аимбота",
+    })
+    regSearch("Клавиша аимбота (KeyAim)", "Бинд активации наведения (по умолчанию LeftShift)")
+    addDropdown(am, "AimKeyMode", "Режим клавиши", { "Aimbot", "KeyMode" },
+        { "Зажатие (Hold)", "Переключение (Toggle)", "Всегда (Always)" },
+        "Зажатие — работает пока клавиша нажата; Переключение — вкл/выкл по нажатию; Всегда — без клавиши.")
+    addSlider(am, "AimFOV", "FOV (радиус px)", { "Aimbot", "FOV" }, 30, 600, 0,
+        "Радиус круга на экране в пикселях, внутри которого аимбот ищет цель.")
+    addDropdown(am, "AimPart", "Часть тела", { "Aimbot", "TargetPart" },
+        { "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
+        "Приоритетная часть тела для наведения (Nearest выбирает ближайшую к прицелу кость).")
+    addSlider(am, "AimMaxDist", "Макс. дистанция", { "Aimbot", "MaxDistance" }, 50, 2500, 0,
+        "Максимальное расстояние до цели в стадах.")
+    addToggle(am, "AimTeamCheck", "Проверка команды", { "Aimbot", "TeamCheck" },
+        "Не наводится на игроков вашей команды.")
+    addToggle(am, "AimWallCheck", "Проверка стен", { "Aimbot", "WallCheck" },
+        "Игнорирует врагов за стенами (пробивает стекло/листву, если включено в ВХ).")
+    addToggle(am, "AimSilent", "Silent Aim (только визуал/огонь)", { "Aimbot", "SilentAim" },
+        "Отслеживает цель для маркера, трейсера и авто-выстрела без поворота вашей камеры.")
+    addToggle(am, "AimAutoFire", "Авто-выстрел (Auto Fire)", { "Aimbot", "AutoFire" },
+        "Автоматически активирует экипированное оружие (Tool:Activate), когда цель захвачена.")
+    withDep(am, "AimAutoFire", true, function(d)
+        addSlider(d, "AimFireRate", "Интервал огня (сек)", { "Aimbot", "FireRate" }, 0.01, 1.00, 2,
+            "Задержка между выстрелами в секундах.")
+    end)
+
+    CUR_GROUP = "Камера и курсор"
+    local fp = Tabs.Aimbot:AddLeftGroupbox("Камера и курсор")
+    addToggle(fp, "AimAutoFP", "Авто-лок в 1-м лице", { "Aimbot", "AutoFPLock" },
+        "В виде от 1-го лица наводится моментально без задержки сглаживания.")
+    addToggle(fp, "AimCursorLock", "Фиксация курсора (LockCenter)", { "Aimbot", "CursorLock" },
+        "Удерживает курсор по центру экрана при захвате цели (возвращается при сбросе или открытии меню).")
+    addToggle(fp, "AimHideCursor", "Скрывать курсор при захвате", { "Aimbot", "HideCursor" },
+        "Скрывает системный указатель мыши во время активного наведения.")
+
+    CUR_GROUP = "Визуалы аимбота"
+    local av = Tabs.Aimbot:AddLeftGroupbox("Визуалы аимбота")
+    addToggle(av, "AimShowFOV", "Показывать круг FOV", { "Aimbot", "ShowFOV" },
+        "Рисует радиус захвата целей вокруг центра экрана (прячется за открытым меню).")
+    withDep(av, "AimShowFOV", true, function(d)
+        addColorPicker(d, "AimFOVCol", "Цвет круга FOV", { "Aimbot", "FOVColor" })
+    end)
+    addToggle(av, "AimShowTarget", "Маркер на цели", { "Aimbot", "ShowTarget" },
+        "Рисует круг на текущей захваченной цели.")
+    withDep(av, "AimShowTarget", true, function(d)
+        addColorPicker(d, "AimTargetCol", "Цвет маркера цели", { "Aimbot", "TargetColor" })
+    end)
+    addToggle(av, "AimTracer", "Трейсер к цели", { "Aimbot", "DrawTracer" },
+        "Проводит линию от низа экрана к захваченной цели.")
+    withDep(av, "AimTracer", true, function(d)
+        addColorPicker(d, "AimTracerCol", "Цвет трейсера", { "Aimbot", "TracerColor" })
+    end)
+
+    CUR_GROUP = "Плавность и Джиттер"
+    local sm = Tabs.Aimbot:AddRightGroupbox("Плавность и Джиттер")
+    addSlider(sm, "AimSmooth", "Плавность (Smoothness)", { "Aimbot", "Smoothness" }, 0.01, 0.95, 2,
+        "Чем выше значение, тем мягче и медленнее камера доводится до цели.")
+    addSlider(sm, "AimMaxSpeed", "Макс. скорость", { "Aimbot", "MaxSpeed" }, 0.10, 2.00, 2,
+        "Множитель максимальной угловой скорости доводки.")
+    addSlider(sm, "AimJitterX", "Джиттер X (°)", { "Aimbot", "JitterX" }, 0.00, 10.00, 2,
+        "Горизонтальное микро-дрожание руки для имитации живого игрока.")
+    addSlider(sm, "AimJitterY", "Джиттер Y (°)", { "Aimbot", "JitterY" }, 0.00, 10.00, 2,
+        "Вертикальное микро-дрожание руки при наведении.")
+    addSlider(sm, "AimJitterFreq", "Частота джиттера (Hz)", { "Aimbot", "JitterFreq" }, 0, 60, 0,
+        "Частота колебаний джиттера в герцах.")
+
+    CUR_GROUP = "Гуманизация (Humanization)"
+    local hm = Tabs.Aimbot:AddRightGroupbox("Гуманизация (Humanization)")
+    addSlider(hm, "AimCurveDrift", "Дрейф дуги (°)", { "Aimbot", "CurveDrift" }, 0.00, 5.00, 2,
+        "Плавное дугообразное отклонение траектории наведения.")
+    addSlider(hm, "AimDelayMs", "Задержка реакции (мс)", { "Aimbot", "DelayMs" }, 0, 300, 0,
+        "Человеческая пауза в миллисекундах перед началом наведения на новую цель.")
+    addSlider(hm, "AimMicroPause", "Микро-паузы (0-1)", { "Aimbot", "MicroPause" }, 0.00, 1.00, 2,
+        "Вероятность короткой естественной остановки движения руки (30-120 мс).")
+    addSlider(hm, "AimDeadzone", "Мёртвая зона (°)", { "Aimbot", "Deadzone" }, 0.00, 10.00, 2,
+        "Угол в градусах, внутри которого камера не подёргивается у самого центра цели.")
+    addSlider(hm, "AimPrefire", "Упреждение скорости", { "Aimbot", "Prefire" }, 0.00, 10.00, 2,
+        "Учитывает вектор скорости движущейся цели и дистанцию до неё.")
+    addSlider(hm, "AimOvershoot", "Перелёт (Overshoot)", { "Aimbot", "Overshoot" }, 0.00, 0.50, 2,
+        "Редкое лёгкое проскакивание прицела перед корректировкой.")
+
+    CUR_GROUP = "Симуляция ошибок"
+    local er = Tabs.Aimbot:AddRightGroupbox("Симуляция ошибок")
+    addSlider(er, "AimErrChance", "Шанс промаха (0-1)", { "Aimbot", "ErrorChance" }, 0.00, 1.00, 2,
+        "Вероятность случайного отклонения прицела в сторону.")
+    addSlider(er, "AimErrMag", "Сила ошибки (°)", { "Aimbot", "ErrorMagnitude" }, 0.0, 20.0, 1,
+        "Максимальный угол случайной ошибки в градусах.")
+    addToggle(er, "AimLagSpike", "Симуляция лага", { "Aimbot", "LagSpike" },
+        "Имитирует редкие микро-подвисания аимбота для максимально естественного поведения.")
+    withDep(er, "AimLagSpike", true, function(d)
+        addSlider(d, "AimLagDur", "Длительность лага (сек)", { "Aimbot", "LagDuration" }, 0.05, 1.00, 2,
+            "Длительность паузы наведения при срабатывании лага.")
+    end)
 end
 
 do
@@ -14699,6 +15280,7 @@ do
     local HELP_ORDER = {
         "Общее и быстрый старт",
         "ВХ (ESP) и проверка видимости",
+        "Аимбот (Aimbot и Humanization)",
         "Персонаж и FX (Sandevistan / Стекло)",
         "Оверлей, TargetHUD и Хитмаркер",
         "Угрозы и звук (Proximity / Взгляд / Шаги)",
@@ -14726,6 +15308,12 @@ do
             "• Скелет и суставы: рисует кости (R6/R15) со светящимися точками суставов; неоновое свечение и плашки автоматически упрощаются вдали при Adaptive LOD.",
             "• Опасная цель (Priority): вычисляет % угрозы по расстоянию, взгляду врага на вас и полученному урону, выделяя цель цветом, вращающимся октагоном под ногами и кольцом на голове.",
             "• Чамсы врагов: работают через Roblox Highlight со светлой обводкой (до 28 ближайших игроков); прозрачность заливки и контура настраиваются раздельно.",
+        }, "\n"),
+        ["Аимбот (Aimbot и Humanization)"] = table.concat({
+            "• Активация: включите «Включить Аимбот» и выберите режим клавиши — Зажатие (Hold, по умолчанию LeftShift), Переключение (Toggle) или Всегда.",
+            "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
+            "• Гуманизация: плавность (Smoothness), джиттер X/Y, дуговой дрейф, задержка реакции (ms), микро-паузы, мёртвая зона, упреждение скорости и симуляция ошибок/лагов.",
+            "• Дополнительно: Silent Aim (маркер/трейсер и Auto Fire без поворота камеры), авто-лок в 1-м лице и умная фиксация/скрытие курсора (автоматически отпускает при открытии меню).",
         }, "\n"),
         ["Персонаж и FX (Sandevistan / Стекло)"] = table.concat({
             "• Чамсы на себя (Liquid Glass): настраиваемое жидкое стекло с бликом и 18 пресетами (включая Super Saiyan, Gojo Infinity, Domain, Ultra Instinct).",
@@ -14834,7 +15422,7 @@ do
 end
 
 do
-    local DISABLE_SECTIONS = { "Radar", "Crosshair", "Objects", "SelfChams", "ThirdPerson", "ChinaHat", "JumpRings", "FootstepRings", "Proximity", "LookingAlert", "PlayerAura", "ParticleTrail", "Afterimage", "Satellites", "AnimeWings" }
+    local DISABLE_SECTIONS = { "Aimbot", "Radar", "Crosshair", "Objects", "SelfChams", "ThirdPerson", "ChinaHat", "JumpRings", "FootstepRings", "Proximity", "LookingAlert", "PlayerAura", "ParticleTrail", "Afterimage", "Satellites", "AnimeWings" }
     local function disableAll()
         local root = cfg()
         local E, H, O, W, V = root.ESP, root.Hitmarker, root.Overlay, root.World, root.Vignette
@@ -14851,6 +15439,7 @@ do
         Fx.destroySelfChams()
         Fx.clearLocalEffects()
         ThirdPerson.restore()
+        Aimbot.cleanup()
         WorldMod.restore()
         restoreTags()
         Aware.cleanup()
@@ -15275,6 +15864,7 @@ local function cleanup()
     table.clear(overlayObjs)
 
     Aware.cleanup()
+    Aimbot.cleanup()
     ThirdPerson.restore()
     WorldMod.restore()
     if UiBg and UiBg.destroy then UiBg.destroy() end
@@ -15350,6 +15940,9 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
     elseif matchesBind(input, "KeyTP", "F5") then
         cfg().ThirdPerson.Enabled = not cfg().ThirdPerson.Enabled safeSet("TpOn", cfg().ThirdPerson.Enabled)
     end
+    if cfg().Aimbot.Enabled and cfg().Aimbot.KeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) and matchesBind(input, "KeyAim", "LeftShift") then
+        Aimbot.toggleState()
+    end
 end)
 
 inputChangedConn = UIS.InputChanged:Connect(function(input, gp)
@@ -15415,6 +16008,7 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
 
     run("world", WorldMod.update, dt)
     run("third person", ThirdPerson.update)
+    run("aimbot", Aimbot.update, dt)
     run("self chams", Fx.updateSelfChams)
     run("local effects", Fx.updateLocalEffects, dt)
     run("proximity alert", Aware.updateProximityAlert)

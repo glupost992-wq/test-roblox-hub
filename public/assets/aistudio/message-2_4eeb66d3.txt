@@ -1,0 +1,502 @@
+local repo = 'https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/'
+local Library = loadstring(game:HttpGet(repo .. 'Library.lua'))()
+local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
+local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- ═══════════════════════════════════════════════════════════
+--  CONFIG
+-- ═══════════════════════════════════════════════════════════
+local cfg = {
+    enabled = false,
+    keybind = Enum.KeyCode.LeftShift,
+    fov = 200,
+    targetPart = "Head",
+    teamCheck = true,
+    wallCheck = true,
+    maxDistance = 500,
+    silentAim = false,
+    autoFire = false,
+    fireRate = 0.1,
+
+    smoothness = 0.35,
+    maxSpeed = 0.7,
+    jitterX = 0.15,
+    jitterY = 0.15,
+    jitterFreq = 10,
+    curveDrift = 0.25,
+    delayMs = 40,
+    microPause = 0.2,
+    deadzone = 0.2,
+    prefire = 0.0,
+    overshoot = 0.08,
+
+    errorChance = 0.0,
+    errorMagnitude = 2.0,
+    lagSpike = false,
+    lagDuration = 0.2,
+
+    encryption = "None",
+    encryptionKey = "my_secret_key",
+
+    showFOV = true,
+    fovColor = Color3.fromRGB(145, 110, 255),
+    showTarget = true,
+    targetColor = Color3.fromRGB(255, 80, 80),
+    drawTracer = false,
+    tracerColor = Color3.fromRGB(255, 255, 255),
+
+    autoFPLock = true,
+    hideCursor = true,
+    cursorLock = true,
+
+    menuAccent = Color3.fromRGB(145, 110, 255),
+    watermark = "trcbot",
+}
+
+-- ═══════════════════════════════════════════════════════════
+--  STATE
+-- ═══════════════════════════════════════════════════════════
+local aimTarget = nil
+local fovCircle = nil
+local targetCircle = nil
+local tracerLine = nil
+local aimStartTime = 0
+local lastPause = 0
+local driftPhase = 0
+local jitterTime = 0
+local prevMouseBehavior = nil
+local prevMouseIcon = nil
+local lastFire = 0
+local menuVisible = true
+
+-- ═══════════════════════════════════════════════════════════
+--  HELPERS
+-- ═══════════════════════════════════════════════════════════
+local function log(...) print("[trcbot]", ...) end
+local function randRange(a, b) return a + math.random() * (b - a) end
+
+local function isFirstPerson()
+    if player.CameraMode == Enum.CameraMode.LockFirstPerson then return true end
+    local char = player.Character
+    if not char then return false end
+    local head = char:FindFirstChild("Head")
+    if not head then return false end
+    return (Camera.CFrame.Position - head.Position).Magnitude < 2.5
+end
+
+local function setCursorLocked(locked)
+    if locked then
+        if prevMouseBehavior == nil then
+            prevMouseBehavior = UserInputService.MouseBehavior
+            prevMouseIcon = UserInputService.MouseIconEnabled
+        end
+        if cfg.cursorLock then UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter end
+        if cfg.hideCursor then UserInputService.MouseIconEnabled = false end
+    else
+        if prevMouseBehavior ~= nil then
+            UserInputService.MouseBehavior = prevMouseBehavior
+            UserInputService.MouseIconEnabled = prevMouseIcon
+            prevMouseBehavior = nil
+            prevMouseIcon = nil
+        end
+    end
+end
+
+-- ═══════════════════════════════════════════════════════════
+--  TARGETING
+-- ═══════════════════════════════════════════════════════════
+local function isValidTarget(plr)
+    if plr == player then return false end
+    if cfg.teamCheck and plr.Team == player.Team then return false end
+    if not plr.Character then return false end
+    local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return false end
+    return true
+end
+
+local function getPart(plr)
+    local char = plr.Character
+    if not char then return nil end
+    return char:FindFirstChild(cfg.targetPart)
+        or char:FindFirstChild("Head")
+        or char:FindFirstChild("HumanoidRootPart")
+end
+
+local function isVisible(part)
+    if not cfg.wallCheck then return true end
+    local origin = Camera.CFrame.Position
+    local dir = part.Position - origin
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { player.Character, Camera }
+    local hit = workspace:Raycast(origin, dir, params)
+    return hit == nil or hit.Instance:IsDescendantOf(part.Parent)
+end
+
+local function closestToFov()
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    local best, bestDist = nil, math.huge
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if isValidTarget(plr) then
+            local part = getPart(plr)
+            if part and isVisible(part) then
+                local dist = (part.Position - Camera.CFrame.Position).Magnitude
+                if dist <= cfg.maxDistance then
+                    local screen, onScreen = Camera:WorldToScreenPoint(part.Position)
+                    if onScreen then
+                        local d = (Vector2.new(screen.X, screen.Y) - center).Magnitude
+                        if d <= cfg.fov and d < bestDist then
+                            best, bestDist = part, d
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- ═══════════════════════════════════════════════════════════
+--  HUMANIZATION / ERRORS
+-- ═══════════════════════════════════════════════════════════
+local function humanizedDirection(camDir, desired, dt)
+    driftPhase = driftPhase + dt * randRange(0.7, 1.6)
+    local side = camDir:Cross(Vector3.new(0, 1, 0)).Unit
+    desired = (desired + side * math.sin(driftPhase) * math.rad(cfg.curveDrift)).Unit
+
+    if cfg.jitterX > 0 or cfg.jitterY > 0 then
+        jitterTime = jitterTime + dt * cfg.jitterFreq
+        local jx = math.sin(jitterTime * 2 * math.pi) * math.rad(cfg.jitterX)
+        local jy = math.cos(jitterTime * 2 * math.pi) * math.rad(cfg.jitterY)
+        local up = Vector3.new(0, 1, 0)
+        local right = camDir:Cross(up).Unit
+        desired = (desired + right * jx + up * jy).Unit
+    end
+
+    if cfg.overshoot > 0 and math.random() < 0.02 then
+        desired = (desired + camDir * math.rad(cfg.overshoot)).Unit
+    end
+
+    if cfg.errorChance > 0 and math.random() < cfg.errorChance then
+        local side2 = desired:Cross(Vector3.new(0, 1, 0)).Unit
+        local errAngle = math.rad(cfg.errorMagnitude * randRange(-1, 1))
+        desired = (desired + side2 * math.sin(errAngle)).Unit
+    end
+
+    return desired
+end
+
+-- ═══════════════════════════════════════════════════════════
+--  AIM
+-- ═══════════════════════════════════════════════════════════
+local function applyAim(dt)
+    if not cfg.enabled then
+        aimTarget = nil
+        setCursorLocked(false)
+        return
+    end
+
+    local newTarget = closestToFov()
+    if not newTarget then
+        aimTarget = nil
+        setCursorLocked(false)
+        return
+    end
+
+    if newTarget ~= aimTarget then
+        aimTarget = newTarget
+        aimStartTime = os.clock()
+        lastPause = 0
+    end
+    setCursorLocked(true)
+
+    if (os.clock() - aimStartTime) * 1000 < cfg.delayMs then return end
+
+    if lastPause == 0 and math.random() < cfg.microPause * 0.02 then
+        lastPause = os.clock()
+    end
+    if lastPause > 0 then
+        if os.clock() - lastPause < randRange(0.03, 0.12) then return end
+        lastPause = 0
+    end
+
+    local targetPos = aimTarget.Position
+    if cfg.prefire > 0 then
+        local vel = aimTarget.AssemblyLinearVelocity
+        local dist = (targetPos - Camera.CFrame.Position).Magnitude
+        targetPos = targetPos + vel * (dist / 1500) * (cfg.prefire / 5)
+    end
+
+    local camDir = Camera.CFrame.LookVector
+    local desired = (targetPos - Camera.CFrame.Position).Unit
+
+    if math.acos(math.clamp(camDir:Dot(desired), -1, 1)) < math.rad(cfg.deadzone) then return end
+
+    desired = humanizedDirection(camDir, desired, dt)
+
+    if not cfg.silentAim then
+        local currentCF = Camera.CFrame
+        if cfg.autoFPLock and isFirstPerson() then
+            Camera.CFrame = CFrame.new(currentCF.Position, currentCF.Position + desired)
+        else
+            local sf = math.clamp(1 - cfg.smoothness, 0.01, 1) * cfg.maxSpeed * dt * 15
+            Camera.CFrame = CFrame.new(currentCF.Position, currentCF.Position + camDir:Lerp(desired, sf).Unit)
+        end
+    end
+
+    if cfg.autoFire and os.clock() - lastFire > cfg.fireRate then
+        local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
+        if tool then pcall(function() tool:Activate() end) end
+        lastFire = os.clock()
+    end
+end
+
+-- ═══════════════════════════════════════════════════════════
+--  DRAWING
+-- ═══════════════════════════════════════════════════════════
+local function drawFOV()
+    if not cfg.showFOV then
+        if fovCircle then fovCircle:Destroy(); fovCircle = nil end
+        return
+    end
+    if not fovCircle then
+        fovCircle = Drawing.new("Circle")
+        fovCircle.Thickness = 1.5
+        fovCircle.Filled = false
+        fovCircle.NumSides = 64
+    end
+    fovCircle.Visible = true
+    fovCircle.Radius = cfg.fov / 2
+    fovCircle.Color = cfg.fovColor
+    fovCircle.Transparency = 0.6
+    fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+end
+
+local function drawTarget()
+    if cfg.showTarget and aimTarget then
+        if not targetCircle then
+            targetCircle = Drawing.new("Circle")
+            targetCircle.Thickness = 2
+            targetCircle.Filled = false
+            targetCircle.NumSides = 32
+        end
+        local scr, on = Camera:WorldToScreenPoint(aimTarget.Position)
+        targetCircle.Visible = on
+        if on then
+            targetCircle.Position = Vector2.new(scr.X, scr.Y)
+            targetCircle.Radius = 14
+            targetCircle.Color = cfg.targetColor
+            targetCircle.Transparency = 0.8
+        end
+    elseif targetCircle then
+        targetCircle.Visible = false
+    end
+end
+
+local function drawTracer()
+    if cfg.drawTracer and aimTarget then
+        if not tracerLine then
+            tracerLine = Drawing.new("Line")
+            tracerLine.Thickness = 1
+            tracerLine.Transparency = 0.5
+        end
+        local scr, on = Camera:WorldToScreenPoint(aimTarget.Position)
+        tracerLine.Visible = on
+        if on then
+            tracerLine.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+            tracerLine.To = Vector2.new(scr.X, scr.Y)
+            tracerLine.Color = cfg.tracerColor
+        end
+    elseif tracerLine then
+        tracerLine.Visible = false
+    end
+end
+
+-- ═══════════════════════════════════════════════════════════
+--  UI (Linoria)
+-- ═══════════════════════════════════════════════════════════
+Library:SetWatermark(cfg.watermark)
+
+local Window = Library:CreateWindow({
+    Title = "trcbot",
+    Center = true,
+    AutoShow = true,
+    TabPadding = 8,
+    MenuFadeTime = 0.2,
+})
+
+local Tabs = {
+    Main        = Window:AddTab("Main"),
+    Humanization = Window:AddTab("Humanization"),
+    Errors      = Window:AddTab("Errors"),
+    Security    = Window:AddTab("Security"),
+    Visuals     = Window:AddTab("Visuals"),
+    Settings    = Window:AddTab("Settings"),
+}
+
+-- ─── MAIN ───
+local mainGroup = Tabs.Main:AddLeftGroupbox("Aimbot")
+mainGroup:AddToggle("Enabled", { Text = "Enabled", Default = false, Callback = function(v) cfg.enabled = v end })
+mainGroup:AddLabel("Keybind"):AddKeyPicker("AimKey", { Default = "LeftShift", Text = "Aim Keybind", Callback = function(v) cfg.keybind = v end })
+mainGroup:AddInput("FOV", { Text = "FOV", Default = "200", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.fov = math.clamp(n, 50, 600) end end })
+mainGroup:AddDropdown("TargetPart", { Text = "Target Part", Values = { "Head", "HumanoidRootPart", "UpperTorso" }, Default = "Head", Callback = function(v) cfg.targetPart = v end })
+mainGroup:AddToggle("TeamCheck", { Text = "Team Check", Default = true, Callback = function(v) cfg.teamCheck = v end })
+mainGroup:AddToggle("WallCheck", { Text = "Wall Check", Default = true, Callback = function(v) cfg.wallCheck = v end })
+mainGroup:AddToggle("SilentAim", { Text = "Silent Aim", Default = false, Callback = function(v) cfg.silentAim = v end })
+mainGroup:AddToggle("AutoFire", { Text = "Auto Fire", Default = false, Callback = function(v) cfg.autoFire = v end })
+mainGroup:AddInput("FireRate", { Text = "Fire Rate (s)", Default = "0.1", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.fireRate = math.clamp(n, 0.01, 1) end end })
+
+-- ─── HUMANIZATION ───
+local smoothGroup = Tabs.Humanization:AddLeftGroupbox("Smoothing")
+smoothGroup:AddInput("Smoothness", { Text = "Smoothness (0-1)", Default = "0.35", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.smoothness = math.clamp(n, 0.01, 0.95) end end })
+smoothGroup:AddInput("MaxSpeed", { Text = "Max Speed", Default = "0.7", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.maxSpeed = math.clamp(n, 0.1, 2) end end })
+
+local jitterGroup = Tabs.Humanization:AddRightGroupbox("Jitter")
+jitterGroup:AddInput("JitterX", { Text = "Jitter X (°)", Default = "0.15", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.jitterX = math.clamp(n, 0, 10) end end })
+jitterGroup:AddInput("JitterY", { Text = "Jitter Y (°)", Default = "0.15", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.jitterY = math.clamp(n, 0, 10) end end })
+jitterGroup:AddInput("JitterFreq", { Text = "Jitter Freq (Hz)", Default = "10", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.jitterFreq = math.clamp(n, 0, 60) end end })
+
+local miscGroup = Tabs.Humanization:AddLeftGroupbox("Misc")
+miscGroup:AddInput("CurveDrift", { Text = "Curve Drift (°)", Default = "0.25", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.curveDrift = math.clamp(n, 0, 5) end end })
+miscGroup:AddInput("DelayMs", { Text = "Delay (ms)", Default = "40", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.delayMs = math.clamp(n, 0, 300) end end })
+miscGroup:AddInput("MicroPause", { Text = "Micro Pause (0-1)", Default = "0.2", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.microPause = math.clamp(n, 0, 1) end end })
+miscGroup:AddInput("Deadzone", { Text = "Deadzone (°)", Default = "0.2", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.deadzone = math.clamp(n, 0, 10) end end })
+miscGroup:AddInput("Prefire", { Text = "Prefire (°)", Default = "0.0", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.prefire = math.clamp(n, 0, 10) end end })
+miscGroup:AddInput("Overshoot", { Text = "Overshoot", Default = "0.08", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.overshoot = math.clamp(n, 0, 0.5) end end })
+
+-- ─── ERRORS ───
+local errGroup = Tabs.Errors:AddLeftGroupbox("Error Simulation")
+errGroup:AddInput("ErrorChance", { Text = "Error Chance (0-1)", Default = "0.0", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.errorChance = math.clamp(n, 0, 1) end end })
+errGroup:AddInput("ErrorMagnitude", { Text = "Error Magnitude (°)", Default = "2.0", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.errorMagnitude = math.clamp(n, 0, 20) end end })
+errGroup:AddToggle("LagSpike", { Text = "Simulate Lag Spike", Default = false, Callback = function(v) cfg.lagSpike = v end })
+errGroup:AddInput("LagDuration", { Text = "Lag Duration (s)", Default = "0.2", Numeric = true, Finished = true, Callback = function(v) local n = tonumber(v); if n then cfg.lagDuration = math.clamp(n, 0.05, 1) end end })
+
+-- ─── SECURITY ───
+local secGroup = Tabs.Security:AddLeftGroupbox("Encryption")
+secGroup:AddDropdown("EncryptionType", { Text = "Encryption", Values = { "None", "XOR", "Base64" }, Default = "None", Callback = function(v) cfg.encryption = v end })
+secGroup:AddInput("XORKey", { Text = "XOR Key", Default = "my_secret_key", Finished = true, Callback = function(v) cfg.encryptionKey = v end })
+
+-- ─── VISUALS ───
+local visGroup = Tabs.Visuals:AddLeftGroupbox("ESP")
+visGroup:AddToggle("ShowFOV", { Text = "Show FOV", Default = true, Callback = function(v) cfg.showFOV = v end })
+visGroup:AddToggle("ShowTarget", { Text = "Show Target", Default = true, Callback = function(v) cfg.showTarget = v end })
+visGroup:AddToggle("DrawTracer", { Text = "Draw Tracer", Default = false, Callback = function(v) cfg.drawTracer = v end })
+
+local colorGroup = Tabs.Visuals:AddRightGroupbox("Colors")
+colorGroup:AddLabel("FOV Color"):AddColorPicker("FOVColor", { Default = cfg.fovColor, Title = "FOV Color", Callback = function(v) cfg.fovColor = v end })
+colorGroup:AddLabel("Target Color"):AddColorPicker("TargetColor", { Default = cfg.targetColor, Title = "Target Color", Callback = function(v) cfg.targetColor = v end })
+colorGroup:AddLabel("Tracer Color"):AddColorPicker("TracerColor", { Default = cfg.tracerColor, Title = "Tracer Color", Callback = function(v) cfg.tracerColor = v end })
+
+-- ─── SETTINGS ───
+local fpGroup = Tabs.Settings:AddLeftGroupbox("First Person")
+fpGroup:AddToggle("AutoFPLock", { Text = "Auto FP Lock", Default = true, Callback = function(v) cfg.autoFPLock = v end })
+fpGroup:AddToggle("HideCursor", { Text = "Hide Cursor", Default = true, Callback = function(v) cfg.hideCursor = v end })
+fpGroup:AddToggle("CursorLock", { Text = "Cursor Lock", Default = true, Callback = function(v) cfg.cursorLock = v end })
+
+local customGroup = Tabs.Settings:AddRightGroupbox("Customization")
+customGroup:AddLabel("Menu Accent"):AddColorPicker("MenuAccent", { Default = cfg.menuAccent, Title = "Menu Accent", Callback = function(v) cfg.menuAccent = v end })
+customGroup:AddInput("WatermarkText", { Text = "Watermark", Default = "trcbot", Finished = true, Callback = function(v) cfg.watermark = v; Library:SetWatermark(v) end })
+
+-- Менеджеры
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ "AimKey" })
+ThemeManager:SetFolder("trcbot")
+SaveManager:SetFolder("trcbot")
+SaveManager:BuildConfigSection(Tabs.Settings)
+ThemeManager:ApplyToTab(Tabs.Settings)
+
+-- ═══════════════════════════════════════════════════════════
+--  MENU TOGGLE (три способа, чтоб хоть один сработал)
+-- ═══════════════════════════════════════════════════════════
+local MENU_KEY = Enum.KeyCode.F2
+
+local function findMenuGui()
+    local containers = {}
+    if gethui then
+        local ok, hui = pcall(gethui)
+        if ok and hui then table.insert(containers, hui) end
+    end
+    table.insert(containers, game:GetService("CoreGui"))
+    if player:FindFirstChild("PlayerGui") then
+        table.insert(containers, player.PlayerGui)
+    end
+
+    for _, container in ipairs(containers) do
+        for _, gui in ipairs(container:GetDescendants()) do
+            if gui:IsA("ScreenGui") then
+                local n = gui.Name:lower()
+                if n:find("linoria") or n == "ui" or n:find("trcbot") then
+                    return gui
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function toggleMenu()
+    menuVisible = not menuVisible
+    log("toggle -> menuVisible =", menuVisible)
+
+    local ok1 = pcall(function() Library:Toggle() end)
+    if ok1 then
+        log("used Library:Toggle()")
+        return
+    end
+
+    local ok2 = pcall(function() Library.Toggle(Library) end)
+    if ok2 then
+        log("used Library.Toggle(Library)")
+        return
+    end
+
+    local gui = findMenuGui()
+    if gui then
+        gui.Enabled = menuVisible
+        log("manual gui.Enabled ->", gui.Name, menuVisible)
+    else
+        warn("[toggle] не нашла Linoria ScreenGui ни в gethui, ни в CoreGui, ни в PlayerGui")
+    end
+end
+
+customGroup:AddButton({
+    Text = "Toggle Menu (click)",
+    Func = toggleMenu,
+    DoubleClick = false,
+    Tooltip = "Если бинд не работает — жми сюда",
+})
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if input.KeyCode == MENU_KEY then
+        toggleMenu()
+    end
+end)
+
+-- ═══════════════════════════════════════════════════════════
+--  LOOP
+-- ═══════════════════════════════════════════════════════════
+local conn = RunService.RenderStepped:Connect(function(dt)
+    drawFOV()
+    drawTarget()
+    drawTracer()
+    applyAim(dt)
+end)
+
+Library:OnUnload(function()
+    setCursorLocked(false)
+    if fovCircle then fovCircle:Destroy() end
+    if targetCircle then targetCircle:Destroy() end
+    if tracerLine then tracerLine:Destroy() end
+    conn:Disconnect()
+end)
+
+log("trcbot loaded")
