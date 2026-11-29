@@ -310,7 +310,7 @@ local Profile = {
         SpeedLinesOpacity = 0.65,
         SpeedLinesRainbow = false,
         SpeedLinesColor = Color3.fromRGB(165, 235, 255),
-        Accent = Color3.fromRGB(100, 185, 255),
+        Accent = Color3.fromRGB(242, 66, 94),
     },
     World = {
         Preset = "None",
@@ -408,18 +408,18 @@ local Profile = {
     },
     Misc = { JoinLeave = false },
     UI = {
-        Theme = "Obsidian Dark",
+        Theme = "Crimson Eris",
         BgEnabled = true,
-        BgId = "eris:default",
-        BgOpacity = 0.62,
-        BgPanelOpacity = 0.74,
+        BgId = "https://i0.wp.com/beneaththetangles.com/wp-content/uploads/2022/04/eris-boreas-greyrat-mushoku-tensei-art.jpg?resize=662%2C1024&ssl=1",
+        BgOpacity = 0.68,
+        BgPanelOpacity = 0.72,
         BgScale = "Smart Cover",
         BgAlign = "Верх (Лица)",
         BgZoom = 1.0,
         BgTint = Color3.fromRGB(255, 255, 255),
         Plexus = true,
         ShowPreview = true,
-        UiAccent = Color3.fromRGB(92, 175, 255),
+        UiAccent = Color3.fromRGB(242, 66, 94),
     },
     ThreatWeights = { Visibility = 0.4, LookAtMe = 0.3, Distance = 0.2, Health = 0.1 },
 }
@@ -8472,7 +8472,7 @@ Library, SaveManager = (function()
     local F_MONO = pickFont("RobotoMono", "Code")
 
     local THEME_ORDER = {
-        "Obsidian Dark", "Crimson Eris", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light",
+        "Crimson Eris", "Obsidian Dark", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light",
     }
     local LEGACY_THEME_MAP = {
         ["Obsidian Glass"] = "Obsidian Dark",
@@ -8494,13 +8494,13 @@ Library, SaveManager = (function()
         },
         ["Crimson Eris"] = {
             IsDark = true,
-            WinBg = rgb(20, 12, 16), SideBg = rgb(26, 16, 22), TopBg = rgb(29, 18, 24),
-            CardBg = rgb(32, 20, 27), CardHead = rgb(41, 25, 34), DropBg = rgb(28, 17, 23),
-            CtrlBg = rgb(50, 30, 40), CtrlHover = rgb(66, 39, 52),
-            Border = rgb(86, 50, 66), BorderStrong = rgb(134, 76, 100),
-            Text = rgb(252, 244, 247), SubText = rgb(212, 182, 194), Muted = rgb(152, 116, 130),
-            Accent = rgb(248, 74, 102), Plexus = rgb(225, 112, 142), Wash = rgb(17, 10, 14),
-            StageTop = rgb(42, 23, 31), StageMid = rgb(29, 17, 23), StageBot = rgb(18, 10, 14), StageAmb = rgb(198, 154, 168),
+            WinBg = rgb(16, 8, 12), SideBg = rgb(22, 11, 16), TopBg = rgb(25, 13, 19),
+            CardBg = rgb(28, 14, 21), CardHead = rgb(38, 19, 28), DropBg = rgb(23, 11, 17),
+            CtrlBg = rgb(44, 21, 31), CtrlHover = rgb(64, 30, 44),
+            Border = rgb(94, 42, 60), BorderStrong = rgb(162, 66, 94),
+            Text = rgb(255, 244, 247), SubText = rgb(224, 182, 196), Muted = rgb(162, 114, 132),
+            Accent = rgb(242, 66, 94), Plexus = rgb(236, 90, 122), Wash = rgb(15, 7, 11),
+            StageTop = rgb(46, 20, 30), StageMid = rgb(28, 13, 20), StageBot = rgb(16, 8, 12), StageAmb = rgb(214, 158, 174),
             CardAlpha = 0.04, CtrlAlpha = 0,
         },
         ["Midnight Violet"] = {
@@ -8550,7 +8550,7 @@ Library, SaveManager = (function()
     }
 
     local TH = {}
-    for k, v in pairs(GUI_THEMES["Obsidian Dark"]) do TH[k] = v end
+    for k, v in pairs(GUI_THEMES["Crimson Eris"]) do TH[k] = v end
     TH.AccentSoft = TH.Accent:Lerp(TH.CardBg, 0.72)
 
     local lib = {
@@ -8562,7 +8562,7 @@ Library, SaveManager = (function()
         _themeOrder = THEME_ORDER,
         _themes = GUI_THEMES,
         _legacyThemes = LEGACY_THEME_MAP,
-        _themeName = "Obsidian Dark",
+        _themeName = "Crimson Eris",
         _unloadCbs = {},
         _accentRefs = {},
         _themeRefs = {},
@@ -8940,8 +8940,8 @@ Library, SaveManager = (function()
 
     function lib:ApplyTheme(name, updateAccent)
         local resolved = LEGACY_THEME_MAP[name] or name
-        local t = GUI_THEMES[resolved] or GUI_THEMES["Obsidian Dark"]
-        lib._themeName = GUI_THEMES[resolved] and resolved or "Obsidian Dark"
+        local t = GUI_THEMES[resolved] or GUI_THEMES["Crimson Eris"]
+        lib._themeName = GUI_THEMES[resolved] and resolved or "Crimson Eris"
         for k, v in pairs(t) do
             if k ~= "Accent" or updateAccent ~= false then
                 TH[k] = v
@@ -10030,16 +10030,16 @@ Library, SaveManager = (function()
             vpFrame.CurrentCamera = vpCam
 
             -- Two-layer studio pedestal under avatar feet
-            local stageDisc = mk("Part", {
+            local stageDisc = regTheme(mk("Part", {
                 Shape = Enum.PartType.Cylinder,
                 Size = v3(0.06, 3.8, 3.8),
                 CFrame = cfNew(0, -0.04, 0) * cfAng(0, 0, math.rad(90)),
                 Anchored = true,
                 CanCollide = false,
                 Material = Enum.Material.SmoothPlastic,
-                Color = rgb(206, 213, 226),
+                Color = TH.StageAmb,
                 Transparency = 0.35,
-            }, vpWorld)
+            }, vpWorld), "Color", "StageAmb")
             local stageRingParts = {}
             for i = 1, 16 do
                 local rp = mk("Part", {
@@ -10050,6 +10050,7 @@ Library, SaveManager = (function()
                     Color = TH.Accent,
                     Transparency = 0.25,
                 }, vpWorld)
+                regAccent(rp, "Color", "solid")
                 stageRingParts[i] = rp
             end
 
@@ -12923,6 +12924,7 @@ local UiBg = (function()
     local BG_ROOT = "glupost_hub"
     local BG_DIR = "glupost_hub/backgrounds"
     local CACHE_EXTS = { ".png", ".jpg", ".jpeg", ".webp", ".gif" }
+    local DEFAULT_ERIS_URL = "https://i0.wp.com/beneaththetangles.com/wp-content/uploads/2022/04/eris-boreas-greyrat-mushoku-tensei-art.jpg?resize=662%2C1024&ssl=1"
 
     local screenGuiRef, mainFrameRef, bgLayer, bgImg, bgWash, bgWashGrad
     local bgAnimConn, bgSizeConn
@@ -12952,7 +12954,7 @@ local UiBg = (function()
 
     local function diskKeyFor(key)
         if type(key) == "string" and key:match("^eris:") then
-            return "eris_hd:" .. key
+            return "eris_v2:" .. key
         end
         return key
     end
@@ -13091,7 +13093,10 @@ local UiBg = (function()
     local function fetchUrlBytes(url, headers)
         local req = getRequestFn()
         if type(req) == "function" then
-            local hdrs = { ["User-Agent"] = "Mozilla/5.0" }
+            local hdrs = {
+                ["User-Agent"] = "Mozilla/5.0",
+                ["Accept"] = "image/jpeg,image/png,*/*;q=0.8",
+            }
             if type(headers) == "table" then
                 for k, v in pairs(headers) do hdrs[k] = v end
             end
@@ -13142,7 +13147,8 @@ local UiBg = (function()
     local function populateErisList()
         if #erisUrls > 0 then return true end
         if erisFetchFailedAt > 0 and clock() - erisFetchFailedAt < 12 then return false end
-        local candidates, seen = {}, {}
+        tinsert(erisUrls, DEFAULT_ERIS_URL)
+        local candidates, seen = {}, { [DEFAULT_ERIS_URL] = true }
         local function addCand(raw, rank)
             local u = normalizeNetUrl(raw)
             if u and not seen[u] then
@@ -13591,10 +13597,10 @@ local UiBg = (function()
     function UiBg.nextErisArt()
         local U = cfg().UI
         local curNorm = UiBg.normalizeId(U.BgId)
-        local curIdx = tonumber(curNorm and curNorm:match("^eris:(%d+)$")) or 0
+        local curIdx = tonumber(curNorm and curNorm:match("^eris:(%d+)$")) or ((curNorm == DEFAULT_ERIS_URL) and 1 or 0)
         local maxCycle = math.max(#erisUrls, 10)
         local nextIdx = (curIdx % maxCycle) + 1
-        local nextTok = "eris:" .. tostring(nextIdx)
+        local nextTok = (nextIdx == 1) and DEFAULT_ERIS_URL or ("eris:" .. tostring(nextIdx))
         U.BgEnabled = true
         U.BgId = nextTok
         urlFailed[nextTok] = nil
@@ -13608,6 +13614,35 @@ local UiBg = (function()
                 Time = 2.5,
             })
         end)
+    end
+
+    function UiBg.resetDefault()
+        local U = cfg().UI
+        U.BgEnabled = true
+        U.BgId = DEFAULT_ERIS_URL
+        U.BgScale = "Smart Cover"
+        U.BgAlign = "Верх (Лица)"
+        U.BgOpacity = 0.68
+        U.BgPanelOpacity = 0.72
+        U.BgZoom = 1.0
+        U.BgTint = Color3.fromRGB(255, 255, 255)
+        U.Theme = "Crimson Eris"
+        U.UiAccent = rgb(242, 66, 94)
+        urlFailed[DEFAULT_ERIS_URL] = nil
+        safeSet("UiBgOn", true)
+        safeSet("UiBgId", DEFAULT_ERIS_URL)
+        safeSet("UiBgScale", "Smart Cover")
+        safeSet("UiBgAlign", "Верх (Лица)")
+        safeSet("UiBgOpacity", 0.68)
+        safeSet("UiBgPanelOp", 0.72)
+        safeSet("UiBgZoom", 1.0)
+        safeSet("UiBgTint", Color3.fromRGB(255, 255, 255))
+        safeSet("UiThemePreset", "Crimson Eris")
+        safeSet("UiAccentCol", rgb(242, 66, 94))
+        if Library and Library.ApplyTheme then
+            Library:ApplyTheme("Crimson Eris", true)
+        end
+        UiBg.apply()
     end
 
     function UiBg.apply()
@@ -13717,7 +13752,7 @@ local function syncUI()
     isSyncingUI = false
     local U = cfg().UI
     if Library and Library.ApplyTheme then
-        Library:ApplyTheme(U.Theme or "Obsidian Dark", false)
+        Library:ApplyTheme(U.Theme or "Crimson Eris", false)
         if typeof(U.UiAccent) == "Color3" and Library.SetAccent then
             Library:SetAccent(U.UiAccent)
         end
@@ -14830,15 +14865,15 @@ do
     })
     regSearch("Клавиша открытия меню", "RightShift — скрыть или открыть окно меню")
     addToggle(ui, "UiPlexusOn", "Сетка фона (Plexus)", { "UI", "Plexus" },
-        "Анимированные геометрические линии и вершины на фоне белого окна (работают только при открытом меню).")
+        "Анимированные геометрические линии и вершины на фоне окна меню (работают только при открытом меню).")
     addToggle(ui, "UiPreviewOn", "Окно превью ВХ", { "UI", "ShowPreview" },
         "Пристыкованное справа окно с живым предпросмотром рамок, HP, скелета и плашек ВХ.",
         function(v)
             if Window and Window.SetPreviewVisible then Window:SetPreviewVisible(v) end
         end)
     addDropdown(ui, "UiThemePreset", "Тема меню", { "UI", "Theme" },
-        (Library and Library._themeOrder) or { "Obsidian Dark", "Crimson Eris", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light" },
-        "Готовые цветовые темы оформления для всего окна меню.",
+        (Library and Library._themeOrder) or { "Crimson Eris", "Obsidian Dark", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light" },
+        "Готовые цветовые темы оформления для всего окна меню (по умолчанию — Crimson Eris).",
         function(v)
             local syncOrLoad = isSyncingUI or (Library and Library._loadingConfig)
             local th = Library and Library.ApplyTheme and Library:ApplyTheme(v, not syncOrLoad)
@@ -15126,8 +15161,8 @@ do
             UiBg.apply()
         end)
     withDep(bg, "UiBgOn", true, function(d)
-        addInput(d, "UiBgId", "ID, URL или eris:default", { "UI", "BgId" }, "eris:default, ID или https://...",
-            "По умолчанию стоит eris:default (Эрис Грейрат). Можно ввести Roblox ID, rbxassetid://... или прямую ссылку на PNG/JPG/WEBP.",
+        addInput(d, "UiBgId", "ID, URL или eris:default", { "UI", "BgId" }, "https://..., ID или eris:default",
+            "По умолчанию стоит арт Эрис Грейрат (можно также ввести eris:default, Roblox ID, rbxassetid://... или любую прямую ссылку на PNG/JPG/WEBP).",
             function(v)
                 if not isSyncingUI then UiBg.clearFailures() end
                 local norm = UiBg.normalizeId(v)
@@ -15158,6 +15193,13 @@ do
             Tooltip = "Переключает фон на следующий арт Эрис Грейрат.",
             Func = function()
                 UiBg.nextErisArt()
+            end,
+        })
+        d:AddButton({
+            Text = "Фон и тема Эрис по умолчанию",
+            Tooltip = "Возвращает стандартный арт Эрис Грейрат и полную тему Crimson Eris.",
+            Func = function()
+                UiBg.resetDefault()
             end,
         })
         d:AddButton({
@@ -15193,12 +15235,12 @@ do
     if Library and Library._legacyThemes and Library._legacyThemes[p.UI.Theme] then
         p.UI.Theme = Library._legacyThemes[p.UI.Theme]
     end
-    if not (Library and Library._themes and Library._themes[p.UI.Theme]) then p.UI.Theme = "Obsidian Dark" end
+    if not (Library and Library._themes and Library._themes[p.UI.Theme]) then p.UI.Theme = "Crimson Eris" end
     if not p.UI.BgScale or p.UI.BgScale == "" then p.UI.BgScale = "Smart Cover" end
     if not p.UI.BgAlign or p.UI.BgAlign == "" then p.UI.BgAlign = "Верх (Лица)" end
     if type(p.UI.BgZoom) ~= "number" or p.UI.BgZoom < 1 then p.UI.BgZoom = 1.0 end
     if typeof(p.UI.UiAccent) ~= "Color3" then
-        p.UI.UiAccent = (Library and Library._themes and Library._themes[p.UI.Theme] and Library._themes[p.UI.Theme].Accent) or rgb(92, 175, 255)
+        p.UI.UiAccent = (Library and Library._themes and Library._themes[p.UI.Theme] and Library._themes[p.UI.Theme].Accent) or rgb(242, 66, 94)
     end
 end
 end
