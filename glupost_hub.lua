@@ -411,8 +411,8 @@ local Profile = {
         Theme = "Obsidian Glass",
         BgEnabled = true,
         BgId = "eris:default",
-        BgOpacity = 0.62,
-        BgPanelOpacity = 0.70,
+        BgOpacity = 0.78,
+        BgPanelOpacity = 0.54,
         BgScale = "Smart Cover",
         BgAlign = "Верх (Лица)",
         BgZoom = 1.0,
@@ -8387,69 +8387,69 @@ Library, SaveManager = (function()
     local GUI_THEMES = {
         ["Obsidian Glass"] = {
             IsDark = true,
-            WinBg = rgb(14, 17, 25), SideBg = rgb(18, 22, 33), TopBg = rgb(20, 25, 37),
-            CardBg = rgb(23, 28, 42), CardHead = rgb(30, 37, 55), DropBg = rgb(20, 24, 36),
-            CtrlBg = rgb(36, 44, 65), CtrlHover = rgb(48, 59, 86),
-            Border = rgb(72, 86, 120), BorderStrong = rgb(118, 140, 188), GlassRim = rgb(205, 222, 255),
-            Text = rgb(243, 246, 255), SubText = rgb(176, 188, 214), Muted = rgb(120, 134, 162),
-            Accent = rgb(92, 175, 255), Plexus = rgb(125, 160, 225), Wash = rgb(11, 14, 22),
-            StageTop = rgb(26, 32, 48), StageMid = rgb(19, 24, 36), StageBot = rgb(12, 15, 24), StageAmb = rgb(142, 158, 195),
-            CardAlpha = 0.20, CtrlAlpha = 0.18,
+            WinBg = rgb(13, 16, 25), SideBg = rgb(20, 25, 39), TopBg = rgb(22, 28, 43),
+            CardBg = rgb(25, 31, 47), CardHead = rgb(34, 42, 63), DropBg = rgb(21, 26, 40),
+            CtrlBg = rgb(44, 54, 80), CtrlHover = rgb(58, 72, 106),
+            Border = rgb(88, 106, 148), BorderStrong = rgb(146, 172, 224), GlassRim = rgb(228, 240, 255),
+            Text = rgb(246, 248, 255), SubText = rgb(186, 198, 224), Muted = rgb(130, 145, 176),
+            Accent = rgb(92, 175, 255), Plexus = rgb(130, 168, 235), Wash = rgb(10, 13, 21),
+            StageTop = rgb(28, 35, 54), StageMid = rgb(20, 25, 40), StageBot = rgb(13, 16, 26), StageAmb = rgb(152, 168, 205),
+            CardAlpha = 0.30, CtrlAlpha = 0.22,
         },
         ["Crimson Eris"] = {
             IsDark = true,
-            WinBg = rgb(20, 12, 16), SideBg = rgb(26, 15, 20), TopBg = rgb(30, 17, 23),
-            CardBg = rgb(34, 19, 26), CardHead = rgb(46, 25, 34), DropBg = rgb(28, 16, 22),
-            CtrlBg = rgb(54, 30, 40), CtrlHover = rgb(72, 39, 52),
-            Border = rgb(104, 58, 76), BorderStrong = rgb(166, 92, 118), GlassRim = rgb(255, 205, 218),
-            Text = rgb(252, 244, 247), SubText = rgb(214, 182, 194), Muted = rgb(156, 118, 132),
-            Accent = rgb(248, 74, 102), Plexus = rgb(225, 118, 145), Wash = rgb(18, 10, 14),
-            StageTop = rgb(44, 24, 32), StageMid = rgb(31, 17, 23), StageBot = rgb(20, 11, 15), StageAmb = rgb(195, 148, 162),
-            CardAlpha = 0.20, CtrlAlpha = 0.18,
+            WinBg = rgb(20, 11, 16), SideBg = rgb(30, 17, 24), TopBg = rgb(34, 19, 27),
+            CardBg = rgb(38, 21, 30), CardHead = rgb(52, 28, 39), DropBg = rgb(30, 17, 24),
+            CtrlBg = rgb(64, 34, 47), CtrlHover = rgb(84, 44, 60),
+            Border = rgb(124, 68, 90), BorderStrong = rgb(192, 108, 138), GlassRim = rgb(255, 220, 230),
+            Text = rgb(254, 245, 248), SubText = rgb(222, 190, 202), Muted = rgb(166, 126, 140),
+            Accent = rgb(248, 74, 102), Plexus = rgb(235, 124, 152), Wash = rgb(18, 9, 14),
+            StageTop = rgb(48, 25, 34), StageMid = rgb(34, 18, 25), StageBot = rgb(21, 11, 16), StageAmb = rgb(204, 158, 172),
+            CardAlpha = 0.30, CtrlAlpha = 0.22,
         },
         ["Midnight Violet"] = {
             IsDark = true,
-            WinBg = rgb(14, 13, 27), SideBg = rgb(19, 18, 36), TopBg = rgb(22, 20, 41),
-            CardBg = rgb(25, 23, 46), CardHead = rgb(34, 31, 62), DropBg = rgb(22, 20, 40),
-            CtrlBg = rgb(41, 38, 74), CtrlHover = rgb(56, 52, 98),
-            Border = rgb(86, 78, 142), BorderStrong = rgb(138, 125, 212), GlassRim = rgb(222, 212, 255),
-            Text = rgb(245, 243, 255), SubText = rgb(186, 178, 224), Muted = rgb(130, 122, 172),
-            Accent = rgb(164, 108, 255), Plexus = rgb(158, 134, 240), Wash = rgb(12, 11, 24),
-            StageTop = rgb(33, 30, 60), StageMid = rgb(23, 21, 44), StageBot = rgb(15, 13, 29), StageAmb = rgb(162, 152, 208),
-            CardAlpha = 0.20, CtrlAlpha = 0.18,
+            WinBg = rgb(14, 12, 28), SideBg = rgb(22, 20, 42), TopBg = rgb(25, 23, 48),
+            CardBg = rgb(28, 26, 53), CardHead = rgb(38, 35, 72), DropBg = rgb(24, 22, 46),
+            CtrlBg = rgb(50, 46, 90), CtrlHover = rgb(66, 61, 118),
+            Border = rgb(104, 94, 168), BorderStrong = rgb(162, 148, 238), GlassRim = rgb(232, 224, 255),
+            Text = rgb(247, 245, 255), SubText = rgb(194, 186, 232), Muted = rgb(138, 130, 182),
+            Accent = rgb(164, 108, 255), Plexus = rgb(166, 142, 245), Wash = rgb(12, 10, 24),
+            StageTop = rgb(36, 33, 66), StageMid = rgb(25, 23, 48), StageBot = rgb(15, 13, 30), StageAmb = rgb(170, 160, 215),
+            CardAlpha = 0.30, CtrlAlpha = 0.22,
         },
         ["Sakura Glass"] = {
             IsDark = true,
-            WinBg = rgb(23, 15, 23), SideBg = rgb(30, 19, 30), TopBg = rgb(34, 22, 34),
-            CardBg = rgb(38, 24, 38), CardHead = rgb(50, 31, 50), DropBg = rgb(32, 20, 32),
-            CtrlBg = rgb(58, 37, 58), CtrlHover = rgb(76, 48, 76),
-            Border = rgb(116, 74, 114), BorderStrong = rgb(182, 118, 176), GlassRim = rgb(255, 222, 244),
-            Text = rgb(255, 245, 251), SubText = rgb(224, 188, 212), Muted = rgb(166, 128, 154),
-            Accent = rgb(255, 126, 192), Plexus = rgb(240, 148, 205), Wash = rgb(20, 12, 20),
-            StageTop = rgb(48, 30, 48), StageMid = rgb(34, 21, 34), StageBot = rgb(22, 14, 22), StageAmb = rgb(205, 165, 192),
-            CardAlpha = 0.20, CtrlAlpha = 0.18,
+            WinBg = rgb(24, 15, 24), SideBg = rgb(34, 21, 34), TopBg = rgb(39, 24, 39),
+            CardBg = rgb(43, 27, 43), CardHead = rgb(58, 36, 58), DropBg = rgb(35, 22, 35),
+            CtrlBg = rgb(69, 43, 69), CtrlHover = rgb(90, 56, 90),
+            Border = rgb(134, 86, 132), BorderStrong = rgb(206, 136, 200), GlassRim = rgb(255, 230, 248),
+            Text = rgb(255, 246, 252), SubText = rgb(230, 196, 220), Muted = rgb(174, 136, 162),
+            Accent = rgb(255, 126, 192), Plexus = rgb(245, 156, 212), Wash = rgb(21, 12, 21),
+            StageTop = rgb(52, 32, 52), StageMid = rgb(37, 23, 37), StageBot = rgb(23, 14, 23), StageAmb = rgb(212, 174, 200),
+            CardAlpha = 0.30, CtrlAlpha = 0.22,
         },
         ["Emerald Cyber"] = {
             IsDark = true,
-            WinBg = rgb(10, 19, 19), SideBg = rgb(14, 25, 25), TopBg = rgb(16, 29, 29),
-            CardBg = rgb(18, 33, 33), CardHead = rgb(24, 44, 43), DropBg = rgb(15, 27, 27),
-            CtrlBg = rgb(29, 52, 51), CtrlHover = rgb(39, 70, 68),
-            Border = rgb(58, 106, 102), BorderStrong = rgb(94, 168, 160), GlassRim = rgb(198, 255, 244),
-            Text = rgb(240, 253, 250), SubText = rgb(168, 214, 206), Muted = rgb(112, 158, 150),
-            Accent = rgb(40, 228, 172), Plexus = rgb(95, 210, 182), Wash = rgb(8, 16, 16),
-            StageTop = rgb(22, 42, 41), StageMid = rgb(16, 31, 30), StageBot = rgb(10, 20, 20), StageAmb = rgb(148, 192, 185),
-            CardAlpha = 0.20, CtrlAlpha = 0.18,
+            WinBg = rgb(9, 19, 19), SideBg = rgb(15, 29, 29), TopBg = rgb(18, 34, 34),
+            CardBg = rgb(21, 39, 39), CardHead = rgb(28, 52, 51), DropBg = rgb(17, 32, 32),
+            CtrlBg = rgb(35, 64, 62), CtrlHover = rgb(47, 84, 82),
+            Border = rgb(70, 128, 122), BorderStrong = rgb(112, 194, 185), GlassRim = rgb(214, 255, 248),
+            Text = rgb(242, 254, 251), SubText = rgb(178, 222, 214), Muted = rgb(120, 168, 160),
+            Accent = rgb(40, 228, 172), Plexus = rgb(104, 218, 190), Wash = rgb(8, 16, 16),
+            StageTop = rgb(24, 47, 46), StageMid = rgb(17, 34, 33), StageBot = rgb(10, 21, 21), StageAmb = rgb(158, 202, 194),
+            CardAlpha = 0.30, CtrlAlpha = 0.22,
         },
         ["Frost Pearl"] = {
             IsDark = false,
-            WinBg = rgb(236, 241, 250), SideBg = rgb(243, 247, 254), TopBg = rgb(248, 250, 255),
-            CardBg = rgb(250, 252, 255), CardHead = rgb(240, 245, 253), DropBg = rgb(248, 251, 255),
-            CtrlBg = rgb(226, 234, 248), CtrlHover = rgb(212, 223, 242),
-            Border = rgb(188, 200, 222), BorderStrong = rgb(146, 164, 198), GlassRim = rgb(255, 255, 255),
-            Text = rgb(17, 24, 39), SubText = rgb(72, 84, 106), Muted = rgb(124, 136, 158),
-            Accent = rgb(45, 118, 255), Plexus = rgb(146, 166, 206), Wash = rgb(244, 247, 255),
-            StageTop = rgb(242, 246, 255), StageMid = rgb(226, 234, 248), StageBot = rgb(208, 218, 238), StageAmb = rgb(184, 194, 214),
-            CardAlpha = 0.18, CtrlAlpha = 0.14,
+            WinBg = rgb(236, 242, 252), SideBg = rgb(245, 248, 255), TopBg = rgb(249, 251, 255),
+            CardBg = rgb(252, 253, 255), CardHead = rgb(242, 246, 255), DropBg = rgb(250, 252, 255),
+            CtrlBg = rgb(228, 236, 250), CtrlHover = rgb(214, 226, 246),
+            Border = rgb(186, 200, 226), BorderStrong = rgb(146, 168, 208), GlassRim = rgb(255, 255, 255),
+            Text = rgb(17, 24, 39), SubText = rgb(68, 80, 104), Muted = rgb(120, 134, 158),
+            Accent = rgb(45, 118, 255), Plexus = rgb(146, 168, 212), Wash = rgb(244, 248, 255),
+            StageTop = rgb(244, 248, 255), StageMid = rgb(228, 236, 250), StageBot = rgb(208, 220, 240), StageAmb = rgb(188, 198, 218),
+            CardAlpha = 0.26, CtrlAlpha = 0.16,
         },
     }
 
@@ -8516,34 +8516,88 @@ Library, SaveManager = (function()
         tinsert(lib._themeRefs, { fn = fn })
     end
     local function glassFill(inst, isCtrl)
-        local g = inst:FindFirstChild("GlassGrad") or mk("UIGradient", { Name = "GlassGrad", Rotation = 90 }, inst)
+        local g = inst:FindFirstChild("GlassGrad") or mk("UIGradient", { Name = "GlassGrad", Rotation = 108 }, inst)
         local function upd()
             if not (g and g.Parent) then return end
             g.Color = TH.IsDark
-                and ColorSequence.new(WHITE, rgb(186, 198, 226))
-                or ColorSequence.new(WHITE, rgb(224, 232, 246))
+                and ColorSequence.new(WHITE, rgb(206, 218, 244))
+                or ColorSequence.new(WHITE, rgb(232, 239, 250))
             g.Transparency = TH.IsDark
-                and NumberSequence.new(0.03, isCtrl and 0.16 or 0.08)
-                or NumberSequence.new(0.01, isCtrl and 0.10 or 0.05)
+                and NumberSequence.new(0.01, isCtrl and 0.12 or 0.06)
+                or NumberSequence.new(0.00, isCtrl and 0.08 or 0.03)
         end
         upd()
         regThemeFn(upd)
         return g
     end
     local function glassStroke(inst, colRole, th, tr)
-        local st = stroke(inst, (colRole and TH[colRole]) or TH.BorderStrong, th or 1, tr ~= nil and tr or 0.14)
+        local st = stroke(inst, (colRole and TH[colRole]) or TH.GlassRim, th or 1.15, tr ~= nil and tr or 0.18)
         mk("UIGradient", {
             Name = "RimGrad",
-            Rotation = 90,
-            Color = ColorSequence.new(WHITE, rgb(206, 214, 230)),
+            Rotation = 132,
+            Color = ColorSequence.new(WHITE, rgb(218, 228, 248)),
             Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0.04),
-                NumberSequenceKeypoint.new(0.45, 0.34),
-                NumberSequenceKeypoint.new(1, 0.22),
+                NumberSequenceKeypoint.new(0, 0.00),
+                NumberSequenceKeypoint.new(0.36, 0.54),
+                NumberSequenceKeypoint.new(0.70, 0.66),
+                NumberSequenceKeypoint.new(1, 0.14),
             }),
         }, st)
         if colRole and colRole ~= "custom" then regTheme(st, "Color", colRole) end
         return st
+    end
+    local function glassSheen(inst, rad, topTr, withLine)
+        local sh = mk("Frame", {
+            Name = "NoPanelBg",
+            Position = UDim2.fromOffset(1, 1),
+            Size = UDim2.new(1, -2, 0.52, 0),
+            BackgroundColor3 = WHITE,
+            BackgroundTransparency = 0,
+            BorderSizePixel = 0,
+            ZIndex = inst.ZIndex,
+        }, inst)
+        if rad and rad > 0 then corner(sh, math.max(2, rad - 1)) end
+        local sgG = mk("UIGradient", {
+            Rotation = 90,
+            Color = ColorSequence.new(WHITE, rgb(225, 236, 255)),
+        }, sh)
+        local line = nil
+        if withLine ~= false then
+            line = mk("Frame", {
+                Name = "NoPanelBg",
+                Position = UDim2.fromOffset(7, 0),
+                Size = UDim2.new(1, -14, 0, 1),
+                BackgroundColor3 = TH.GlassRim,
+                BackgroundTransparency = 0.45,
+                BorderSizePixel = 0,
+                ZIndex = inst.ZIndex + 1,
+            }, inst)
+            mk("UIGradient", {
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 1),
+                    NumberSequenceKeypoint.new(0.22, 0.05),
+                    NumberSequenceKeypoint.new(0.78, 0.05),
+                    NumberSequenceKeypoint.new(1, 1),
+                }),
+            }, line)
+        end
+        local baseTop = topTr or 0.78
+        local function upd()
+            if not (sh and sh.Parent) then return end
+            local t0 = TH.IsDark and baseTop or math.max(0.62, baseTop - 0.12)
+            sgG.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, t0),
+                NumberSequenceKeypoint.new(0.45, math.min(0.98, t0 + 0.14)),
+                NumberSequenceKeypoint.new(1, 1),
+            })
+            if line and line.Parent then
+                line.BackgroundColor3 = TH.GlassRim
+                line.BackgroundTransparency = TH.IsDark and 0.40 or 0.08
+            end
+        end
+        upd()
+        regThemeFn(upd)
+        return sh
     end
 
     local function getGuiParent()
@@ -8924,13 +8978,13 @@ Library, SaveManager = (function()
             Position = UDim2.fromOffset(startX, startY),
             Size = UDim2.fromOffset(winW, winH),
             BackgroundColor3 = TH.WinBg,
-            BackgroundTransparency = 0.04,
+            BackgroundTransparency = 0.08,
             Active = true,
             ClipsDescendants = true,
             ZIndex = 2,
         }, sg), "BackgroundColor3", "WinBg")
-        corner(main, 10)
-        glassStroke(main, "GlassRim", 1, 0.22)
+        corner(main, 12)
+        glassStroke(main, "GlassRim", 1.35, 0.12)
         local mainScale = mk("UIScale", { Scale = 0.93 }, main)
         twS(mainScale, 0.24, Enum.EasingStyle.Back, { Scale = 1 })
 
@@ -8956,15 +9010,16 @@ Library, SaveManager = (function()
             Position = UDim2.fromOffset(startX + winW + 8, startY),
             Size = UDim2.fromOffset(prevW, winH),
             BackgroundColor3 = TH.WinBg,
-            BackgroundTransparency = 0.06,
+            BackgroundTransparency = 0.14,
             Visible = showPrev,
             Active = true,
             ClipsDescendants = true,
             ZIndex = 2,
         }, sg), "BackgroundColor3", "WinBg")
-        corner(previewWin, 10)
-        glassStroke(previewWin, "GlassRim", 1, 0.22)
+        corner(previewWin, 12)
+        glassStroke(previewWin, "GlassRim", 1.35, 0.12)
         glassFill(previewWin, false)
+        glassSheen(previewWin, 12, 0.88, false)
         local previewScale = mk("UIScale", { Scale = showPrev and 0.93 or 1 }, previewWin)
         if showPrev then twS(previewScale, 0.26, Enum.EasingStyle.Back, { Scale = 1 }) end
         local prevTopAccent = mk("Frame", {
@@ -8988,10 +9043,11 @@ Library, SaveManager = (function()
             Name = "PanelBg",
             Size = UDim2.new(0, sideW, 1, 0),
             BackgroundColor3 = TH.SideBg,
-            BackgroundTransparency = 0.12,
+            BackgroundTransparency = 0.22,
             ZIndex = 4,
         }, main), "BackgroundColor3", "SideBg")
         glassFill(sidebar, false)
+        glassSheen(sidebar, 12, 0.88, false)
         regTheme(mk("Frame", {
             Position = UDim2.new(1, -1, 0, 0),
             Size = UDim2.new(0, 1, 1, 0),
@@ -9175,10 +9231,11 @@ Library, SaveManager = (function()
             Name = "PanelBg",
             Size = UDim2.new(1, 0, 0, 42),
             BackgroundColor3 = TH.TopBg,
-            BackgroundTransparency = 0.12,
+            BackgroundTransparency = 0.22,
             ZIndex = 5,
         }, contentWrap), "BackgroundColor3", "TopBg")
         glassFill(topbar, false)
+        glassSheen(topbar, 0, 0.86, false)
         regTheme(mk("Frame", {
             Position = UDim2.new(0, 0, 1, -1),
             Size = UDim2.new(1, 0, 0, 1),
@@ -9209,9 +9266,10 @@ Library, SaveManager = (function()
             BackgroundTransparency = TH.CtrlAlpha,
             ZIndex = 6,
         }, topbar), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
-        corner(searchWrap, 6)
-        local searchStroke = glassStroke(searchWrap, "BorderStrong", 1, 0.18)
+        corner(searchWrap, 8)
+        local searchStroke = glassStroke(searchWrap, "GlassRim", 1.15, 0.24)
         glassFill(searchWrap, true)
+        glassSheen(searchWrap, 8, 0.80)
         local searchBox = regTheme(regTheme(mk("TextBox", {
             Position = UDim2.fromOffset(9, 0),
             Size = UDim2.new(1, -16, 1, 0),
@@ -9240,10 +9298,11 @@ Library, SaveManager = (function()
             AutoButtonColor = false,
             ZIndex = 6,
         }, topbar)
-        corner(prevBtn, 6)
-        local prevBtnStroke = glassStroke(prevBtn, "custom", 1, showPrev and 0.18 or 0.20)
-        prevBtnStroke.Color = showPrev and TH.Accent or TH.BorderStrong
+        corner(prevBtn, 8)
+        local prevBtnStroke = glassStroke(prevBtn, "custom", 1.15, showPrev and 0.16 or 0.24)
+        prevBtnStroke.Color = showPrev and TH.Accent or TH.GlassRim
         glassFill(prevBtn, true)
+        glassSheen(prevBtn, 8, 0.78)
         tinsert(lib._accentRefs, {
             fn = function()
                 if prevBtn and prevBtn.Parent then
@@ -9251,8 +9310,8 @@ Library, SaveManager = (function()
                     prevBtn.BackgroundColor3 = on and TH.AccentSoft or TH.CtrlBg
                     prevBtn.BackgroundTransparency = TH.CtrlAlpha
                     prevBtn.TextColor3 = on and TH.Accent or TH.SubText
-                    prevBtnStroke.Color = on and TH.Accent or TH.BorderStrong
-                    prevBtnStroke.Transparency = on and 0.18 or 0.20
+                    prevBtnStroke.Color = on and TH.Accent or TH.GlassRim
+                    prevBtnStroke.Transparency = on and 0.16 or 0.24
                 end
             end,
         })
@@ -9270,9 +9329,10 @@ Library, SaveManager = (function()
             AutoButtonColor = false,
             ZIndex = 6,
         }, topbar), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "SubText")
-        corner(closeBtn, 6)
-        local closeBtnSt = glassStroke(closeBtn, "BorderStrong", 1, 0.18)
+        corner(closeBtn, 8)
+        local closeBtnSt = glassStroke(closeBtn, "GlassRim", 1.15, 0.24)
         glassFill(closeBtn, true)
+        glassSheen(closeBtn, 8, 0.78)
 
         local pagesHolder = mk("Frame", {
             Name = "Pages",
@@ -9764,10 +9824,11 @@ Library, SaveManager = (function()
                 Name = "PanelBg",
                 Size = UDim2.new(1, 0, 0, 42),
                 BackgroundColor3 = TH.TopBg,
-                BackgroundTransparency = 0.12,
+                BackgroundTransparency = 0.22,
                 ZIndex = 4,
             }, previewWin), "BackgroundColor3", "TopBg")
             glassFill(pHead, false)
+            glassSheen(pHead, 0, 0.86, false)
             regTheme(mk("Frame", {
                 Position = UDim2.new(0, 0, 1, -1),
                 Size = UDim2.new(1, 0, 0, 1),
@@ -9802,9 +9863,10 @@ Library, SaveManager = (function()
                 AutoButtonColor = false,
                 ZIndex = 5,
             }, pHead), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "SubText")
-            corner(pRefresh, 6)
-            glassStroke(pRefresh, "BorderStrong", 1, 0.18)
+            corner(pRefresh, 7)
+            glassStroke(pRefresh, "GlassRim", 1.1, 0.24)
             glassFill(pRefresh, true)
+            glassSheen(pRefresh, 7, 0.78)
             bindTooltip(pRefresh, "Обновить 3D модель скина")
 
             local pOrbit = mk("TextButton", {
@@ -9820,18 +9882,19 @@ Library, SaveManager = (function()
                 AutoButtonColor = false,
                 ZIndex = 5,
             }, pHead)
-            corner(pOrbit, 6)
-            local pOrbitSt = glassStroke(pOrbit, "custom", 1, 0.18)
+            corner(pOrbit, 7)
+            local pOrbitSt = glassStroke(pOrbit, "custom", 1.1, 0.16)
             pOrbitSt.Color = TH.Accent
             glassFill(pOrbit, true)
+            glassSheen(pOrbit, 7, 0.78)
             tinsert(lib._accentRefs, {
                 fn = function()
                     if pOrbit and pOrbit.Parent then
                         pOrbit.BackgroundColor3 = autoSpin and TH.AccentSoft or TH.CtrlBg
                         pOrbit.BackgroundTransparency = TH.CtrlAlpha
                         pOrbit.TextColor3 = autoSpin and TH.Accent or TH.SubText
-                        pOrbitSt.Color = autoSpin and TH.Accent or TH.BorderStrong
-                        pOrbitSt.Transparency = autoSpin and 0.18 or 0.20
+                        pOrbitSt.Color = autoSpin and TH.Accent or TH.GlassRim
+                        pOrbitSt.Transparency = autoSpin and 0.16 or 0.24
                     end
                 end,
             })
@@ -9850,9 +9913,10 @@ Library, SaveManager = (function()
                 AutoButtonColor = false,
                 ZIndex = 5,
             }, pHead)
-            corner(pToggle, 6)
-            local pToggleSt = glassStroke(pToggle, "custom", 1, 0.18)
+            corner(pToggle, 7)
+            local pToggleSt = glassStroke(pToggle, "custom", 1.1, 0.22)
             glassFill(pToggle, true)
+            glassSheen(pToggle, 7, 0.78)
             conn(pToggle.MouseButton1Click, function()
                 cfg().ESP.Enabled = not cfg().ESP.Enabled
                 if lib.Toggles and lib.Toggles.EspOn then
@@ -11507,7 +11571,7 @@ Library, SaveManager = (function()
                 o = o or {}
                 local val = o.Default and true or false
                 local row = regTheme(mk("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 25),
+                    Size = UDim2.new(1, 0, 0, 26),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = 1,
@@ -11515,12 +11579,14 @@ Library, SaveManager = (function()
                     AutoButtonColor = false,
                     ZIndex = 6,
                 }, parentContainer), "BackgroundColor3", "CtrlBg")
-                corner(row, 6)
-                pad(row, 4, 4, 2, 2)
-                mk("UISizeConstraint", { MinSize = v2(0, 25) }, row)
+                corner(row, 7)
+                local rowSt = stroke(row, TH.GlassRim, 1, 1)
+                regTheme(rowSt, "Color", "GlassRim")
+                pad(row, 5, 5, 2, 2)
+                mk("UISizeConstraint", { MinSize = v2(0, 26) }, row)
                 local lbl = mk("TextLabel", {
                     Position = UDim2.fromOffset(0, 0),
-                    Size = UDim2.new(1, -40, 0, 20),
+                    Size = UDim2.new(1, -42, 0, 20),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     Font = F_MED,
@@ -11534,37 +11600,38 @@ Library, SaveManager = (function()
                 local sw = mk("Frame", {
                     AnchorPoint = v2(1, 0.5),
                     Position = UDim2.new(1, 0, 0.5, 0),
-                    Size = UDim2.fromOffset(32, 17),
+                    Size = UDim2.fromOffset(34, 18),
                     BackgroundColor3 = val and TH.Accent or TH.CtrlBg,
-                    BackgroundTransparency = val and 0.08 or 0.16,
+                    BackgroundTransparency = val and 0.08 or 0.18,
                     BorderSizePixel = 0,
                     ZIndex = 7,
                 }, row)
                 corner(sw, 99)
-                local swSt = glassStroke(sw, "custom", 1, val and 0.15 or 0.12)
-                swSt.Color = val and TH.Accent or TH.BorderStrong
+                local swSt = glassStroke(sw, "custom", 1.15, val and 0.10 or 0.22)
+                swSt.Color = val and TH.Accent:Lerp(WHITE, 0.35) or TH.GlassRim
                 glassFill(sw, true)
+                glassSheen(sw, 99, 0.72, false)
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0, 0.5),
-                    Position = UDim2.new(0, val and 17 or 2, 0.5, 0),
-                    Size = UDim2.fromOffset(13, 13),
+                    Position = UDim2.new(0, val and 18 or 2, 0.5, 0),
+                    Size = UDim2.fromOffset(14, 14),
                     BackgroundColor3 = WHITE,
                     BorderSizePixel = 0,
                     ZIndex = 8,
                 }, sw)
                 corner(knob, 99)
-                stroke(knob, rgb(12, 16, 26), 1, 0.72)
+                stroke(knob, rgb(14, 18, 28), 1, 0.65)
 
                 local obj = { Value = val, _cbs = {} }
                 local function refresh(animate)
-                    tw(sw, 0.16, { BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg, BackgroundTransparency = obj.Value and 0.08 or 0.16 })
-                    tw(swSt, 0.16, { Color = obj.Value and TH.Accent or TH.BorderStrong })
+                    tw(sw, 0.16, { BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg, BackgroundTransparency = obj.Value and 0.08 or 0.18 })
+                    tw(swSt, 0.16, { Color = obj.Value and TH.Accent:Lerp(WHITE, 0.35) or TH.GlassRim, Transparency = obj.Value and 0.10 or 0.22 })
                     if animate then
-                        knob.Size = UDim2.fromOffset(15, 11)
-                        twS(knob, 0.22, Enum.EasingStyle.Back, { Position = UDim2.new(0, obj.Value and 17 or 2, 0.5, 0), Size = UDim2.fromOffset(13, 13) })
+                        knob.Size = UDim2.fromOffset(16, 12)
+                        twS(knob, 0.22, Enum.EasingStyle.Back, { Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0), Size = UDim2.fromOffset(14, 14) })
                     else
-                        knob.Position = UDim2.new(0, obj.Value and 17 or 2, 0.5, 0)
-                        knob.Size = UDim2.fromOffset(13, 13)
+                        knob.Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0)
+                        knob.Size = UDim2.fromOffset(14, 14)
                     end
                     tw(lbl, 0.14, { TextColor3 = obj.Value and TH.Text or TH.SubText })
                 end
@@ -11572,7 +11639,7 @@ Library, SaveManager = (function()
                     fn = function()
                         if sw and sw.Parent then
                             sw.BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg
-                            swSt.Color = obj.Value and TH.Accent or TH.BorderStrong
+                            swSt.Color = obj.Value and TH.Accent:Lerp(WHITE, 0.35) or TH.GlassRim
                         end
                     end,
                 })
@@ -11580,7 +11647,7 @@ Library, SaveManager = (function()
                     if lbl and lbl.Parent then lbl.TextColor3 = obj.Value and TH.Text or TH.SubText end
                     if sw and sw.Parent then
                         sw.BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg
-                        swSt.Color = obj.Value and TH.Accent or TH.BorderStrong
+                        swSt.Color = obj.Value and TH.Accent:Lerp(WHITE, 0.35) or TH.GlassRim
                     end
                 end)
 
@@ -11594,11 +11661,13 @@ Library, SaveManager = (function()
                     for _, fn in ipairs(obj._cbs) do pcall(fn, nv) end
                 end
                 conn(row.MouseEnter, function()
-                    tw(row, 0.12, { BackgroundTransparency = 0.52 })
+                    tw(row, 0.12, { BackgroundTransparency = 0.54 })
+                    tw(rowSt, 0.12, { Transparency = 0.65 })
                     tw(lbl, 0.12, { Position = UDim2.fromOffset(3, 0) })
                 end)
                 conn(row.MouseLeave, function()
                     tw(row, 0.12, { BackgroundTransparency = 1 })
+                    tw(rowSt, 0.12, { Transparency = 1 })
                     tw(lbl, 0.12, { Position = UDim2.fromOffset(0, 0) })
                 end)
                 conn(row.MouseButton1Click, function() obj:SetValue(not obj.Value) end)
@@ -11622,7 +11691,7 @@ Library, SaveManager = (function()
                 local val = clamp(tonumber(o.Default) or mn, mn, mx)
 
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 36),
+                    Size = UDim2.new(1, 0, 0, 38),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
@@ -11641,7 +11710,7 @@ Library, SaveManager = (function()
                 local valBox = regTheme(regTheme(regTheme(mk("TextBox", {
                     AnchorPoint = v2(1, 0),
                     Position = UDim2.new(1, -2, 0, 0),
-                    Size = UDim2.fromOffset(48, 17),
+                    Size = UDim2.fromOffset(48, 18),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Font = F_MONO,
@@ -11651,12 +11720,13 @@ Library, SaveManager = (function()
                     ClearTextOnFocus = false,
                     ZIndex = 7,
                 }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
-                corner(valBox, 5)
-                local valBoxStroke = glassStroke(valBox, "BorderStrong", 1, 0.16)
+                corner(valBox, 6)
+                local valBoxStroke = glassStroke(valBox, "GlassRim", 1.1, 0.24)
                 glassFill(valBox, true)
+                glassSheen(valBox, 6, 0.78, false)
 
                 local hit = mk("TextButton", {
-                    Position = UDim2.fromOffset(2, 19),
+                    Position = UDim2.fromOffset(2, 20),
                     Size = UDim2.new(1, -4, 0, 16),
                     BackgroundTransparency = 1,
                     Text = "",
@@ -11666,39 +11736,40 @@ Library, SaveManager = (function()
                 local track = regTheme(regTheme(mk("Frame", {
                     AnchorPoint = v2(0, 0.5),
                     Position = UDim2.fromScale(0, 0.5),
-                    Size = UDim2.new(1, 0, 0, 6),
+                    Size = UDim2.new(1, 0, 0, 7),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     BorderSizePixel = 0,
                     ZIndex = 7,
                 }, hit), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
                 corner(track, 99)
-                glassStroke(track, "BorderStrong", 1, 0.22)
+                glassStroke(track, "GlassRim", 1.1, 0.26)
                 glassFill(track, true)
+                glassSheen(track, 99, 0.78, false)
                 local fill = mk("Frame", {
                     Name = "NoPanelBg",
                     Size = UDim2.fromScale(0.5, 1),
                     BackgroundColor3 = TH.Accent,
-                    BackgroundTransparency = 0.08,
+                    BackgroundTransparency = 0.06,
                     BorderSizePixel = 0,
                     ZIndex = 8,
                 }, track)
                 corner(fill, 99)
                 regAccent(fill, "BackgroundColor3", "solid")
                 mk("UIGradient", {
-                    Rotation = 90,
-                    Color = ColorSequence.new(WHITE, rgb(198, 212, 238)),
+                    Rotation = 0,
+                    Color = ColorSequence.new(rgb(205, 220, 245), WHITE),
                 }, fill)
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0.5, 0.5),
                     Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromOffset(12, 12),
+                    Size = UDim2.fromOffset(14, 14),
                     BackgroundColor3 = WHITE,
                     BorderSizePixel = 0,
                     ZIndex = 9,
                 }, track)
                 corner(knob, 99)
-                stroke(knob, TH.Accent, 1.5, 0.1)
+                stroke(knob, TH.Accent, 1.8, 0.08)
                 regAccent(knob:FindFirstChildWhichIsA("UIStroke"), "Color", "solid")
 
                 local obj = { Value = val, Min = mn, Max = mx, _cbs = {} }
@@ -11781,19 +11852,20 @@ Library, SaveManager = (function()
                 }, wrap), "TextColor3", "Text")
                 local btn = regTheme(regTheme(mk("TextButton", {
                     Position = UDim2.fromOffset(2, 17),
-                    Size = UDim2.new(1, -4, 0, 24),
+                    Size = UDim2.new(1, -4, 0, 25),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Text = "",
                     AutoButtonColor = false,
                     ZIndex = 7,
                 }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
-                corner(btn, 6)
-                local bStroke = glassStroke(btn, "BorderStrong", 1, 0.16)
+                corner(btn, 8)
+                local bStroke = glassStroke(btn, "GlassRim", 1.15, 0.22)
                 glassFill(btn, true)
+                glassSheen(btn, 8, 0.78)
                 local valLbl = regTheme(mk("TextLabel", {
-                    Position = UDim2.fromOffset(8, 0),
-                    Size = UDim2.new(1, -26, 1, 0),
+                    Position = UDim2.fromOffset(9, 0),
+                    Size = UDim2.new(1, -28, 1, 0),
                     BackgroundTransparency = 1,
                     Font = F_REG,
                     TextSize = 11,
@@ -11828,11 +11900,11 @@ Library, SaveManager = (function()
                 end
 
                 conn(btn.MouseEnter, function()
-                    tw(bStroke, 0.10, { Color = TH.Accent, Transparency = 0.06 })
-                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = max(0.05, TH.CtrlAlpha - 0.08) })
+                    tw(bStroke, 0.10, { Color = TH.Accent, Transparency = 0.04 })
+                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = max(0.06, TH.CtrlAlpha - 0.08) })
                 end)
                 conn(btn.MouseLeave, function()
-                    tw(bStroke, 0.10, { Color = TH.BorderStrong, Transparency = 0.16 })
+                    tw(bStroke, 0.10, { Color = TH.GlassRim, Transparency = 0.22 })
                     tw(btn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
                 end)
                 conn(btn.MouseButton1Click, function()
@@ -11879,7 +11951,7 @@ Library, SaveManager = (function()
                         Position = UDim2.fromOffset(px, py),
                         Size = UDim2.fromOffset(bs.X, max(24, listH - 10)),
                         BackgroundColor3 = TH.DropBg,
-                        BackgroundTransparency = 0.05,
+                        BackgroundTransparency = 0.06,
                         Active = true,
                         ScrollingEnabled = scrollable,
                         ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -11891,8 +11963,8 @@ Library, SaveManager = (function()
                         ClipsDescendants = true,
                         ZIndex = 76,
                     }, overlay)
-                    corner(pop, 7)
-                    glassStroke(pop, "custom", 1, 0.10)
+                    corner(pop, 9)
+                    glassStroke(pop, "GlassRim", 1.2, 0.14)
                     glassFill(pop, false)
                     pad(pop, 4, scrollable and 10 or 4, 4, 4)
                     mk("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, pop)
@@ -11924,7 +11996,7 @@ Library, SaveManager = (function()
                             LayoutOrder = iVal,
                             ZIndex = 77,
                         }, pop)
-                        corner(opt, 5)
+                        corner(opt, 6)
                         conn(opt.MouseEnter, function()
                             if vItem ~= obj.Value then tw(opt, 0.08, { BackgroundTransparency = 0.22, BackgroundColor3 = TH.CtrlHover }) end
                         end)
@@ -11992,17 +12064,18 @@ Library, SaveManager = (function()
                 }, wrap), "TextColor3", "Text")
                 local tbWrap = regTheme(regTheme(mk("Frame", {
                     Position = UDim2.fromOffset(2, 17),
-                    Size = UDim2.new(1, -4, 0, 24),
+                    Size = UDim2.new(1, -4, 0, 25),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     ZIndex = 7,
                 }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
-                corner(tbWrap, 6)
-                local tStroke = glassStroke(tbWrap, "BorderStrong", 1, 0.16)
+                corner(tbWrap, 8)
+                local tStroke = glassStroke(tbWrap, "GlassRim", 1.15, 0.22)
                 glassFill(tbWrap, true)
+                glassSheen(tbWrap, 8, 0.78)
                 local tb = regTheme(regTheme(mk("TextBox", {
-                    Position = UDim2.fromOffset(8, 0),
-                    Size = UDim2.new(1, -16, 1, 0),
+                    Position = UDim2.fromOffset(9, 0),
+                    Size = UDim2.new(1, -18, 1, 0),
                     BackgroundTransparency = 1,
                     Font = F_REG,
                     TextSize = 11,
@@ -12026,7 +12099,7 @@ Library, SaveManager = (function()
                 end
                 conn(tb.Focused, function() tw(tStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 }) end)
                 conn(tb.FocusLost, function()
-                    tw(tStroke, 0.12, { Color = TH.BorderStrong, Transparency = 0.16 })
+                    tw(tStroke, 0.12, { Color = TH.GlassRim, Transparency = 0.22 })
                     if o.Finished ~= false then obj:SetValue(tb.Text) end
                 end)
                 if o.Finished == false then
@@ -12043,7 +12116,7 @@ Library, SaveManager = (function()
             function box:AddButton(o)
                 o = o or {}
                 local btn = regTheme(regTheme(regTheme(mk("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 27),
+                    Size = UDim2.new(1, 0, 0, 29),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Font = F_MED,
@@ -12054,17 +12127,18 @@ Library, SaveManager = (function()
                     AutoButtonColor = false,
                     ZIndex = 7,
                 }, parentContainer), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
-                corner(btn, 6)
-                local st = glassStroke(btn, "BorderStrong", 1, 0.16)
+                corner(btn, 8)
+                local st = glassStroke(btn, "GlassRim", 1.2, 0.20)
                 glassFill(btn, true)
+                glassSheen(btn, 8, 0.74)
                 local bScale = mk("UIScale", { Scale = 1 }, btn)
                 conn(btn.MouseEnter, function()
-                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = max(0.05, TH.CtrlAlpha - 0.08) })
+                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = max(0.06, TH.CtrlAlpha - 0.08) })
                     tw(st, 0.12, { Color = TH.Accent, Transparency = 0.04 })
                 end)
                 conn(btn.MouseLeave, function()
                     tw(btn, 0.12, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
-                    tw(st, 0.12, { Color = TH.BorderStrong, Transparency = 0.16 })
+                    tw(st, 0.12, { Color = TH.GlassRim, Transparency = 0.20 })
                 end)
                 conn(btn.MouseButton1Click, function()
                     bScale.Scale = 0.96
@@ -12309,7 +12383,7 @@ Library, SaveManager = (function()
                     local kbBtn = regTheme(regTheme(regTheme(mk("TextButton", {
                         AnchorPoint = v2(1, 0.5),
                         Position = UDim2.new(1, -2, 0.5, 0),
-                        Size = UDim2.fromOffset(60, 18),
+                        Size = UDim2.fromOffset(60, 19),
                         BackgroundColor3 = TH.CtrlBg,
                         BackgroundTransparency = TH.CtrlAlpha,
                         Font = F_MONO,
@@ -12319,9 +12393,10 @@ Library, SaveManager = (function()
                         AutoButtonColor = false,
                         ZIndex = 7,
                     }, row), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
-                    corner(kbBtn, 5)
-                    local kStroke = glassStroke(kbBtn, "BorderStrong", 1, 0.16)
+                    corner(kbBtn, 6)
+                    local kStroke = glassStroke(kbBtn, "GlassRim", 1.1, 0.22)
                     glassFill(kbBtn, true)
+                    glassSheen(kbBtn, 6, 0.78, false)
 
                     local kObj = { Value = curKey, Mode = ko.Mode or "Toggle", _cbs = {} }
                     function kObj:OnChanged(fn) tinsert(kObj._cbs, fn) end
@@ -12441,8 +12516,9 @@ Library, SaveManager = (function()
                 LayoutOrder = order * 10,
                 ZIndex = 6,
             }, tabScroll)
-            corner(btn, 6)
-            local btnStroke = stroke(btn, TH.Border, 1, 1)
+            corner(btn, 8)
+            local btnStroke = stroke(btn, TH.Border, 1.1, 1)
+            glassFill(btn, true)
 
             local bar = mk("Frame", {
                 AnchorPoint = v2(0, 0.5),
@@ -12542,20 +12618,22 @@ Library, SaveManager = (function()
                     BackgroundTransparency = TH.CardAlpha,
                     ZIndex = 5,
                 }, colFrame), "BackgroundColor3", "CardBg")
-                corner(card, 8)
-                local cst = glassStroke(card, "Border", 1, 0.16)
+                corner(card, 10)
+                local cst = glassStroke(card, "GlassRim", 1.15, 0.24)
                 glassFill(card, false)
-                conn(card.MouseEnter, function() tw(cst, 0.14, { Color = TH.BorderStrong, Transparency = 0.08 }) end)
-                conn(card.MouseLeave, function() tw(cst, 0.14, { Color = TH.Border, Transparency = 0.16 }) end)
+                glassSheen(card, 10, 0.86)
+                conn(card.MouseEnter, function() tw(cst, 0.14, { Color = TH.Accent, Transparency = 0.08 }) end)
+                conn(card.MouseLeave, function() tw(cst, 0.14, { Color = TH.GlassRim, Transparency = 0.24 }) end)
                 local hdr = regTheme(mk("Frame", {
                     Name = "CardHdr",
-                    Size = UDim2.new(1, 0, 0, 28),
+                    Size = UDim2.new(1, 0, 0, 29),
                     BackgroundColor3 = TH.CardHead,
-                    BackgroundTransparency = 0.36,
+                    BackgroundTransparency = 0.42,
                     ZIndex = 6,
                 }, card), "BackgroundColor3", "CardHead")
-                corner(hdr, 8)
+                corner(hdr, 10)
                 glassFill(hdr, false)
+                glassSheen(hdr, 10, 0.80, false)
                 local hdrPill = mk("Frame", {
                     Name = "NoPanelBg",
                     AnchorPoint = v2(0, 0.5),
@@ -13389,15 +13467,15 @@ local UiBg = (function()
         if bgWashGrad and bgWashGrad.Parent then
             if th.IsDark then
                 bgWashGrad.Transparency = NumberSequence.new({
-                    NumberSequenceKeypoint.new(0, 0.22),
-                    NumberSequenceKeypoint.new(0.45, 0.44),
-                    NumberSequenceKeypoint.new(1, 0.64),
+                    NumberSequenceKeypoint.new(0, 0.40),
+                    NumberSequenceKeypoint.new(0.45, 0.62),
+                    NumberSequenceKeypoint.new(1, 0.80),
                 })
             else
                 bgWashGrad.Transparency = NumberSequence.new({
-                    NumberSequenceKeypoint.new(0, 0.28),
-                    NumberSequenceKeypoint.new(0.45, 0.56),
-                    NumberSequenceKeypoint.new(1, 0.78),
+                    NumberSequenceKeypoint.new(0, 0.36),
+                    NumberSequenceKeypoint.new(0.45, 0.60),
+                    NumberSequenceKeypoint.new(1, 0.82),
                 })
             end
         end
@@ -13555,11 +13633,18 @@ local UiBg = (function()
         end
 
         lastSourceKey = source
-        local targetTr = 1 - clamp(U.BgOpacity or 0.42, 0.05, 1)
+        local targetTr = 1 - clamp(U.BgOpacity or 0.78, 0.05, 1)
         local changedAsset = (lastShownAsset ~= asset) or (not clip.Visible)
         img.Image = asset
         img.ImageColor3 = U.BgTint or Color3.new(1, 1, 1)
         layoutBgImage(img, mf, U, asset)
+        if mf.AbsoluteSize.X < 10 then
+            task.defer(function()
+                if img and img.Parent and mf and mf.Parent and clip and clip.Visible then
+                    layoutBgImage(img, mf, cfg().UI, asset)
+                end
+            end)
+        end
         UiBg.syncTheme()
         clip.Visible = true
         if changedAsset then
