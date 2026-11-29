@@ -408,15 +408,18 @@ local Profile = {
     },
     Misc = { JoinLeave = false },
     UI = {
+        Theme = "Obsidian Glass",
         BgEnabled = true,
         BgId = "eris:default",
         BgOpacity = 0.62,
         BgPanelOpacity = 0.70,
-        BgScale = "Crop",
+        BgScale = "Smart Cover",
+        BgAlign = "Верх (Лица)",
+        BgZoom = 1.0,
         BgTint = Color3.fromRGB(255, 255, 255),
         Plexus = true,
         ShowPreview = true,
-        UiAccent = Color3.fromRGB(45, 118, 255),
+        UiAccent = Color3.fromRGB(92, 175, 255),
     },
     ThreatWeights = { Visibility = 0.4, LookAtMe = 0.3, Distance = 0.2, Health = 0.1 },
 }
@@ -856,6 +859,7 @@ local function clearAnimeWings()
     tclear(wingItems)
     wingItems._chains = nil
     wingItems._trailCols = nil
+    wingItems._baseOrb = nil
     wingShapeCur, wingSizeCur = nil, 0
 end
 
@@ -1398,21 +1402,45 @@ end
 
 local function drawRing(cam, origin, isCF, radius, angleOff, segments, glowArr, lineArr, slotOff, col, glowCol, alpha, thick)
     local step = (math.pi * 2) / segments
-    local prevPt, prevOk, firstPt, firstOk = nil, false, nil, false
+    local camCF = cam.CFrame
+    local prevW, prevP, prevOk, firstW, firstP, firstOk = nil, nil, false, nil, nil, false
     for i = 0, segments - 1 do
         local a = angleOff + i * step
         local off = v3(cos(a) * radius, 0, sin(a) * radius)
-        local sp = cam:WorldToViewportPoint(isCF and origin:PointToWorldSpace(off) or (origin + off))
-        local ok = sp.Z > 0.1
+        local wp = isCF and origin:PointToWorldSpace(off) or (origin + off)
+        local sp = cam:WorldToViewportPoint(wp)
+        local ok = sp.Z > 0.15
         local pt = ok and v2(sp.X, sp.Y) or nil
         if i == 0 then
-            firstPt, firstOk = pt, ok
+            firstW, firstP, firstOk = wp, pt, ok
         else
-            setRingPair(glowArr, lineArr, slotOff + i, prevPt, pt, ok and prevOk, col, glowCol, alpha, thick)
+            local pA, pB = prevP, pt
+            if ok ~= prevOk then
+                local rA = camCF:PointToObjectSpace(prevW)
+                local rB = camCF:PointToObjectSpace(wp)
+                local denom = rB.Z - rA.Z
+                if abs(denom) > 1e-5 then
+                    local wc = camCF:PointToWorldSpace(rA + (rB - rA) * ((-0.15 - rA.Z) / denom))
+                    local sc = cam:WorldToViewportPoint(wc)
+                    if prevOk then pB = v2(sc.X, sc.Y) else pA = v2(sc.X, sc.Y) end
+                end
+            end
+            setRingPair(glowArr, lineArr, slotOff + i, pA, pB, pA ~= nil and pB ~= nil, col, glowCol, alpha, thick)
         end
-        prevPt, prevOk = pt, ok
+        prevW, prevP, prevOk = wp, pt, ok
     end
-    setRingPair(glowArr, lineArr, slotOff + segments, prevPt, firstPt, prevOk and firstOk, col, glowCol, alpha, thick)
+    local pA, pB = prevP, firstP
+    if firstOk ~= prevOk then
+        local rA = camCF:PointToObjectSpace(prevW)
+        local rB = camCF:PointToObjectSpace(firstW)
+        local denom = rB.Z - rA.Z
+        if abs(denom) > 1e-5 then
+            local wc = camCF:PointToWorldSpace(rA + (rB - rA) * ((-0.15 - rA.Z) / denom))
+            local sc = cam:WorldToViewportPoint(wc)
+            if prevOk then pB = v2(sc.X, sc.Y) else pA = v2(sc.X, sc.Y) end
+        end
+    end
+    setRingPair(glowArr, lineArr, slotOff + segments, pA, pB, pA ~= nil and pB ~= nil, col, glowCol, alpha, thick)
 end
 
 local function drawWorldRing(cam, centerPos, radius, angleOff, segments, glowArr, lineArr, col, glowCol, alpha, thick)
@@ -1910,17 +1938,19 @@ local function updateChinaHat(cam, char)
         local tilt2 = cfNew(haloPos + v3(0, 0.09, 0)) * cfAng(-sin(t * 1.1) * 0.14, -spin * 1.3, -cos(t * 0.9) * 0.12)
         drawRing(cam, tilt1, true, ch.Size * 0.62, 0, segs, hatGlow, hatLines, 0, rimCol, col, rimAlpha, 1.8)
         drawRing(cam, tilt2, true, ch.Size * 0.44, 0, segs, hatGlow, hatLines, segs, col, rimCol, rimAlpha * 0.8, 1.25)
+        local _, headYaw, _ = head.CFrame:ToEulerAnglesYXZ()
+        local wingFrame = cfNew(haloPos) * cfAng(sin(t * 1.1) * 0.08, headYaw, cos(t * 0.9) * 0.08)
         local eIdx = segs * 2
         local wingSpan = ch.Size * 0.75
         local flap = sin(t * 3.4) * 0.18
         for side = -1, 1, 2 do
-            local rootW = tilt1:PointToWorldSpace(v3(side * ch.Size * 0.62, 0, 0))
+            local rootW = wingFrame:PointToWorldSpace(v3(side * ch.Size * 0.62, 0, 0.04))
             local pRoot = projW2(cam, rootW)
             for tier = 1, 2 do
                 local dy = (tier == 1) and (0.28 * ch.Height + flap) or (-0.12 * ch.Height - flap * 0.6)
                 local len = (tier == 1) and wingSpan or (wingSpan * 0.72)
-                local pTip = projW2(cam, tilt1:PointToWorldSpace(v3(side * (ch.Size * 0.62 + len), dy, -0.18)))
-                local pMid = projW2(cam, tilt1:PointToWorldSpace(v3(side * (ch.Size * 0.62 + len * 0.55), dy + 0.14, 0.08)))
+                local pTip = projW2(cam, wingFrame:PointToWorldSpace(v3(side * (ch.Size * 0.62 + len), dy, 0.22)))
+                local pMid = projW2(cam, wingFrame:PointToWorldSpace(v3(side * (ch.Size * 0.62 + len * 0.55), dy + 0.14, 0.02)))
                 eIdx += 1; setHatEdge(eIdx, pRoot, pTip, rimCol, col, rimAlpha)
                 eIdx += 1; setHatEdge(eIdx, pRoot, pMid, col, rimCol, rimAlpha * 0.85)
                 eIdx += 1; setHatEdge(eIdx, pMid, pTip, rimCol, col, rimAlpha * 0.9)
@@ -2774,80 +2804,95 @@ local function updateLocalEffects(dt)
                 local rootBaseTr = 0.1
 
                 if shape == "Star" then
-                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.26, sz * 0.26, sz * 0.26)
+                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.24, sz * 0.24, sz * 0.24)
                     rootMode, rootBaseTr = "blade", 0.02
                     for k = 1, 4 do
                         local pa = (k - 1) * (math.pi * 0.5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.14, sz * 0.14, sz * 0.72), "wedge", Enum.Material.Neon, 0.06, 1, cfAng(0, pa, 0) * cfNew(0, 0, -0.44 * sz))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.09, sz * 0.09, sz * 0.48), "wedge", Enum.Material.Neon, 0.10, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0, -0.32 * sz))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.14, sz * 0.11, sz * 0.78), "sphere", Enum.Material.Neon, 0.04, 1, cfAng(0, pa, 0) * cfNew(0, 0, -0.38 * sz))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.06, sz * 0.74), "sphere", Enum.Material.Neon, 0.02, "blade", cfAng(0, pa, 0) * cfNew(0, 0.03 * sz, -0.39 * sz))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.09, sz * 0.08, sz * 0.48), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0, -0.26 * sz))
                     end
-                    for k = 1, 10 do
-                        local ra = (k - 1) * (math.pi * 2 / 10)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.28, sz * 0.04, sz * 0.05), "sphere", Enum.Material.Neon, 0.22, 2, cfAng(0.28, 0, -0.18) * cfAng(0, ra, 0) * cfNew(0, 0, 0.78 * sz), "spinY", ra, 0.78 * sz)
+                    for k = 1, 12 do
+                        local ra = (k - 1) * (math.pi * 2 / 12)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.035, sz * 0.045), "sphere", Enum.Material.Neon, 0.16, 2, cfAng(0.28, 0, -0.18) * cfAng(0, ra, 0) * cfNew(0, 0, 0.80 * sz), "spinY", ra, 0.80 * sz)
                     end
                 elseif shape == "Sakura" then
-                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.24, sz * 0.18, sz * 0.24)
+                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.24, sz * 0.18, sz * 0.24)
+                    do local sm = Instance.new("SpecialMesh") sm.MeshType = Enum.MeshType.Sphere sm.Parent = p end
                     rootMode, rootBaseTr = "blade", 0.04
                     for k = 1, 5 do
                         local pa = (k - 1) * (math.pi * 2 / 5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.26, sz * 0.05, sz * 0.58), "sphere", Enum.Material.Neon, 0.15, 1, cfAng(0, 0.16, 0), "petal", pa, 0.39 * sz, 0.22)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.26, sz * 0.05, sz * 0.58), "sphere", Enum.Material.Neon, 0.15, 1, cfAng(0, -0.16, 0), "petal", pa, 0.39 * sz, 0.22)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.26, sz * 0.05, sz * 0.58), "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, 0.16, 0), "petal", pa, 0.39 * sz, 0.22)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.26, sz * 0.05, sz * 0.58), "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, -0.16, 0), "petal", pa, 0.39 * sz, 0.22)
                         subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.07, sz * 0.07), "ball", Enum.Material.Neon, 0.05, 2, cfAng(0, pa + 0.31, 0) * cfNew(0, 0.09 * sz, -0.22 * sz))
                     end
                 elseif shape == "Lotus" then
-                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.28, sz * 0.24, sz * 0.28)
+                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.28, sz * 0.24, sz * 0.28)
+                    do local sm = Instance.new("SpecialMesh") sm.MeshType = Enum.MeshType.Sphere sm.Parent = p end
                     rootMode, rootBaseTr = "blade", 0.04
                     for k = 1, 6 do
                         local pa = (k - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.68), "sphere", Enum.Material.Neon, 0.16, 1, cfNew(), "petal", pa, 0.44 * sz, 0.52)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.68), "sphere", Enum.Material.Neon, 0.14, 1, cfNew(), "petal", pa, 0.44 * sz, 0.52)
                     end
                     for k = 1, 6 do
                         local pa = (k - 1) * (math.pi / 3) + 0.52
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.20, sz * 0.05, sz * 0.48), "sphere", Enum.Material.Neon, 0.12, 2, cfNew(), "petal", pa, 0.30 * sz, 0.94)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.20, sz * 0.05, sz * 0.48), "sphere", Enum.Material.Neon, 0.10, 2, cfNew(), "petal", pa, 0.30 * sz, 0.94)
                     end
                 elseif shape == "Clover" then
-                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.20, sz * 0.18, sz * 0.20)
+                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.20, sz * 0.18, sz * 0.20)
+                    do local sm = Instance.new("SpecialMesh") sm.MeshType = Enum.MeshType.Sphere sm.Parent = p end
                     rootMode, rootBaseTr = "blade", 0.04
                     for k = 1, 4 do
                         local pa = (k - 1) * (math.pi * 0.5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.52), "sphere", Enum.Material.Neon, 0.15, 1, cfAng(0, 0.30, 0), "petal", pa, 0.36 * sz, 0.14)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.52), "sphere", Enum.Material.Neon, 0.15, 1, cfAng(0, -0.30, 0), "petal", pa, 0.36 * sz, 0.14)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.52), "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, 0.30, 0), "petal", pa, 0.36 * sz, 0.14)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.52), "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, -0.30, 0), "petal", pa, 0.36 * sz, 0.14)
                         subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.07, sz * 0.07), "ball", Enum.Material.Neon, 0.08, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0.05 * sz, -0.44 * sz))
                     end
                     subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.05, sz * 0.44), "sphere", Enum.Material.Neon, 0.12, 2, cfNew(0, -0.02 * sz, 0.28 * sz) * cfAng(0.28, 0.22, 0))
                 elseif shape == "Crescent" then
                     p.Shape, p.Size, p.Transparency = Enum.PartType.Block, v3(sz * 0.12, sz * 0.12, sz * 0.12), 1
                     rootMode, rootBaseTr = "none", 1
-                    for k = -5, 5 do
-                        local f = k / 5
-                        local ca = f * 1.42
-                        local belly = max(0.03, (1 - f * f * 0.88)) * 0.18 * sz
+                    for k = -6, 6 do
+                        local f = k / 6
+                        local ca = f * 1.46
+                        local taper = max(0.08, (1 - f * f) ^ 0.72)
+                        local belly = (0.025 + taper * 0.20) * sz
                         local segLen = 0.22 * sz
-                        subs[#subs + 1] = mkOrb(p, v3(belly, sz * 0.07, segLen), "sphere", Enum.Material.Neon, 0.06, (abs(k) >= 4) and 2 or 1,
-                            cfNew(cos(ca) * 0.56 * sz - 0.12 * sz, sin(ca) * 0.56 * sz, 0) * cfAng(0, 0, ca))
+                        local rad = 0.58 * sz
+                        subs[#subs + 1] = mkOrb(p, v3(belly, segLen, sz * 0.075), "sphere", Enum.Material.Neon, 0.03, (abs(k) >= 4) and 2 or 1,
+                            cfNew(cos(ca) * rad - 0.14 * sz, sin(ca) * rad, 0) * cfAng(0, 0, ca))
+                        if abs(k) <= 3 then
+                            subs[#subs + 1] = mkOrb(p, v3(belly * 0.46, segLen * 0.96, sz * 0.09), "sphere", Enum.Material.Neon, 0.02, "blade",
+                                cfNew(cos(ca) * (rad + belly * 0.14) - 0.14 * sz, sin(ca) * (rad + belly * 0.14), 0) * cfAng(0, 0, ca))
+                        end
                     end
-                    for k = 1, 4 do
-                        local sa = (k - 1) * (math.pi * 0.5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.08, sz * 0.06, sz * 0.24), "wedge", Enum.Material.Neon, 0.04, "blade",
-                            cfNew(0.26 * sz, 0.05 * sz, 0) * cfAng(0, 0, sa) * cfNew(0, 0.13 * sz, 0) * cfAng(math.pi * 0.5, 0, 0))
-                    end
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.12, sz * 0.12, sz * 0.12), "ball", Enum.Material.Neon, 0.04, "blade", cfNew(0.26 * sz, 0.05 * sz, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.04, sz * 0.24, sz * 0.04), "sphere", Enum.Material.Neon, 0.20, 2, cfNew(0.06 * sz, -0.62 * sz, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.10, sz * 0.10, sz * 0.10), "ball", Enum.Material.Neon, 0.06, "blade", cfNew(0.06 * sz, -0.76 * sz, 0))
+                    -- Razor upper & lower moon horns
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.04, sz * 0.22, sz * 0.045), "sphere", Enum.Material.Neon, 0.02, "blade",
+                        cfNew(cos(1.52) * 0.58 * sz - 0.14 * sz, sin(1.52) * 0.58 * sz, 0) * cfAng(0, 0, 1.72))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.04, sz * 0.22, sz * 0.045), "sphere", Enum.Material.Neon, 0.02, "blade",
+                        cfNew(cos(-1.52) * 0.58 * sz - 0.14 * sz, sin(-1.52) * 0.58 * sz, 0) * cfAng(0, 0, -1.72))
+                    -- Crisp inner 4-point star charm & hanging moonstone drop
+                    local starPos = cfNew(0.24 * sz, 0.04 * sz, 0)
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.055, sz * 0.38, sz * 0.055), "sphere", Enum.Material.Neon, 0.02, "blade", starPos)
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.34, sz * 0.055, sz * 0.055), "sphere", Enum.Material.Neon, 0.02, "blade", starPos)
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.11, sz * 0.11, sz * 0.11), "ball", Enum.Material.Neon, 0.02, 2, starPos)
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.22, sz * 0.03), "sphere", Enum.Material.Neon, 0.16, 2, cfNew(0.02 * sz, -0.66 * sz, 0))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.09, sz * 0.13, sz * 0.09), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(0.02 * sz, -0.80 * sz, 0))
                 elseif shape == "Snowflake" then
-                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.18, sz * 0.16, sz * 0.18)
+                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.18, sz * 0.14, sz * 0.18)
+                    do local sm = Instance.new("SpecialMesh") sm.MeshType = Enum.MeshType.Sphere sm.Parent = p end
                     rootMode, rootBaseTr = "blade", 0.04
                     for k = 1, 3 do
                         local sa = (k - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.04, sz * 1.48), "sphere", Enum.Material.Neon, 0.08, 1, cfAng(0, sa, 0))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.04, sz * 0.34), "wedge", Enum.Material.Neon, 0.12, 2, cfAng(0, sa, 0) * cfNew(0.11 * sz, 0, 0.44 * sz) * cfAng(0, -0.78, 0))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.04, sz * 0.34), "wedge", Enum.Material.Neon, 0.12, 2, cfAng(0, sa, 0) * cfNew(-0.11 * sz, 0, 0.44 * sz) * cfAng(0, 0.78, 0))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.04, sz * 0.34), "wedge", Enum.Material.Neon, 0.12, 2, cfAng(0, sa, 0) * cfNew(0.11 * sz, 0, -0.44 * sz) * cfAng(0, 0.78 + math.pi, 0))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.04, sz * 0.34), "wedge", Enum.Material.Neon, 0.12, 2, cfAng(0, sa, 0) * cfNew(-0.11 * sz, 0, -0.44 * sz) * cfAng(0, -0.78 + math.pi, 0))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.04, sz * 1.48), "sphere", Enum.Material.Neon, 0.06, 1, cfAng(0, sa, 0))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.045, sz * 0.035, sz * 0.36), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.42 * sz) * cfAng(0, 0.78, 0) * cfNew(0, 0, 0.15 * sz))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.045, sz * 0.035, sz * 0.36), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.42 * sz) * cfAng(0, -0.78, 0) * cfNew(0, 0, 0.15 * sz))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.045, sz * 0.035, sz * 0.36), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.42 * sz) * cfAng(0, 0.78, 0) * cfNew(0, 0, -0.15 * sz))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.045, sz * 0.035, sz * 0.36), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.42 * sz) * cfAng(0, -0.78, 0) * cfNew(0, 0, -0.15 * sz))
                     end
                     for k = 1, 6 do
                         local ha = (k - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.22, sz * 0.04, sz * 0.04), "sphere", Enum.Material.Neon, 0.10, "blade", cfAng(0, ha, 0) * cfNew(0, 0, 0.22 * sz))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.04, sz * 0.04), "sphere", Enum.Material.Neon, 0.08, "blade", cfAng(0, ha, 0) * cfNew(0, 0, 0.22 * sz))
                     end
                 elseif shape == "Butterfly" then
                     p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.10, sz * 0.10, sz * 0.76)
@@ -2859,110 +2904,112 @@ local function updateLocalEffects(dt)
                     rootMode, rootBaseTr = "blade", 0.05
                     subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.03, sz * 0.34), "sphere", Enum.Material.Neon, 0.08, 2, cfNew(-0.08 * sz, 0.10 * sz, -0.44 * sz) * cfAng(0.45, 0.35, 0))
                     subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.03, sz * 0.34), "sphere", Enum.Material.Neon, 0.08, 2, cfNew(0.08 * sz, 0.10 * sz, -0.44 * sz) * cfAng(0.45, -0.35, 0))
-                    -- Forewings + glowing inner veins + tip accents
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.88, sz * 0.04, sz * 0.56), "sphere", Enum.Material.Neon, 0.24, 1, cfNew(-0.46 * sz, 0, -0.15 * sz) * cfAng(0, 0.22, 0), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.54, sz * 0.05, sz * 0.30), "sphere", Enum.Material.Neon, 0.08, 2, cfNew(-0.42 * sz, 0.02 * sz, -0.16 * sz) * cfAng(0, 0.24, 0), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.26, sz * 0.04, sz * 0.18), "wedge", Enum.Material.Neon, 0.06, "blade", cfNew(-0.82 * sz, 0.01 * sz, -0.26 * sz) * cfAng(0, 0.65, 0), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.88, sz * 0.04, sz * 0.56), "sphere", Enum.Material.Neon, 0.24, 1, cfNew(0.46 * sz, 0, -0.15 * sz) * cfAng(0, -0.22, 0), "wingR")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.54, sz * 0.05, sz * 0.30), "sphere", Enum.Material.Neon, 0.08, 2, cfNew(0.42 * sz, 0.02 * sz, -0.16 * sz) * cfAng(0, -0.24, 0), "wingR")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.26, sz * 0.04, sz * 0.18), "wedge", Enum.Material.Neon, 0.06, "blade", cfNew(0.82 * sz, 0.01 * sz, -0.26 * sz) * cfAng(0, -0.65, 0), "wingR")
+                    -- Forewings + glowing inner veins + swept tip plumes
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.88, sz * 0.04, sz * 0.56), "sphere", Enum.Material.Neon, 0.20, 1, cfNew(-0.46 * sz, 0, -0.15 * sz) * cfAng(0, 0.22, 0), "wingL")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.54, sz * 0.05, sz * 0.30), "sphere", Enum.Material.Neon, 0.06, 2, cfNew(-0.42 * sz, 0.02 * sz, -0.16 * sz) * cfAng(0, 0.24, 0), "wingL")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.04, sz * 0.16), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(-0.82 * sz, 0.01 * sz, -0.26 * sz) * cfAng(0, 0.55, 0), "wingL")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.88, sz * 0.04, sz * 0.56), "sphere", Enum.Material.Neon, 0.20, 1, cfNew(0.46 * sz, 0, -0.15 * sz) * cfAng(0, -0.22, 0), "wingR")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.54, sz * 0.05, sz * 0.30), "sphere", Enum.Material.Neon, 0.06, 2, cfNew(0.42 * sz, 0.02 * sz, -0.16 * sz) * cfAng(0, -0.24, 0), "wingR")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.04, sz * 0.16), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(0.82 * sz, 0.01 * sz, -0.26 * sz) * cfAng(0, -0.55, 0), "wingR")
                     -- Hindwings + eyespots
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.56, sz * 0.04, sz * 0.48), "sphere", Enum.Material.Neon, 0.26, 2, cfNew(-0.32 * sz, 0, 0.30 * sz) * cfAng(0, -0.26, 0), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.05, sz * 0.16), "ball", Enum.Material.Neon, 0.06, "blade", cfNew(-0.36 * sz, 0.02 * sz, 0.32 * sz), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.56, sz * 0.04, sz * 0.48), "sphere", Enum.Material.Neon, 0.26, 2, cfNew(0.32 * sz, 0, 0.30 * sz) * cfAng(0, 0.26, 0), "wingR")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.05, sz * 0.16), "ball", Enum.Material.Neon, 0.06, "blade", cfNew(0.36 * sz, 0.02 * sz, 0.32 * sz), "wingR")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.56, sz * 0.04, sz * 0.48), "sphere", Enum.Material.Neon, 0.22, 2, cfNew(-0.32 * sz, 0, 0.30 * sz) * cfAng(0, -0.26, 0), "wingL")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.05, sz * 0.16), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(-0.36 * sz, 0.02 * sz, 0.32 * sz), "wingL")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.56, sz * 0.04, sz * 0.48), "sphere", Enum.Material.Neon, 0.22, 2, cfNew(0.32 * sz, 0, 0.30 * sz) * cfAng(0, 0.26, 0), "wingR")
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.05, sz * 0.16), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(0.36 * sz, 0.02 * sz, 0.32 * sz), "wingR")
                 elseif shape == "Kunai" then
                     p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.08, sz * 0.08, sz * 0.48)
-                    rootMode, rootBaseTr = 1, 0.08
-                    -- 4-facet diamond wedge blade + central spine + guard
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.18, sz * 0.88), "wedge", Enum.Material.Neon, 0.04, "blade", cfNew(-0.08 * sz, 0, -0.68 * sz) * cfAng(0, 0, -math.pi * 0.5))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.18, sz * 0.88), "wedge", Enum.Material.Neon, 0.04, "blade", cfNew(0.08 * sz, 0, -0.68 * sz) * cfAng(0, 0, math.pi * 0.5))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.04, sz * 0.06, sz * 0.82), "block", Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0, -0.64 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.22, sz * 0.10, sz * 0.06), "block", Enum.Material.Neon, 0.05, 2, cfNew(0, 0, -0.24 * sz))
+                    rootMode, rootBaseTr = 1, 0.06
+                    -- Razor diamond spearhead wedges (flat -Y faces meet at center X=0, bevels angle outward)
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.19, sz * 0.90), "wedge", Enum.Material.Neon, 0.03, "blade", cfNew(-0.095 * sz, 0, -0.69 * sz) * cfAng(0, 0, math.pi * 0.5))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.19, sz * 0.90), "wedge", Enum.Material.Neon, 0.03, "blade", cfNew(0.095 * sz, 0, -0.69 * sz) * cfAng(0, 0, -math.pi * 0.5))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.08, sz * 0.84), "block", Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0, -0.65 * sz))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.22, sz * 0.10, sz * 0.06), "block", Enum.Material.Neon, 0.04, 2, cfNew(0, 0, -0.24 * sz))
                     -- Hollow 6-segment pommel ring
                     for rk = 1, 6 do
                         local ra = (rk - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.12, sz * 0.05, sz * 0.05), "block", Enum.Material.Neon, 0.05, 2,
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.12, sz * 0.05, sz * 0.05), "block", Enum.Material.Neon, 0.04, 2,
                             cfNew(0, 0, 0.36 * sz) * cfAng(0, ra, 0) * cfNew(0, 0, 0.12 * sz))
                     end
                     -- Fluttering glowing ofuda / chakra tag
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.14, sz * 0.02, sz * 0.38), "block", Enum.Material.Neon, 0.14, 2, cfNew(0, 0, 0.66 * sz), "tag", 0.48 * sz, 0.18 * sz)
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.14, sz * 0.02, sz * 0.38), "block", Enum.Material.Neon, 0.12, 2, cfNew(0, 0, 0.66 * sz), "tag", 0.48 * sz, 0.18 * sz)
                 elseif shape == "Shuriken" then
                     p.Shape, p.Size, p.Transparency = Enum.PartType.Block, v3(sz * 0.16, sz * 0.08, sz * 0.16), 1
                     rootMode, rootBaseTr = "none", 1
-                    -- Hollow inner hub ring
                     for rk = 1, 6 do
                         local ra = (rk - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.15, sz * 0.06, sz * 0.05), "block", Enum.Material.Neon, 0.06, 2,
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.15, sz * 0.06, sz * 0.05), "block", Enum.Material.Neon, 0.05, 2,
                             cfAng(0, ra, 0) * cfNew(0, 0, 0.15 * sz))
                     end
-                    -- 4 razor swept wedge blades with bright outer bevels
                     for k = 1, 4 do
                         local ba = (k - 1) * (math.pi * 0.5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.22, sz * 0.68), "wedge", Enum.Material.SmoothPlastic, 0.02, 1,
-                            cfAng(0, ba, 0) * cfNew(0.16 * sz, 0, -0.44 * sz) * cfAng(0, -0.42, math.pi * 0.5))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.10, sz * 0.66), "wedge", Enum.Material.Neon, 0.04, "blade",
-                            cfAng(0, ba, 0) * cfNew(0.22 * sz, 0, -0.46 * sz) * cfAng(0, -0.42, math.pi * 0.5))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.22, sz * 0.70), "wedge", Enum.Material.SmoothPlastic, 0.02, 1,
+                            cfAng(0, ba, 0) * cfNew(0.14 * sz, 0, -0.44 * sz) * cfAng(0, -0.38, 0) * cfAng(0, 0, -math.pi * 0.5))
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.10, sz * 0.68), "wedge", Enum.Material.Neon, 0.03, "blade",
+                            cfAng(0, ba, 0) * cfNew(0.20 * sz, 0, -0.46 * sz) * cfAng(0, -0.38, 0) * cfAng(0, 0, -math.pi * 0.5))
                     end
                 elseif shape == "Spirit Flame" then
-                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.34, sz * 0.36, sz * 0.34)
-                    rootMode, rootBaseTr = "blade", 0.04
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.52, sz * 0.56, sz * 0.52), "ball", Enum.Material.Neon, 0.42, 1, cfNew(0, 0.04 * sz, 0))
-                    for fk = 1, 5 do
-                        local fa = (fk - 1) * (math.pi * 2 / 5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.14, sz * 0.58, sz * 0.18), "wedge", Enum.Material.Neon, 0.18, (fk % 2 == 1) and 1 or 2,
-                            cfNew(), "flame", fa, 0.18 * sz, 0.28 * sz)
+                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.28, sz * 0.38, sz * 0.28)
+                    do
+                        local bm = Instance.new("SpecialMesh")
+                        bm.MeshType = Enum.MeshType.Sphere
+                        bm.Parent = p
                     end
-                    for sk = 1, 3 do
-                        local sa = (sk - 1) * (math.pi * 2 / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.09, sz * 0.09, sz * 0.09), "ball", Enum.Material.Neon, 0.05, "blade",
-                            cfNew(), "spark", sa, 0.34 * sz, 0.42 * sz)
+                    rootMode, rootBaseTr = "blade", 0.02
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.44, sz * 0.62, sz * 0.44), "sphere", Enum.Material.Neon, 0.34, 1, cfNew(0, 0.08 * sz, 0))
+                    for fk = 1, 6 do
+                        local fa = (fk - 1) * (math.pi / 3)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.13, sz * 0.62, sz * 0.13), "sphere", Enum.Material.Neon, 0.14, (fk % 2 == 1) and 1 or 2,
+                            cfNew(), "flame", fa, 0.15 * sz, 0.28 * sz)
+                    end
+                    for sk = 1, 4 do
+                        local sa = (sk - 1) * (math.pi * 0.5)
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.08, sz * 0.11, sz * 0.08), "sphere", Enum.Material.Neon, 0.04, "blade",
+                            cfNew(), "spark", sa, 0.34 * sz, 0.46 * sz)
                     end
                 elseif shape == "Katana" then
                     p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.08, sz * 0.11, sz * 0.52)
-                    rootMode, rootBaseTr = 1, 0.06
-                    -- Kashira pommel cap & octagonal tsuba handguard
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.10, sz * 0.13, sz * 0.08), "block", Enum.Material.Neon, 0.04, 2, cfNew(0, 0, 0.28 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.24, sz * 0.05), "block", Enum.Material.Neon, 0.05, 2, cfNew(0, 0, -0.27 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.24, sz * 0.04), "block", Enum.Material.Neon, 0.05, "blade", cfNew(0, 0, -0.27 * sz) * cfAng(0, 0, math.pi * 0.25))
-                    -- Spine (mune), glowing edge (ha), and crisp wedge kissaki tip
+                    rootMode, rootBaseTr = 1, 0.04
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.10, sz * 0.13, sz * 0.08), "block", Enum.Material.Neon, 0.03, 2, cfNew(0, 0, 0.28 * sz))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.24, sz * 0.05), "block", Enum.Material.Neon, 0.04, 2, cfNew(0, 0, -0.27 * sz))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.24, sz * 0.04), "block", Enum.Material.Neon, 0.04, "blade", cfNew(0, 0, -0.27 * sz) * cfAng(0, 0, math.pi * 0.25))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.12, sz * 0.10), "block", Enum.Material.Neon, 0.03, 2, cfNew(0, 0, -0.34 * sz))
+                    -- Spine (mune), glowing edge (ha), and crisp kissaki tip (flat back +Z flush with blade, tip at -Z)
                     subs[#subs + 1] = mkOrb(p, v3(sz * 0.04, sz * 0.07, sz * 1.48), "block", Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0.03 * sz, -1.03 * sz))
                     subs[#subs + 1] = mkOrb(p, v3(sz * 0.025, sz * 0.06, sz * 1.48), "block", Enum.Material.Neon, 0.02, "blade", cfNew(0, -0.02 * sz, -1.03 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.11, sz * 0.34), "wedge", Enum.Material.Neon, 0.02, "blade", cfNew(0, 0.01 * sz, -1.94 * sz) * cfAng(math.pi, 0, 0))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.035, sz * 0.11, sz * 0.36), "wedge", Enum.Material.Neon, 0.02, "blade", cfNew(0, 0.01 * sz, -1.94 * sz) * cfAng(0, 0, math.pi))
                 elseif shape == "Magic Card" then
                     p.Shape, p.Size, p.Material = Enum.PartType.Block, v3(sz * 0.56, sz * 0.88, sz * 0.03), Enum.Material.Glass
-                    rootMode, rootBaseTr = 1, 0.26
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.60, sz * 0.05, sz * 0.05), nil, Enum.Material.Neon, 0.05, 2, cfNew(0, 0.44 * sz, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.60, sz * 0.05, sz * 0.05), nil, Enum.Material.Neon, 0.05, 2, cfNew(0, -0.44 * sz, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.90, sz * 0.05), nil, Enum.Material.Neon, 0.05, 2, cfNew(0.28 * sz, 0, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.90, sz * 0.05), nil, Enum.Material.Neon, 0.05, 2, cfNew(-0.28 * sz, 0, 0))
+                    rootMode, rootBaseTr = 1, 0.24
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.60, sz * 0.05, sz * 0.05), nil, Enum.Material.Neon, 0.04, 2, cfNew(0, 0.44 * sz, 0))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.60, sz * 0.05, sz * 0.05), nil, Enum.Material.Neon, 0.04, 2, cfNew(0, -0.44 * sz, 0))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.90, sz * 0.05), nil, Enum.Material.Neon, 0.04, 2, cfNew(0.28 * sz, 0, 0))
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.90, sz * 0.05), nil, Enum.Material.Neon, 0.04, 2, cfNew(-0.28 * sz, 0, 0))
                     for ck = 1, 4 do
                         local sx = (ck <= 2) and -1 or 1
                         local sy = (ck % 2 == 1) and -1 or 1
                         subs[#subs + 1] = mkOrb(p, v3(sz * 0.10, sz * 0.10, sz * 0.06), nil, Enum.Material.Neon, 0.04, "blade",
                             cfNew(sx * 0.24 * sz, sy * 0.39 * sz, 0) * cfAng(0, 0, math.pi * 0.25))
                     end
-                    -- Rotating magic seal ring floating on card face
                     for rk = 1, 6 do
                         local ra = (rk - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.19, sz * 0.035, sz * 0.04), nil, Enum.Material.Neon, 0.06, "blade",
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.19, sz * 0.035, sz * 0.04), nil, Enum.Material.Neon, 0.05, "blade",
                             cfNew(), "spinZ", ra, 0.18 * sz, 0.05 * sz)
                     end
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.16, sz * 0.05), nil, Enum.Material.Neon, 0.06, 2, cfNew(0, 0, 0.04 * sz), "spinZ", 0, 0, 0.05 * sz)
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.16, sz * 0.05), nil, Enum.Material.Neon, 0.05, 2, cfNew(0, 0, 0.04 * sz), "spinZ", 0, 0, 0.05 * sz)
                 else -- "Planet"
                     p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.58, sz * 0.58, sz * 0.58)
-                    rootMode, rootBaseTr = 1, 0.08
+                    rootMode, rootBaseTr = 1, 0.06
                     for k = 1, 14 do
                         local ra = (k - 1) * (math.pi * 2 / 14)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.03, sz * 0.08), "sphere", Enum.Material.Neon, 0.14, 2,
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.03, sz * 0.08), "sphere", Enum.Material.Neon, 0.12, 2,
                             cfAng(0.36, 0, -0.22) * cfAng(0, ra, 0) * cfNew(0, 0, 0.56 * sz))
                     end
                     for k = 1, 12 do
                         local ra = (k - 1) * (math.pi * 2 / 12)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.22, sz * 0.025, sz * 0.04), "sphere", Enum.Material.Neon, 0.28, "blade",
+                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.22, sz * 0.025, sz * 0.04), "sphere", Enum.Material.Neon, 0.24, "blade",
                             cfAng(-0.28, 0, 0.30) * cfAng(0, ra, 0) * cfNew(0, 0, 0.72 * sz))
                     end
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.18, sz * 0.18, sz * 0.18), "ball", Enum.Material.Neon, 0.04, "blade", cfNew(0.88 * sz, 0, 0), "moon", 0.88 * sz)
+                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.18, sz * 0.18, sz * 0.18), "ball", Enum.Material.Neon, 0.03, "blade", cfNew(0.88 * sz, 0, 0), "moon", 0.88 * sz)
                 end
 
                 local ta0 = Instance.new("Attachment")
@@ -3070,10 +3117,10 @@ local function updateLocalEffects(dt)
                     local ra = tNow * 2.2 + sub.ax + item.phase
                     sub.part.CFrame = baseCF * cfNew(cos(ra) * sub.ay, sin(ra) * sub.ay, sub.az) * cfAng(0, 0, ra + math.pi * 0.5)
                 elseif anim == "flame" then
-                    local fa = sub.ax + tNow * 4.2 + item.phase
-                    local rise = (sin(tNow * 5.2 + sub.ax * 2) + 1) * 0.5
-                    sub.part.CFrame = baseCF * cfNew(cos(fa) * sub.ay, sub.az + rise * sub.ay * 0.7, sin(fa) * sub.ay)
-                        * cfAng(-0.28, -fa + math.pi * 0.5, sin(fa) * 0.18)
+                    local fa = sub.ax + tNow * 4.4 + item.phase
+                    local rise = (sin(tNow * 5.0 + sub.ax * 2) + 1) * 0.5
+                    sub.part.CFrame = baseCF * cfNew(cos(fa) * sub.ay * (1 - rise * 0.45), sub.az + rise * sub.ay * 0.85, sin(fa) * sub.ay * (1 - rise * 0.45))
+                        * cfAng(0, -fa, 0) * cfAng(-0.18 - rise * 0.14, 0, 0)
                 elseif anim == "spark" then
                     local sa = sub.ax + tNow * 3.8 + item.phase
                     local sy = ((tNow * 1.4 + sub.ax * 0.4) % 1) * sub.az
@@ -3138,8 +3185,8 @@ local function updateLocalEffects(dt)
                 for side = -1, 1, 2 do
                     for tier = 1, 3 do
                         for f = 1, 4 do
-                            local len = (1.65 - (tier - 1) * 0.24 - (f - 1) * 0.18) * wSz
-                            addWSeg(v3(len, 0.14 * wSz, 0.28 * wSz), "sphere", (f % 2 == 1) and 1 or 2, { side = side, tier = tier, seg = f, len = len })
+                            local len = (1.72 - (tier - 1) * 0.24 - (f - 1) * 0.18) * wSz
+                            addWSeg(v3(len, 0.095 * wSz, 0.34 * wSz), "sphere", (f == 1) and 1 or 2, { side = side, tier = tier, seg = f, len = len })
                         end
                     end
                 end
@@ -3147,35 +3194,39 @@ local function updateLocalEffects(dt)
                 for side = -1, 1, 2 do
                     addWSeg(v3(2.2 * wSz, 0.14 * wSz, 0.14 * wSz), "sphere", 1, { side = side, role = "arm" })
                     for rib = 1, 4 do
-                        local rLen = (1.9 - (rib - 1) * 0.25) * wSz
+                        local rLen = (1.92 - (rib - 1) * 0.25) * wSz
                         addWSeg(v3(0.08 * wSz, rLen, 0.08 * wSz), "sphere", (rib == 1) and 1 or 2, { side = side, role = "rib", rib = rib, len = rLen })
+                        if rib < 4 then
+                            addWSeg(v3(0.03 * wSz, rLen * 0.78, 0.64 * wSz), "wedge", 2, { side = side, role = "mem", rib = rib, len = rLen })
+                        end
                     end
                 end
             elseif wShape == "Kagune" then
                 local chains = {}
-                local segCount = 14
+                local segCount = 16
                 for k = 1, 4 do
                     local side = (k <= 2) and -1 or 1
                     local tier = (k % 2 == 1) and 1 or -1
                     local chain = { side = side, tier = tier, idx = k, segs = {}, cores = {}, spikes = {}, pts = {} }
                     for s = 1, segCount do
                         local f = (s - 0.5) / segCount
-                        local rad = (0.09 + sin((f ^ 0.85) * math.pi) * 0.11) * (1 - f * 0.58) * wSz
+                        local rad = (0.095 + sin((f ^ 0.85) * math.pi) * 0.115) * (1 - f * 0.58) * wSz
                         if s == segCount then rad = 0.032 * wSz end
-                        local outer = addWSeg(v3(rad * 1.45, rad * 1.18, 0.52 * wSz), "sphere", 1, { chain = true, f = f, rad = rad }, Enum.Material.SmoothPlastic)
+                        local outer = addWSeg(v3(rad * 1.48, rad * 1.18, 0.48 * wSz), "sphere", 1, { chain = true, f = f, rad = rad }, Enum.Material.SmoothPlastic)
                         chain.segs[s] = outer
                         if s >= 2 and s <= segCount - 1 then
-                            chain.cores[s] = addWSeg(v3(rad * 0.62, rad * 0.52, 0.50 * wSz), "sphere", 2, { chain = true, f = f, rad = rad * 0.55 })
+                            chain.cores[s] = addWSeg(v3(rad * 0.62, rad * 0.52, 0.46 * wSz), "sphere", 2, { chain = true, f = f, rad = rad * 0.55 })
                         end
-                        if s == 4 or s == 7 or s == 10 or s == 12 then
+                        if s == 4 or s == 7 or s == 10 or s == 13 then
                             chain.spikes[#chain.spikes + 1] = {
                                 segIdx = s,
-                                entry = addWSeg(v3(rad * 0.55, rad * 1.55, 0.44 * wSz), "wedge", 2, { chain = true, f = f }),
+                                entry = addWSeg(v3(rad * 0.52, rad * 1.65, 0.46 * wSz), "wedge", 2, { chain = true, f = f }),
                             }
                         end
                         if s == segCount then
-                            chain.tipL = addWSeg(v3(0.03 * wSz, 0.18 * wSz, 0.56 * wSz), "wedge", 3, { chain = true })
-                            chain.tipR = addWSeg(v3(0.03 * wSz, 0.18 * wSz, 0.56 * wSz), "wedge", 3, { chain = true })
+                            chain.tipC = addWSeg(v3(0.045 * wSz, 0.055 * wSz, 0.68 * wSz), "sphere", 3, { chain = true })
+                            chain.tipL = addWSeg(v3(0.035 * wSz, 0.085 * wSz, 0.54 * wSz), "sphere", 3, { chain = true })
+                            chain.tipR = addWSeg(v3(0.035 * wSz, 0.085 * wSz, 0.54 * wSz), "sphere", 3, { chain = true })
                             local ta0 = Instance.new("Attachment")
                             ta0.Position, ta0.Parent = v3(0, 0.07 * wSz, 0), outer.part
                             local ta1 = Instance.new("Attachment")
@@ -3195,31 +3246,31 @@ local function updateLocalEffects(dt)
                 wingItems._chains = chains
             elseif wShape == "Nine Tails" then
                 local chains = {}
-                local segCount = 13
-                wingItems._baseOrb = addWSeg(v3(0.32 * wSz, 0.26 * wSz, 0.30 * wSz), "ball", 3, { role = "rootcrest" })
+                local segCount = 18
+                wingItems._baseOrb = addWSeg(v3(0.32 * wSz, 0.26 * wSz, 0.30 * wSz), "sphere", 3, { role = "rootcrest" })
                 for k = 1, 9 do
                     local rank = k - 5
                     local chain = { rank = rank, idx = k, segs = {}, cores = {}, tufts = {}, pts = {} }
                     for s = 1, segCount do
                         local f = (s - 0.5) / segCount
-                        -- Sleek kitsune fur plume: narrow base -> plush taper -> razor flame brush tip
-                        local profile = 0.062 + (sin((f ^ 0.82) * math.pi) ^ 1.25) * 0.145 + (1 - f) * 0.025
+                        local profile = 0.052 + (sin((f ^ 0.80) * math.pi) ^ 1.2) * 0.165 + (1 - f) * 0.020
                         local rad = profile * wSz
-                        local outer = addWSeg(v3(rad * 1.65, rad * 1.50, 0.54 * wSz), "sphere", (s >= segCount - 2) and 2 or 1, { chain = true, f = f, rad = rad })
+                        local outer = addWSeg(v3(rad * 1.56, rad * 1.44, 0.46 * wSz), "sphere", (s >= segCount - 2) and 2 or 1, { chain = true, f = f, rad = rad })
                         chain.segs[s] = outer
-                        if s >= 3 and s <= segCount - 2 then
-                            chain.cores[s] = addWSeg(v3(rad * 0.78, rad * 0.70, 0.52 * wSz), "sphere", 3, { chain = true, f = f, rad = rad * 0.46 })
+                        if s >= 3 and s <= segCount - 3 then
+                            chain.cores[s] = addWSeg(v3(rad * 0.72, rad * 0.66, 0.44 * wSz), "sphere", 3, { chain = true, f = f, rad = rad * 0.42 })
                         end
-                        if s == 4 or s == 7 or s == 10 then
+                        if s == 5 or s == 9 or s == 13 then
                             chain.tufts[#chain.tufts + 1] = {
                                 segIdx = s,
-                                left = addWSeg(v3(0.045 * wSz, rad * 0.95, 0.42 * wSz), "wedge", 2, { chain = true, f = f }),
-                                right = addWSeg(v3(0.045 * wSz, rad * 0.95, 0.42 * wSz), "wedge", 2, { chain = true, f = f }),
+                                left = addWSeg(v3(0.05 * wSz, rad * 0.86, 0.40 * wSz), "sphere", 2, { chain = true, f = f }),
+                                right = addWSeg(v3(0.05 * wSz, rad * 0.86, 0.40 * wSz), "sphere", 2, { chain = true, f = f }),
                             }
                         end
                         if s == segCount then
-                            chain.tipL = addWSeg(v3(0.04 * wSz, 0.15 * wSz, 0.58 * wSz), "wedge", 3, { chain = true })
-                            chain.tipR = addWSeg(v3(0.04 * wSz, 0.15 * wSz, 0.58 * wSz), "wedge", 3, { chain = true })
+                            chain.tipC = addWSeg(v3(0.055 * wSz, 0.055 * wSz, 0.72 * wSz), "sphere", 3, { chain = true })
+                            chain.tipL = addWSeg(v3(0.045 * wSz, 0.075 * wSz, 0.54 * wSz), "sphere", 3, { chain = true })
+                            chain.tipR = addWSeg(v3(0.045 * wSz, 0.075 * wSz, 0.54 * wSz), "sphere", 3, { chain = true })
                             local ta0 = Instance.new("Attachment")
                             ta0.Position, ta0.Parent = v3(0, 0.07 * wSz, 0), outer.part
                             local ta1 = Instance.new("Attachment")
@@ -3261,9 +3312,10 @@ local function updateLocalEffects(dt)
             local trailSeq = ColorSequence.new(c1, tipCol)
             local baseRoot = char:FindFirstChild("LowerTorso") or torsoPart
             local anchorCF = (wShape == "Nine Tails" and isPartValid(baseRoot)) and baseRoot.CFrame or tCF
+            local tailBaseY = (baseRoot ~= torsoPart) and -0.06 or -0.32
 
             if wingItems._baseOrb and wingItems._baseOrb.part then
-                wingItems._baseOrb.part.CFrame = anchorCF * cfNew(0, -0.32, 0.32)
+                wingItems._baseOrb.part.CFrame = anchorCF * cfNew(0, tailBaseY, 0.32)
                 wingItems._baseOrb.part.Color = cCore
                 wingItems._baseOrb.part.Transparency = clamp(baseTr, 0.04, 0.65)
             end
@@ -3275,8 +3327,8 @@ local function updateLocalEffects(dt)
                     local rank = ch.rank
                     local fanYaw = rank * 0.25
                     local fanPitch = 0.16 + (4 - abs(rank)) * 0.08
-                    local segStep = 0.34 * wSz
-                    local rootLocal = v3(sin(fanYaw) * 0.08, -0.32 + (4 - abs(rank)) * 0.02, 0.34)
+                    local segStep = 0.25 * wSz
+                    local rootLocal = v3(sin(fanYaw) * 0.08, tailBaseY + (4 - abs(rank)) * 0.02, 0.34)
                     local p = anchorCF:PointToWorldSpace(rootLocal)
                     pts[0] = p
                     for s = 1, n do
@@ -3291,7 +3343,7 @@ local function updateLocalEffects(dt)
                     end
                 else -- Kagune
                     local side, tier = ch.side, ch.tier
-                    local segStep = 0.36 * wSz
+                    local segStep = 0.30 * wSz
                     local rootLocal = v3(side * 0.14, tier > 0 and 0.20 or -0.22, 0.42)
                     local p = anchorCF:PointToWorldSpace(rootLocal)
                     pts[0] = p
@@ -3318,28 +3370,28 @@ local function updateLocalEffects(dt)
                     local f = entry.f
 
                     if wShape == "Nine Tails" then
-                        entry.part.Size = v3(r * 1.65, r * 1.50, dist * 1.62)
+                        entry.part.Size = v3(r * 1.56, r * 1.44, dist * 1.88)
                         entry.part.CFrame = segCF
-                        entry.part.Color = (f < 0.62) and c1:Lerp(c2, f / 0.62) or c2:Lerp(tipCol, (f - 0.62) / 0.38)
-                        entry.part.Transparency = clamp(baseTr + 0.16 + (1 - sin(clamp(f, 0.05, 0.95) * math.pi)) * 0.10, 0.10, 0.92)
+                        entry.part.Color = (f < 0.58) and c1:Lerp(c2, f / 0.58) or c2:Lerp(tipCol, (f - 0.58) / 0.42)
+                        entry.part.Transparency = clamp(baseTr * 0.42 + (f > 0.82 and (f - 0.82) * 0.45 or 0), 0.02, 0.78)
                         local core = ch.cores[s]
                         if core then
-                            core.part.Size = v3(r * 0.78, r * 0.70, dist * 1.58)
+                            core.part.Size = v3(r * 0.72, r * 0.66, dist * 1.82)
                             core.part.CFrame = segCF
                             core.part.Color = cCore
-                            core.part.Transparency = clamp(baseTr * 0.4, 0.02, 0.45)
+                            core.part.Transparency = clamp(baseTr * 0.25, 0.02, 0.40)
                         end
                     else
-                        entry.part.Size = v3(r * 1.48, r * 1.18, dist * 1.54)
+                        entry.part.Size = v3(r * 1.48, r * 1.18, dist * 1.78)
                         entry.part.CFrame = segCF
                         entry.part.Color = darkArmor:Lerp(c1, f * 0.55)
-                        entry.part.Transparency = clamp(baseTr * 0.55, 0.02, 0.65)
+                        entry.part.Transparency = clamp(baseTr * 0.45, 0.02, 0.55)
                         local core = ch.cores[s]
                         if core then
-                            core.part.Size = v3(r * 0.62, r * 0.52, dist * 1.50)
+                            core.part.Size = v3(r * 0.62, r * 0.52, dist * 1.74)
                             core.part.CFrame = segCF * cfNew(0, r * 0.36, 0)
                             core.part.Color = (f > 0.7) and tipCol or c2
-                            core.part.Transparency = 0.04
+                            core.part.Transparency = 0.03
                         end
                     end
                 end
@@ -3352,10 +3404,10 @@ local function updateLocalEffects(dt)
                         local r = ch.segs[si].rad
                         local f = ch.segs[si].f
                         local tfCol = (f < 0.6) and c1:Lerp(c2, f / 0.6) or c2:Lerp(tipCol, (f - 0.6) / 0.4)
-                        tf.left.part.CFrame = segCF * cfAng(0, 0.44, math.pi * 0.5) * cfNew(0, r * 0.85, -0.06 * wSz)
-                        tf.right.part.CFrame = segCF * cfAng(0, -0.44, -math.pi * 0.5) * cfNew(0, r * 0.85, -0.06 * wSz)
+                        tf.left.part.CFrame = segCF * cfNew(-r * 0.55, 0, -0.04 * wSz) * cfAng(0, 0.42, 0)
+                        tf.right.part.CFrame = segCF * cfNew(r * 0.55, 0, -0.04 * wSz) * cfAng(0, -0.42, 0)
                         tf.left.part.Color, tf.right.part.Color = tfCol, tfCol
-                        tf.left.part.Transparency = clamp(baseTr + 0.08, 0.04, 0.85)
+                        tf.left.part.Transparency = clamp(baseTr * 0.5, 0.02, 0.72)
                         tf.right.part.Transparency = tf.left.part.Transparency
                     end
                 end
@@ -3365,18 +3417,23 @@ local function updateLocalEffects(dt)
                         local p0, p1 = pts[si - 1], pts[si]
                         local segCF = cfNew((p0 + p1) * 0.5, p1)
                         local r = ch.segs[si].rad
-                        sp.entry.part.CFrame = segCF * cfNew(0, r * 0.85, -0.04 * wSz) * cfAng(-0.42, math.pi, 0)
+                        sp.entry.part.CFrame = segCF * cfNew(0, r * 0.85, -0.04 * wSz) * cfAng(-0.38, 0, 0)
                         sp.entry.part.Color = c2
-                        sp.entry.part.Transparency = 0.05
+                        sp.entry.part.Transparency = 0.04
                     end
                 end
                 if ch.tipL and ch.tipR then
                     local pPrev, pEnd = pts[n - 1], pts[n]
                     local tipCF = cfNew(pEnd, pEnd + (pEnd - pPrev))
-                    ch.tipL.part.CFrame = tipCF * cfNew(0, 0, -0.22 * wSz) * cfAng(0, 0, math.pi * 0.5)
-                    ch.tipR.part.CFrame = tipCF * cfNew(0, 0, -0.22 * wSz) * cfAng(0, 0, -math.pi * 0.5)
+                    if ch.tipC then
+                        ch.tipC.part.CFrame = tipCF * cfNew(0, 0, -0.24 * wSz)
+                        ch.tipC.part.Color = tipCol
+                        ch.tipC.part.Transparency = clamp(baseTr * 0.3, 0.02, 0.5)
+                    end
+                    ch.tipL.part.CFrame = tipCF * cfNew(-0.04 * wSz, 0, -0.18 * wSz) * cfAng(0, 0.22, 0)
+                    ch.tipR.part.CFrame = tipCF * cfNew(0.04 * wSz, 0, -0.18 * wSz) * cfAng(0, -0.22, 0)
                     ch.tipL.part.Color, ch.tipR.part.Color = tipCol, tipCol
-                    ch.tipL.part.Transparency = clamp(baseTr * 0.5, 0.02, 0.6)
+                    ch.tipL.part.Transparency = clamp(baseTr * 0.35, 0.02, 0.55)
                     ch.tipR.part.Transparency = ch.tipL.part.Transparency
                 end
                 if ch.trail and ch.trail.Parent then
@@ -3387,7 +3444,7 @@ local function updateLocalEffects(dt)
             for _, seg in ipairs(wingItems) do
                 local col = (seg.mode == 2) and c2 or (seg.core and cCore or c1)
                 seg.part.Color = col
-                seg.part.Transparency = clamp(baseTr + (seg.mode == 2 and 0.06 or 0), 0.02, 0.96)
+                seg.part.Transparency = clamp(baseTr + (seg.role == "mem" and 0.28 or (seg.mode == 2 and 0.06 or 0)), 0.02, 0.92)
                 if wShape == "Seraph" then
                     local flap = sin(tNow * 2.8 * fSpd - seg.tier * 0.45 - seg.seg * 0.18) * 0.28
                     local pitch = (2 - seg.tier) * 0.38 - (seg.seg - 1) * 0.16
@@ -3397,6 +3454,10 @@ local function updateLocalEffects(dt)
                     local flap = sin(tNow * 2.6 * fSpd) * 0.24
                     if seg.role == "arm" then
                         seg.part.CFrame = tCF * cfNew(seg.side * 0.35, 0.45, 0.52) * cfAng(0.18, seg.side * (-0.42 - flap), seg.side * 0.48) * cfNew(seg.side * 1.1 * wSz, 0, 0)
+                    elseif seg.role == "mem" then
+                        local fan = -0.18 + (seg.rib - 1) * 0.34
+                        local rootArm = tCF * cfNew(seg.side * 0.35, 0.45, 0.52) * cfAng(0.18, seg.side * (-0.42 - flap), seg.side * 0.48) * cfNew(seg.side * (0.82 + seg.rib * 0.35) * wSz, 0, 0)
+                        seg.part.CFrame = rootArm * cfAng(0, 0, seg.side * fan) * cfNew(0, -seg.len * 0.40, 0) * cfAng(0, -seg.side * math.pi * 0.5, 0) * cfAng(0, 0, math.pi)
                     else
                         local fan = -0.35 + (seg.rib - 1) * 0.34
                         local rootArm = tCF * cfNew(seg.side * 0.35, 0.45, 0.52) * cfAng(0.18, seg.side * (-0.42 - flap), seg.side * 0.48) * cfNew(seg.side * (0.65 + seg.rib * 0.35) * wSz, 0, 0)
@@ -5402,38 +5463,37 @@ local function updateKillBursts()
             local r1 = r0 + 1.75 * (1 - prog * 0.45)
             for s = 1, 10 do
                 local dir = kb.dirs[s]
-                local a = cam:WorldToViewportPoint(kb.pos + dir * r0)
-                local b = cam:WorldToViewportPoint(kb.pos + dir * r1)
+                local pA, pB = clipSegmentScreen(cam, kb.pos + dir * r0, kb.pos + dir * r1, 0.20)
                 local ln = kb.lines[s]
-                if a.Z > 0.1 and b.Z > 0.1 then
-                    ln.From, ln.To = v2(a.X, a.Y), v2(b.X, b.Y)
+                if pA and pB then
+                    ln.From, ln.To = pA, pB
                     ln.Color, ln.Thickness, ln.Transparency, ln.Visible = flashCol, rayTh, alpha, true
                 else
                     ln.Visible = false
                 end
             end
             local ringR, ringCol = 0.6 + ease * 4.5, WHITE:Lerp(kb.col, clamp(0.25 + prog * 0.75, 0, 1))
-            local prevPt, prevOk, firstPt, firstOk = nil, false, nil, false
+            local prevW, firstW = nil, nil
             for r = 0, 11 do
                 local ang = prog * 1.65 + r * ringStep
-                local sp = cam:WorldToViewportPoint(kb.pos + v3(cos(ang) * ringR, sin(ang) * ringR * 0.24, sin(ang) * ringR))
-                local ok = sp.Z > 0.1
-                local pt = ok and v2(sp.X, sp.Y) or nil
+                local wp = kb.pos + v3(cos(ang) * ringR, sin(ang) * ringR * 0.24, sin(ang) * ringR)
                 if r == 0 then
-                    firstPt, firstOk = pt, ok
+                    firstW = wp
                 else
                     local ln = kb.lines[10 + r]
-                    if ok and prevOk then
-                        ln.From, ln.To, ln.Color, ln.Thickness, ln.Transparency, ln.Visible = prevPt, pt, ringCol, ringTh, alpha * 0.88, true
+                    local pA, pB = clipSegmentScreen(cam, prevW, wp, 0.20)
+                    if pA and pB then
+                        ln.From, ln.To, ln.Color, ln.Thickness, ln.Transparency, ln.Visible = pA, pB, ringCol, ringTh, alpha * 0.88, true
                     else
                         ln.Visible = false
                     end
                 end
-                prevPt, prevOk = pt, ok
+                prevW = wp
             end
             local lastLn = kb.lines[22]
-            if prevOk and firstOk then
-                lastLn.From, lastLn.To, lastLn.Color, lastLn.Thickness, lastLn.Transparency, lastLn.Visible = prevPt, firstPt, ringCol, ringTh, alpha * 0.88, true
+            local pA, pB = clipSegmentScreen(cam, prevW, firstW, 0.20)
+            if pA and pB then
+                lastLn.From, lastLn.To, lastLn.Color, lastLn.Thickness, lastLn.Transparency, lastLn.Visible = pA, pB, ringCol, ringTh, alpha * 0.88, true
             else
                 lastLn.Visible = false
             end
@@ -8321,31 +8381,94 @@ Library, SaveManager = (function()
     local F_BOLD = pickFont("BuilderSansBold", "SourceSansBold")
     local F_MONO = pickFont("RobotoMono", "Code")
 
-    local TH = {
-        WinBg = rgb(246, 247, 250),
-        SideBg = rgb(251, 252, 254),
-        TopBg = rgb(255, 255, 255),
-        CardBg = rgb(255, 255, 255),
-        CardHead = rgb(249, 250, 252),
-        CtrlBg = rgb(242, 244, 248),
-        CtrlHover = rgb(233, 237, 244),
-        Border = rgb(225, 229, 238),
-        BorderStrong = rgb(200, 208, 222),
-        Text = rgb(17, 24, 39),
-        SubText = rgb(88, 98, 118),
-        Muted = rgb(142, 152, 168),
-        Accent = rgb(45, 118, 255),
-        AccentSoft = rgb(232, 240, 255),
-        Plexus = rgb(172, 182, 202),
+    local THEME_ORDER = {
+        "Obsidian Glass", "Crimson Eris", "Midnight Violet", "Sakura Glass", "Emerald Cyber", "Frost Pearl",
     }
+    local GUI_THEMES = {
+        ["Obsidian Glass"] = {
+            IsDark = true,
+            WinBg = rgb(14, 17, 25), SideBg = rgb(18, 22, 33), TopBg = rgb(20, 25, 37),
+            CardBg = rgb(23, 28, 42), CardHead = rgb(30, 37, 55), DropBg = rgb(20, 24, 36),
+            CtrlBg = rgb(36, 44, 65), CtrlHover = rgb(48, 59, 86),
+            Border = rgb(72, 86, 120), BorderStrong = rgb(118, 140, 188), GlassRim = rgb(205, 222, 255),
+            Text = rgb(243, 246, 255), SubText = rgb(176, 188, 214), Muted = rgb(120, 134, 162),
+            Accent = rgb(92, 175, 255), Plexus = rgb(125, 160, 225), Wash = rgb(11, 14, 22),
+            StageTop = rgb(26, 32, 48), StageMid = rgb(19, 24, 36), StageBot = rgb(12, 15, 24), StageAmb = rgb(142, 158, 195),
+            CardAlpha = 0.20, CtrlAlpha = 0.18,
+        },
+        ["Crimson Eris"] = {
+            IsDark = true,
+            WinBg = rgb(20, 12, 16), SideBg = rgb(26, 15, 20), TopBg = rgb(30, 17, 23),
+            CardBg = rgb(34, 19, 26), CardHead = rgb(46, 25, 34), DropBg = rgb(28, 16, 22),
+            CtrlBg = rgb(54, 30, 40), CtrlHover = rgb(72, 39, 52),
+            Border = rgb(104, 58, 76), BorderStrong = rgb(166, 92, 118), GlassRim = rgb(255, 205, 218),
+            Text = rgb(252, 244, 247), SubText = rgb(214, 182, 194), Muted = rgb(156, 118, 132),
+            Accent = rgb(248, 74, 102), Plexus = rgb(225, 118, 145), Wash = rgb(18, 10, 14),
+            StageTop = rgb(44, 24, 32), StageMid = rgb(31, 17, 23), StageBot = rgb(20, 11, 15), StageAmb = rgb(195, 148, 162),
+            CardAlpha = 0.20, CtrlAlpha = 0.18,
+        },
+        ["Midnight Violet"] = {
+            IsDark = true,
+            WinBg = rgb(14, 13, 27), SideBg = rgb(19, 18, 36), TopBg = rgb(22, 20, 41),
+            CardBg = rgb(25, 23, 46), CardHead = rgb(34, 31, 62), DropBg = rgb(22, 20, 40),
+            CtrlBg = rgb(41, 38, 74), CtrlHover = rgb(56, 52, 98),
+            Border = rgb(86, 78, 142), BorderStrong = rgb(138, 125, 212), GlassRim = rgb(222, 212, 255),
+            Text = rgb(245, 243, 255), SubText = rgb(186, 178, 224), Muted = rgb(130, 122, 172),
+            Accent = rgb(164, 108, 255), Plexus = rgb(158, 134, 240), Wash = rgb(12, 11, 24),
+            StageTop = rgb(33, 30, 60), StageMid = rgb(23, 21, 44), StageBot = rgb(15, 13, 29), StageAmb = rgb(162, 152, 208),
+            CardAlpha = 0.20, CtrlAlpha = 0.18,
+        },
+        ["Sakura Glass"] = {
+            IsDark = true,
+            WinBg = rgb(23, 15, 23), SideBg = rgb(30, 19, 30), TopBg = rgb(34, 22, 34),
+            CardBg = rgb(38, 24, 38), CardHead = rgb(50, 31, 50), DropBg = rgb(32, 20, 32),
+            CtrlBg = rgb(58, 37, 58), CtrlHover = rgb(76, 48, 76),
+            Border = rgb(116, 74, 114), BorderStrong = rgb(182, 118, 176), GlassRim = rgb(255, 222, 244),
+            Text = rgb(255, 245, 251), SubText = rgb(224, 188, 212), Muted = rgb(166, 128, 154),
+            Accent = rgb(255, 126, 192), Plexus = rgb(240, 148, 205), Wash = rgb(20, 12, 20),
+            StageTop = rgb(48, 30, 48), StageMid = rgb(34, 21, 34), StageBot = rgb(22, 14, 22), StageAmb = rgb(205, 165, 192),
+            CardAlpha = 0.20, CtrlAlpha = 0.18,
+        },
+        ["Emerald Cyber"] = {
+            IsDark = true,
+            WinBg = rgb(10, 19, 19), SideBg = rgb(14, 25, 25), TopBg = rgb(16, 29, 29),
+            CardBg = rgb(18, 33, 33), CardHead = rgb(24, 44, 43), DropBg = rgb(15, 27, 27),
+            CtrlBg = rgb(29, 52, 51), CtrlHover = rgb(39, 70, 68),
+            Border = rgb(58, 106, 102), BorderStrong = rgb(94, 168, 160), GlassRim = rgb(198, 255, 244),
+            Text = rgb(240, 253, 250), SubText = rgb(168, 214, 206), Muted = rgb(112, 158, 150),
+            Accent = rgb(40, 228, 172), Plexus = rgb(95, 210, 182), Wash = rgb(8, 16, 16),
+            StageTop = rgb(22, 42, 41), StageMid = rgb(16, 31, 30), StageBot = rgb(10, 20, 20), StageAmb = rgb(148, 192, 185),
+            CardAlpha = 0.20, CtrlAlpha = 0.18,
+        },
+        ["Frost Pearl"] = {
+            IsDark = false,
+            WinBg = rgb(236, 241, 250), SideBg = rgb(243, 247, 254), TopBg = rgb(248, 250, 255),
+            CardBg = rgb(250, 252, 255), CardHead = rgb(240, 245, 253), DropBg = rgb(248, 251, 255),
+            CtrlBg = rgb(226, 234, 248), CtrlHover = rgb(212, 223, 242),
+            Border = rgb(188, 200, 222), BorderStrong = rgb(146, 164, 198), GlassRim = rgb(255, 255, 255),
+            Text = rgb(17, 24, 39), SubText = rgb(72, 84, 106), Muted = rgb(124, 136, 158),
+            Accent = rgb(45, 118, 255), Plexus = rgb(146, 166, 206), Wash = rgb(244, 247, 255),
+            StageTop = rgb(242, 246, 255), StageMid = rgb(226, 234, 248), StageBot = rgb(208, 218, 238), StageAmb = rgb(184, 194, 214),
+            CardAlpha = 0.18, CtrlAlpha = 0.14,
+        },
+    }
+
+    local TH = {}
+    for k, v in pairs(GUI_THEMES["Obsidian Glass"]) do TH[k] = v end
+    TH.AccentSoft = TH.Accent:Lerp(TH.CardBg, 0.72)
 
     local lib = {
         Options = {},
         Toggles = {},
         ScreenGui = nil,
         ToggleKeybind = nil,
+        _theme = TH,
+        _themeOrder = THEME_ORDER,
+        _themes = GUI_THEMES,
+        _themeName = "Obsidian Glass",
         _unloadCbs = {},
         _accentRefs = {},
+        _themeRefs = {},
         _conns = {},
         _searchItems = {},
         _unloaded = false,
@@ -8384,6 +8507,43 @@ Library, SaveManager = (function()
     end
     local function pad(p, l, r, t, b)
         return mk("UIPadding", { PaddingLeft = UDim.new(0, l or 8), PaddingRight = UDim.new(0, r or l or 8), PaddingTop = UDim.new(0, t or 6), PaddingBottom = UDim.new(0, b or t or 6) }, p)
+    end
+    local function regTheme(inst, prop, role)
+        tinsert(lib._themeRefs, { inst = inst, prop = prop, role = role })
+        return inst
+    end
+    local function regThemeFn(fn)
+        tinsert(lib._themeRefs, { fn = fn })
+    end
+    local function glassFill(inst, isCtrl)
+        local g = inst:FindFirstChild("GlassGrad") or mk("UIGradient", { Name = "GlassGrad", Rotation = 90 }, inst)
+        local function upd()
+            if not (g and g.Parent) then return end
+            g.Color = TH.IsDark
+                and ColorSequence.new(WHITE, rgb(186, 198, 226))
+                or ColorSequence.new(WHITE, rgb(224, 232, 246))
+            g.Transparency = TH.IsDark
+                and NumberSequence.new(0.03, isCtrl and 0.16 or 0.08)
+                or NumberSequence.new(0.01, isCtrl and 0.10 or 0.05)
+        end
+        upd()
+        regThemeFn(upd)
+        return g
+    end
+    local function glassStroke(inst, colRole, th, tr)
+        local st = stroke(inst, (colRole and TH[colRole]) or TH.BorderStrong, th or 1, tr ~= nil and tr or 0.14)
+        mk("UIGradient", {
+            Name = "RimGrad",
+            Rotation = 90,
+            Color = ColorSequence.new(WHITE, rgb(206, 214, 230)),
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.04),
+                NumberSequenceKeypoint.new(0.45, 0.34),
+                NumberSequenceKeypoint.new(1, 0.22),
+            }),
+        }, st)
+        if colRole and colRole ~= "custom" then regTheme(st, "Color", colRole) end
+        return st
     end
 
     local function getGuiParent()
@@ -8428,17 +8588,18 @@ Library, SaveManager = (function()
         Padding = UDim.new(0, 6),
     }, notifHolder)
 
-    local tipFrame = mk("Frame", {
+    local tipFrame = regTheme(mk("Frame", {
         Visible = false,
         AutomaticSize = Enum.AutomaticSize.XY,
-        BackgroundColor3 = TH.CardBg,
-        BackgroundTransparency = 0.02,
+        BackgroundColor3 = TH.DropBg,
+        BackgroundTransparency = 0.06,
         ZIndex = 95,
-    }, overlay)
-    corner(tipFrame, 6)
-    stroke(tipFrame, TH.BorderStrong, 1, 0)
+    }, overlay), "BackgroundColor3", "DropBg")
+    corner(tipFrame, 7)
+    glassStroke(tipFrame, "BorderStrong", 1, 0.10)
+    glassFill(tipFrame, false)
     pad(tipFrame, 9, 9, 6, 6)
-    local tipLbl = mk("TextLabel", {
+    local tipLbl = regTheme(mk("TextLabel", {
         AutomaticSize = Enum.AutomaticSize.XY,
         Size = UDim2.fromOffset(0, 0),
         BackgroundTransparency = 1,
@@ -8449,7 +8610,7 @@ Library, SaveManager = (function()
         TextWrapped = true,
         Text = "",
         ZIndex = 96,
-    }, tipFrame)
+    }, tipFrame), "TextColor3", "Text")
     mk("UISizeConstraint", { MaxSize = v2(256, 180) }, tipLbl)
 
     local tipScale = mk("UIScale", { Scale = 1 }, tipFrame)
@@ -8534,13 +8695,14 @@ Library, SaveManager = (function()
         local card = mk("Frame", {
             Size = UDim2.fromOffset(274, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = TH.CardBg,
+            BackgroundColor3 = TH.DropBg,
             BackgroundTransparency = 0.25,
             ClipsDescendants = true,
             ZIndex = 82,
         }, notifHolder)
-        corner(card, 7)
-        local cStroke = stroke(card, TH.BorderStrong, 1, 0.4)
+        corner(card, 8)
+        local cStroke = glassStroke(card, "custom", 1, 0.4)
+        glassFill(card, false)
         local bar = mk("Frame", {
             Size = UDim2.new(0, 3, 1, 0),
             BackgroundColor3 = TH.Accent,
@@ -8592,8 +8754,8 @@ Library, SaveManager = (function()
         local dur = clamp(tonumber(opts.Time) or 3, 1, 10)
         bar.BackgroundColor3 = TH.Accent
         prog.BackgroundColor3 = TH.Accent
-        tw(card, 0.18, { BackgroundTransparency = 0.02 })
-        tw(cStroke, 0.18, { Transparency = 0 })
+        tw(card, 0.18, { BackgroundTransparency = 0.08 })
+        tw(cStroke, 0.18, { Transparency = 0.10 })
         twS(inner, 0.20, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(12, 8) })
         pcall(function()
             TweenSvc:Create(prog, TweenInfo.new(dur, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) }):Play()
@@ -8623,7 +8785,9 @@ Library, SaveManager = (function()
         for _, c in ipairs(lib._conns) do pcall(function() if c.Connected then c:Disconnect() end end) end
         table.clear(lib._conns)
         table.clear(lib._accentRefs)
+        table.clear(lib._themeRefs)
         table.clear(lib._searchItems)
+        lib._onThemeChanged = nil
         if sg and sg.Parent then pcall(function() sg:Destroy() end) end
         if getgenv_()._GlupostScreenGui == sg then getgenv_()._GlupostScreenGui = nil end
     end
@@ -8635,7 +8799,7 @@ Library, SaveManager = (function()
     function lib:SetAccent(col)
         if typeof(col) ~= "Color3" then return end
         TH.Accent = col
-        TH.AccentSoft = col:Lerp(WHITE, 0.88)
+        TH.AccentSoft = TH.IsDark and col:Lerp(TH.CardBg, 0.72) or col:Lerp(WHITE, 0.84)
         for i = #lib._accentRefs, 1, -1 do
             local r = lib._accentRefs[i]
             if r.fn then
@@ -8650,6 +8814,30 @@ Library, SaveManager = (function()
                 table.remove(lib._accentRefs, i)
             end
         end
+    end
+
+    function lib:ApplyTheme(name, updateAccent)
+        local t = GUI_THEMES[name] or GUI_THEMES["Obsidian Glass"]
+        lib._themeName = GUI_THEMES[name] and name or "Obsidian Glass"
+        for k, v in pairs(t) do
+            if k ~= "Accent" or updateAccent ~= false then
+                TH[k] = v
+            end
+        end
+        TH.AccentSoft = TH.IsDark and TH.Accent:Lerp(TH.CardBg, 0.72) or TH.Accent:Lerp(WHITE, 0.84)
+        for i = #lib._themeRefs, 1, -1 do
+            local r = lib._themeRefs[i]
+            if r.fn then
+                pcall(r.fn)
+            elseif r.inst and r.inst.Parent then
+                pcall(function() r.inst[r.prop] = TH[r.role] end)
+            else
+                table.remove(lib._themeRefs, i)
+            end
+        end
+        lib:SetAccent(TH.Accent)
+        if lib._onThemeChanged then pcall(lib._onThemeChanged, TH) end
+        return t, lib._themeName
     end
 
     local function drawLineFrame(ln, x1, y1, x2, y2, col, th, tr)
@@ -8731,18 +8919,18 @@ Library, SaveManager = (function()
         local startX = clamp(floor((vp.X - totalW) * 0.5), 10, max(10, vp.X - winW - 10))
         local startY = clamp(floor((vp.Y - winH) * 0.5), 10, max(10, vp.Y - winH - 10))
 
-        local main = mk("Frame", {
+        local main = regTheme(mk("Frame", {
             Name = "MainWindow",
             Position = UDim2.fromOffset(startX, startY),
             Size = UDim2.fromOffset(winW, winH),
             BackgroundColor3 = TH.WinBg,
-            BackgroundTransparency = 0.02,
+            BackgroundTransparency = 0.04,
             Active = true,
             ClipsDescendants = true,
             ZIndex = 2,
-        }, sg)
-        corner(main, 9)
-        stroke(main, TH.BorderStrong, 1, 0)
+        }, sg), "BackgroundColor3", "WinBg")
+        corner(main, 10)
+        glassStroke(main, "GlassRim", 1, 0.22)
         local mainScale = mk("UIScale", { Scale = 0.93 }, main)
         twS(mainScale, 0.24, Enum.EasingStyle.Back, { Scale = 1 })
 
@@ -8763,19 +8951,20 @@ Library, SaveManager = (function()
             }),
         }, mainTopAccent)
 
-        local previewWin = mk("Frame", {
+        local previewWin = regTheme(mk("Frame", {
             Name = "PreviewWindow",
             Position = UDim2.fromOffset(startX + winW + 8, startY),
             Size = UDim2.fromOffset(prevW, winH),
             BackgroundColor3 = TH.WinBg,
-            BackgroundTransparency = 0.02,
+            BackgroundTransparency = 0.06,
             Visible = showPrev,
             Active = true,
             ClipsDescendants = true,
             ZIndex = 2,
-        }, sg)
-        corner(previewWin, 9)
-        stroke(previewWin, TH.BorderStrong, 1, 0)
+        }, sg), "BackgroundColor3", "WinBg")
+        corner(previewWin, 10)
+        glassStroke(previewWin, "GlassRim", 1, 0.22)
+        glassFill(previewWin, false)
         local previewScale = mk("UIScale", { Scale = showPrev and 0.93 or 1 }, previewWin)
         if showPrev then twS(previewScale, 0.26, Enum.EasingStyle.Back, { Scale = 1 }) end
         local prevTopAccent = mk("Frame", {
@@ -8795,20 +8984,22 @@ Library, SaveManager = (function()
         end
 
         local sideW = 166
-        local sidebar = mk("Frame", {
+        local sidebar = regTheme(mk("Frame", {
             Name = "PanelBg",
             Size = UDim2.new(0, sideW, 1, 0),
             BackgroundColor3 = TH.SideBg,
-            BackgroundTransparency = 0.04,
+            BackgroundTransparency = 0.12,
             ZIndex = 4,
-        }, main)
-        mk("Frame", {
+        }, main), "BackgroundColor3", "SideBg")
+        glassFill(sidebar, false)
+        regTheme(mk("Frame", {
             Position = UDim2.new(1, -1, 0, 0),
             Size = UDim2.new(0, 1, 1, 0),
             BackgroundColor3 = TH.Border,
+            BackgroundTransparency = 0.25,
             BorderSizePixel = 0,
             ZIndex = 5,
-        }, sidebar)
+        }, sidebar), "BackgroundColor3", "Border")
 
         -- Sliding active tab bar synced across sidebar switches
         local sideActiveBar = mk("Frame", {
@@ -8830,13 +9021,14 @@ Library, SaveManager = (function()
             BackgroundTransparency = 1,
             ZIndex = 5,
         }, sidebar)
-        mk("Frame", {
+        regTheme(mk("Frame", {
             Position = UDim2.new(0, 0, 1, -1),
             Size = UDim2.new(1, 0, 0, 1),
             BackgroundColor3 = TH.Border,
+            BackgroundTransparency = 0.25,
             BorderSizePixel = 0,
             ZIndex = 5,
-        }, brandHdr)
+        }, brandHdr), "BackgroundColor3", "Border")
         local brandDot = mk("Frame", {
             AnchorPoint = v2(0.5, 0.5),
             Position = UDim2.new(0, 15, 0.5, 0),
@@ -8848,7 +9040,7 @@ Library, SaveManager = (function()
         corner(brandDot, 3)
         regAccent(brandDot, "BackgroundColor3", "solid")
         local brandDotScale = mk("UIScale", { Scale = 1 }, brandDot)
-        mk("TextLabel", {
+        regTheme(mk("TextLabel", {
             Position = UDim2.fromOffset(25, 0),
             Size = UDim2.new(1, -76, 1, 0),
             BackgroundTransparency = 1,
@@ -8859,8 +9051,8 @@ Library, SaveManager = (function()
             TextTruncate = Enum.TextTruncate.AtEnd,
             Text = tostring(winOpts.Title or "glupost hub"),
             ZIndex = 6,
-        }, brandHdr)
-        mk("TextLabel", {
+        }, brandHdr), "TextColor3", "Text")
+        regTheme(mk("TextLabel", {
             AnchorPoint = v2(1, 0.5),
             Position = UDim2.new(1, -10, 0.5, 0),
             Size = UDim2.fromOffset(48, 16),
@@ -8871,9 +9063,9 @@ Library, SaveManager = (function()
             TextXAlignment = Enum.TextXAlignment.Right,
             Text = tostring(winOpts.Footer or VERSION),
             ZIndex = 6,
-        }, brandHdr)
+        }, brandHdr), "TextColor3", "Muted")
 
-        local tabScroll = mk("ScrollingFrame", {
+        local tabScroll = regTheme(mk("ScrollingFrame", {
             Position = UDim2.fromOffset(8, 50),
             Size = UDim2.new(1, -16, 1, -102),
             BackgroundTransparency = 1,
@@ -8883,7 +9075,7 @@ Library, SaveManager = (function()
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             BorderSizePixel = 0,
             ZIndex = 5,
-        }, sidebar)
+        }, sidebar), "ScrollBarImageColor3", "BorderStrong")
         mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, tabScroll)
 
         -- Clean Flat User Footer (44px)
@@ -8893,12 +9085,13 @@ Library, SaveManager = (function()
             BackgroundTransparency = 1,
             ZIndex = 5,
         }, sidebar)
-        mk("Frame", {
+        regTheme(mk("Frame", {
             Size = UDim2.new(1, 0, 0, 1),
             BackgroundColor3 = TH.Border,
+            BackgroundTransparency = 0.25,
             BorderSizePixel = 0,
             ZIndex = 5,
-        }, profBar)
+        }, profBar), "BackgroundColor3", "Border")
         local avatarRing = mk("Frame", {
             Name = "NoPanelBg",
             AnchorPoint = v2(0, 0.5),
@@ -8917,7 +9110,7 @@ Library, SaveManager = (function()
                 NumberSequenceKeypoint.new(1, 0),
             }),
         }, avatarRingSt)
-        local avatarImg = mk("ImageLabel", {
+        local avatarImg = regTheme(mk("ImageLabel", {
             AnchorPoint = v2(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
             Size = UDim2.fromOffset(25, 25),
@@ -8925,7 +9118,7 @@ Library, SaveManager = (function()
             BorderSizePixel = 0,
             Image = "",
             ZIndex = 7,
-        }, avatarRing)
+        }, avatarRing), "BackgroundColor3", "CtrlBg")
         corner(avatarImg, 99)
         task.spawn(function()
             if LP and LP.UserId then
@@ -8935,7 +9128,7 @@ Library, SaveManager = (function()
                 end
             end
         end)
-        mk("TextLabel", {
+        regTheme(mk("TextLabel", {
             Position = UDim2.fromOffset(45, 8),
             Size = UDim2.new(1, -54, 0, 15),
             BackgroundTransparency = 1,
@@ -8946,8 +9139,8 @@ Library, SaveManager = (function()
             TextTruncate = Enum.TextTruncate.AtEnd,
             Text = LP and LP.DisplayName or "Player",
             ZIndex = 6,
-        }, profBar)
-        mk("TextLabel", {
+        }, profBar), "TextColor3", "Text")
+        regTheme(mk("TextLabel", {
             Position = UDim2.fromOffset(45, 23),
             Size = UDim2.new(1, -54, 0, 13),
             BackgroundTransparency = 1,
@@ -8958,7 +9151,7 @@ Library, SaveManager = (function()
             TextTruncate = Enum.TextTruncate.AtEnd,
             Text = "@" .. (LP and LP.Name or "user"),
             ZIndex = 6,
-        }, profBar)
+        }, profBar), "TextColor3", "Muted")
 
         -- Content Wrap (Right of Sidebar)
         local contentWrap = mk("Frame", {
@@ -8978,22 +9171,24 @@ Library, SaveManager = (function()
             ZIndex = 1,
         }, contentWrap)
 
-        local topbar = mk("Frame", {
+        local topbar = regTheme(mk("Frame", {
             Name = "PanelBg",
             Size = UDim2.new(1, 0, 0, 42),
             BackgroundColor3 = TH.TopBg,
-            BackgroundTransparency = 0.04,
+            BackgroundTransparency = 0.12,
             ZIndex = 5,
-        }, contentWrap)
-        mk("Frame", {
+        }, contentWrap), "BackgroundColor3", "TopBg")
+        glassFill(topbar, false)
+        regTheme(mk("Frame", {
             Position = UDim2.new(0, 0, 1, -1),
             Size = UDim2.new(1, 0, 0, 1),
             BackgroundColor3 = TH.Border,
+            BackgroundTransparency = 0.25,
             BorderSizePixel = 0,
             ZIndex = 6,
-        }, topbar)
+        }, topbar), "BackgroundColor3", "Border")
 
-        local topTitle = mk("TextLabel", {
+        local topTitle = regTheme(mk("TextLabel", {
             Position = UDim2.fromOffset(14, 0),
             Size = UDim2.new(1, -284, 1, 0),
             BackgroundTransparency = 1,
@@ -9004,19 +9199,20 @@ Library, SaveManager = (function()
             TextTruncate = Enum.TextTruncate.AtEnd,
             Text = "ВХ (ESP)",
             ZIndex = 6,
-        }, topbar)
+        }, topbar), "TextColor3", "Text")
 
-        local searchWrap = mk("Frame", {
+        local searchWrap = regTheme(regTheme(mk("Frame", {
             AnchorPoint = v2(1, 0.5),
             Position = UDim2.new(1, -118, 0.5, 0),
             Size = UDim2.fromOffset(150, 26),
             BackgroundColor3 = TH.CtrlBg,
-            BackgroundTransparency = 0,
+            BackgroundTransparency = TH.CtrlAlpha,
             ZIndex = 6,
-        }, topbar)
-        corner(searchWrap, 5)
-        local searchStroke = stroke(searchWrap, TH.Border, 1, 0)
-        local searchBox = mk("TextBox", {
+        }, topbar), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
+        corner(searchWrap, 6)
+        local searchStroke = glassStroke(searchWrap, "BorderStrong", 1, 0.18)
+        glassFill(searchWrap, true)
+        local searchBox = regTheme(regTheme(mk("TextBox", {
             Position = UDim2.fromOffset(9, 0),
             Size = UDim2.new(1, -16, 1, 0),
             BackgroundTransparency = 1,
@@ -9029,13 +9225,14 @@ Library, SaveManager = (function()
             ClearTextOnFocus = false,
             TextXAlignment = Enum.TextXAlignment.Left,
             ZIndex = 7,
-        }, searchWrap)
+        }, searchWrap), "TextColor3", "Text"), "PlaceholderColor3", "Muted")
 
         local prevBtn = mk("TextButton", {
             AnchorPoint = v2(1, 0.5),
             Position = UDim2.new(1, -40, 0.5, 0),
             Size = UDim2.fromOffset(70, 26),
             BackgroundColor3 = showPrev and TH.AccentSoft or TH.CtrlBg,
+            BackgroundTransparency = TH.CtrlAlpha,
             TextColor3 = showPrev and TH.Accent or TH.SubText,
             Font = F_MED,
             TextSize = 11,
@@ -9043,34 +9240,39 @@ Library, SaveManager = (function()
             AutoButtonColor = false,
             ZIndex = 6,
         }, topbar)
-        corner(prevBtn, 5)
-        local prevBtnStroke = stroke(prevBtn, showPrev and TH.Accent or TH.Border, 1, showPrev and 0.65 or 0)
+        corner(prevBtn, 6)
+        local prevBtnStroke = glassStroke(prevBtn, "custom", 1, showPrev and 0.18 or 0.20)
+        prevBtnStroke.Color = showPrev and TH.Accent or TH.BorderStrong
+        glassFill(prevBtn, true)
         tinsert(lib._accentRefs, {
             fn = function()
                 if prevBtn and prevBtn.Parent then
                     local on = cfg().UI.ShowPreview ~= false
                     prevBtn.BackgroundColor3 = on and TH.AccentSoft or TH.CtrlBg
+                    prevBtn.BackgroundTransparency = TH.CtrlAlpha
                     prevBtn.TextColor3 = on and TH.Accent or TH.SubText
-                    prevBtnStroke.Color = on and TH.Accent or TH.Border
-                    prevBtnStroke.Transparency = on and 0.65 or 0
+                    prevBtnStroke.Color = on and TH.Accent or TH.BorderStrong
+                    prevBtnStroke.Transparency = on and 0.18 or 0.20
                 end
             end,
         })
 
-        local closeBtn = mk("TextButton", {
+        local closeBtn = regTheme(regTheme(regTheme(mk("TextButton", {
             AnchorPoint = v2(1, 0.5),
             Position = UDim2.new(1, -10, 0.5, 0),
             Size = UDim2.fromOffset(24, 26),
             BackgroundColor3 = TH.CtrlBg,
+            BackgroundTransparency = TH.CtrlAlpha,
             TextColor3 = TH.SubText,
             Font = F_BOLD,
             TextSize = 14,
             Text = "×",
             AutoButtonColor = false,
             ZIndex = 6,
-        }, topbar)
-        corner(closeBtn, 5)
-        stroke(closeBtn, TH.Border, 1, 0)
+        }, topbar), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "SubText")
+        corner(closeBtn, 6)
+        local closeBtnSt = glassStroke(closeBtn, "BorderStrong", 1, 0.18)
+        glassFill(closeBtn, true)
 
         local pagesHolder = mk("Frame", {
             Name = "Pages",
@@ -9080,7 +9282,7 @@ Library, SaveManager = (function()
             ZIndex = 4,
         }, contentWrap)
 
-        local resizeGrip = mk("TextButton", {
+        local resizeGrip = regTheme(mk("TextButton", {
             AnchorPoint = v2(1, 1),
             Position = UDim2.new(1, -2, 1, -2),
             Size = UDim2.fromOffset(14, 14),
@@ -9091,7 +9293,7 @@ Library, SaveManager = (function()
             TextColor3 = TH.Muted,
             AutoButtonColor = false,
             ZIndex = 8,
-        }, main)
+        }, main), "TextColor3", "Muted")
 
         do
             local dragging, resizing, dStart, pStart, sStart = false, false, nil, nil, nil
@@ -9169,8 +9371,8 @@ Library, SaveManager = (function()
                 BackgroundColor3 = cfg().UI.ShowPreview and TH.AccentSoft or TH.CtrlBg,
                 TextColor3 = cfg().UI.ShowPreview and TH.Accent or TH.SubText,
             })
-            prevBtnStroke.Color = cfg().UI.ShowPreview and TH.Accent or TH.Border
-            prevBtnStroke.Transparency = cfg().UI.ShowPreview and 0.65 or 0
+            prevBtnStroke.Color = cfg().UI.ShowPreview and TH.Accent or TH.BorderStrong
+            prevBtnStroke.Transparency = cfg().UI.ShowPreview and 0.18 or 0.20
             if lib.Toggles and lib.Toggles.UiPreviewOn and lib.Toggles.UiPreviewOn.Value ~= cfg().UI.ShowPreview then
                 pcall(function() lib.Toggles.UiPreviewOn:SetValue(cfg().UI.ShowPreview) end)
             end
@@ -9207,16 +9409,18 @@ Library, SaveManager = (function()
         end
 
         conn(prevBtn.MouseEnter, function()
-            if cfg().UI.ShowPreview == false then tw(prevBtn, 0.12, { BackgroundColor3 = TH.CtrlHover }) end
+            if cfg().UI.ShowPreview == false then tw(prevBtn, 0.12, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = max(0.05, TH.CtrlAlpha - 0.08) }) end
         end)
         conn(prevBtn.MouseLeave, function()
-            tw(prevBtn, 0.12, { BackgroundColor3 = (cfg().UI.ShowPreview ~= false) and TH.AccentSoft or TH.CtrlBg })
+            tw(prevBtn, 0.12, { BackgroundColor3 = (cfg().UI.ShowPreview ~= false) and TH.AccentSoft or TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
         end)
         conn(closeBtn.MouseEnter, function()
-            tw(closeBtn, 0.12, { BackgroundColor3 = rgb(253, 232, 235), TextColor3 = rgb(208, 56, 74) })
+            tw(closeBtn, 0.12, { BackgroundColor3 = TH.IsDark and rgb(95, 28, 42) or rgb(253, 232, 235), BackgroundTransparency = 0.06, TextColor3 = rgb(245, 78, 98) })
+            tw(closeBtnSt, 0.12, { Color = rgb(245, 78, 98) })
         end)
         conn(closeBtn.MouseLeave, function()
-            tw(closeBtn, 0.12, { BackgroundColor3 = TH.CtrlBg, TextColor3 = TH.SubText })
+            tw(closeBtn, 0.12, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha, TextColor3 = TH.SubText })
+            tw(closeBtnSt, 0.12, { Color = TH.BorderStrong })
         end)
         conn(prevBtn.MouseButton1Click, function()
             win:SetPreviewVisible(not (cfg().UI.ShowPreview ~= false))
@@ -9306,8 +9510,12 @@ Library, SaveManager = (function()
                 end
                 tw(t.btn, 0.16, {
                     BackgroundColor3 = on and TH.AccentSoft or TH.SideBg,
-                    BackgroundTransparency = on and 0.28 or 1,
+                    BackgroundTransparency = on and 0.18 or 1,
                 })
+                if t.btnStroke then
+                    t.btnStroke.Color = on and TH.Accent or TH.Border
+                    tw(t.btnStroke, 0.16, { Transparency = on and 0.28 or 1 })
+                end
                 t.lbl.TextColor3 = on and TH.Text or TH.SubText
                 t.lbl.Font = on and F_BOLD or F_MED
                 if t.icon then
@@ -9325,8 +9533,25 @@ Library, SaveManager = (function()
                 if win._activeTab and win._activeTab.icon then
                     win._activeTab.icon.setColor(TH.Accent)
                 end
+                if win._activeTab and win._activeTab.btn then
+                    win._activeTab.btn.BackgroundColor3 = TH.AccentSoft
+                    if win._activeTab.btnStroke then win._activeTab.btnStroke.Color = TH.Accent end
+                end
             end,
         })
+        regThemeFn(function()
+            for _, t in ipairs(win._tabs) do
+                local on = (t == win._activeTab)
+                t.btn.BackgroundColor3 = on and TH.AccentSoft or TH.SideBg
+                t.btn.BackgroundTransparency = on and 0.18 or 1
+                if t.btnStroke then
+                    t.btnStroke.Color = on and TH.Accent or TH.Border
+                    t.btnStroke.Transparency = on and 0.28 or 1
+                end
+                t.lbl.TextColor3 = on and TH.Text or TH.SubText
+                if t.icon then t.icon.setColor(on and TH.Accent or TH.SubText) end
+            end
+        end)
 
         do
             local searchPopup = nil
@@ -9356,24 +9581,25 @@ Library, SaveManager = (function()
                     Position = UDim2.fromOffset(sx, (sp.Y - ovPos.Y) + ss.Y + 5),
                     Size = UDim2.fromOffset(260, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = TH.CardBg,
-                    BackgroundTransparency = 0,
+                    BackgroundColor3 = TH.DropBg,
+                    BackgroundTransparency = 0.05,
                     ZIndex = 75,
                 }, overlay)
-                corner(searchPopup, 6)
-                stroke(searchPopup, TH.BorderStrong, 1, 0)
+                corner(searchPopup, 7)
+                glassStroke(searchPopup, "custom", 1, 0.10)
+                glassFill(searchPopup, false)
                 pad(searchPopup, 5, 5, 5, 5)
                 mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, searchPopup)
                 for _, hItem in ipairs(hits) do
                     local row = mk("TextButton", {
                         Size = UDim2.new(1, 0, 0, 32),
-                        BackgroundColor3 = TH.CtrlBg,
+                        BackgroundColor3 = TH.CtrlHover,
                         BackgroundTransparency = 1,
                         Text = "",
                         AutoButtonColor = false,
                         ZIndex = 76,
                     }, searchPopup)
-                    corner(row, 4)
+                    corner(row, 5)
                     mk("TextLabel", {
                         Position = UDim2.fromOffset(8, 2),
                         Size = UDim2.new(1, -16, 0, 15),
@@ -9398,7 +9624,7 @@ Library, SaveManager = (function()
                         Text = hItem.tab .. " · " .. hItem.group,
                         ZIndex = 77,
                     }, row)
-                    conn(row.MouseEnter, function() tw(row, 0.08, { BackgroundTransparency = 0 }) end)
+                    conn(row.MouseEnter, function() tw(row, 0.08, { BackgroundTransparency = 0.20 }) end)
                     conn(row.MouseLeave, function() tw(row, 0.08, { BackgroundTransparency = 1 }) end)
                     conn(row.MouseButton1Down, function()
                         selectTab(hItem.tabObj)
@@ -9425,12 +9651,12 @@ Library, SaveManager = (function()
                 end
             end
             conn(searchBox.Focused, function()
-                tw(searchStroke, 0.14, { Color = TH.Accent })
+                tw(searchStroke, 0.14, { Color = TH.Accent, Transparency = 0.04 })
                 twS(searchWrap, 0.16, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(182, 26) })
                 rebuildSearchPopup()
             end)
             conn(searchBox.FocusLost, function()
-                tw(searchStroke, 0.14, { Color = TH.Border })
+                tw(searchStroke, 0.14, { Color = TH.BorderStrong, Transparency = 0.18 })
                 tw(searchWrap, 0.16, { Size = UDim2.fromOffset(150, 26) })
                 task.delay(0.16, function()
                     if not searchBox:IsFocused() then closeSearchPopup() end
@@ -9534,21 +9760,23 @@ Library, SaveManager = (function()
 
         -- Live Interactive 3D Skin & ESP Preview Panel
         do
-            local pHead = mk("Frame", {
+            local pHead = regTheme(mk("Frame", {
                 Name = "PanelBg",
                 Size = UDim2.new(1, 0, 0, 42),
                 BackgroundColor3 = TH.TopBg,
-                BackgroundTransparency = 0.04,
+                BackgroundTransparency = 0.12,
                 ZIndex = 4,
-            }, previewWin)
-            mk("Frame", {
+            }, previewWin), "BackgroundColor3", "TopBg")
+            glassFill(pHead, false)
+            regTheme(mk("Frame", {
                 Position = UDim2.new(0, 0, 1, -1),
                 Size = UDim2.new(1, 0, 0, 1),
                 BackgroundColor3 = TH.Border,
+                BackgroundTransparency = 0.25,
                 BorderSizePixel = 0,
                 ZIndex = 5,
-            }, pHead)
-            mk("TextLabel", {
+            }, pHead), "BackgroundColor3", "Border")
+            regTheme(mk("TextLabel", {
                 Position = UDim2.fromOffset(12, 0),
                 Size = UDim2.new(1, -112, 1, 0),
                 BackgroundTransparency = 1,
@@ -9558,23 +9786,25 @@ Library, SaveManager = (function()
                 TextXAlignment = Enum.TextXAlignment.Left,
                 Text = "3D Превью",
                 ZIndex = 5,
-            }, pHead)
+            }, pHead), "TextColor3", "Text")
 
             local autoSpin = true
-            local pRefresh = mk("TextButton", {
+            local pRefresh = regTheme(regTheme(regTheme(mk("TextButton", {
                 AnchorPoint = v2(1, 0.5),
                 Position = UDim2.new(1, -80, 0.5, 0),
                 Size = UDim2.fromOffset(22, 22),
                 BackgroundColor3 = TH.CtrlBg,
+                BackgroundTransparency = TH.CtrlAlpha,
                 Font = F_BOLD,
                 TextSize = 12,
                 TextColor3 = TH.SubText,
                 Text = "↻",
                 AutoButtonColor = false,
                 ZIndex = 5,
-            }, pHead)
-            corner(pRefresh, 5)
-            stroke(pRefresh, TH.Border, 1, 0)
+            }, pHead), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "SubText")
+            corner(pRefresh, 6)
+            glassStroke(pRefresh, "BorderStrong", 1, 0.18)
+            glassFill(pRefresh, true)
             bindTooltip(pRefresh, "Обновить 3D модель скина")
 
             local pOrbit = mk("TextButton", {
@@ -9582,6 +9812,7 @@ Library, SaveManager = (function()
                 Position = UDim2.new(1, -54, 0.5, 0),
                 Size = UDim2.fromOffset(22, 22),
                 BackgroundColor3 = TH.AccentSoft,
+                BackgroundTransparency = TH.CtrlAlpha,
                 Font = F_BOLD,
                 TextSize = 12,
                 TextColor3 = TH.Accent,
@@ -9589,15 +9820,18 @@ Library, SaveManager = (function()
                 AutoButtonColor = false,
                 ZIndex = 5,
             }, pHead)
-            corner(pOrbit, 5)
-            local pOrbitSt = stroke(pOrbit, TH.Accent, 1, 0.6)
+            corner(pOrbit, 6)
+            local pOrbitSt = glassStroke(pOrbit, "custom", 1, 0.18)
+            pOrbitSt.Color = TH.Accent
+            glassFill(pOrbit, true)
             tinsert(lib._accentRefs, {
                 fn = function()
                     if pOrbit and pOrbit.Parent then
                         pOrbit.BackgroundColor3 = autoSpin and TH.AccentSoft or TH.CtrlBg
+                        pOrbit.BackgroundTransparency = TH.CtrlAlpha
                         pOrbit.TextColor3 = autoSpin and TH.Accent or TH.SubText
-                        pOrbitSt.Color = autoSpin and TH.Accent or TH.Border
-                        pOrbitSt.Transparency = autoSpin and 0.6 or 0
+                        pOrbitSt.Color = autoSpin and TH.Accent or TH.BorderStrong
+                        pOrbitSt.Transparency = autoSpin and 0.18 or 0.20
                     end
                 end,
             })
@@ -9608,6 +9842,7 @@ Library, SaveManager = (function()
                 Position = UDim2.new(1, -10, 0.5, 0),
                 Size = UDim2.fromOffset(40, 22),
                 BackgroundColor3 = TH.CtrlBg,
+                BackgroundTransparency = TH.CtrlAlpha,
                 Font = F_BOLD,
                 TextSize = 10,
                 TextColor3 = TH.SubText,
@@ -9615,8 +9850,9 @@ Library, SaveManager = (function()
                 AutoButtonColor = false,
                 ZIndex = 5,
             }, pHead)
-            corner(pToggle, 5)
-            local pToggleSt = stroke(pToggle, TH.Border, 1, 0)
+            corner(pToggle, 6)
+            local pToggleSt = glassStroke(pToggle, "custom", 1, 0.18)
+            glassFill(pToggle, true)
             conn(pToggle.MouseButton1Click, function()
                 cfg().ESP.Enabled = not cfg().ESP.Enabled
                 if lib.Toggles and lib.Toggles.EspOn then
@@ -9624,24 +9860,24 @@ Library, SaveManager = (function()
                 end
             end)
 
-            local stage = mk("Frame", {
+            local stage = regTheme(mk("Frame", {
                 Name = "NoPanelBg",
                 Position = UDim2.fromOffset(10, 52),
                 Size = UDim2.new(1, -20, 1, -88),
-                BackgroundColor3 = rgb(224, 230, 242),
+                BackgroundColor3 = TH.StageMid,
                 BackgroundTransparency = 0,
                 Active = true,
                 ClipsDescendants = true,
                 ZIndex = 4,
-            }, previewWin)
-            corner(stage, 7)
-            stroke(stage, TH.Border, 1, 0)
-            mk("UIGradient", {
+            }, previewWin), "BackgroundColor3", "StageMid")
+            corner(stage, 8)
+            glassStroke(stage, "BorderStrong", 1, 0.16)
+            local stageGrad = mk("UIGradient", {
                 Rotation = 90,
                 Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, rgb(242, 245, 252)),
-                    ColorSequenceKeypoint.new(0.65, rgb(228, 234, 246)),
-                    ColorSequenceKeypoint.new(1, rgb(212, 220, 236)),
+                    ColorSequenceKeypoint.new(0, TH.StageTop),
+                    ColorSequenceKeypoint.new(0.65, TH.StageMid),
+                    ColorSequenceKeypoint.new(1, TH.StageBot),
                 }),
             }, stage)
 
@@ -9659,15 +9895,24 @@ Library, SaveManager = (function()
             corner(stageAuraGlow, 99)
             regAccent(stageAuraGlow, "BackgroundColor3", "soft")
 
-            local vpFrame = mk("ViewportFrame", {
+            local vpFrame = regTheme(mk("ViewportFrame", {
                 Name = "NoPanelBg",
                 Size = UDim2.fromScale(1, 1),
                 BackgroundTransparency = 1,
-                Ambient = rgb(184, 192, 210),
+                Ambient = TH.StageAmb,
                 LightColor = rgb(255, 250, 244),
                 LightDirection = v3(0.55, -0.72, 0.72),
                 ZIndex = 5,
-            }, stage)
+            }, stage), "Ambient", "StageAmb")
+            regThemeFn(function()
+                if stageGrad and stageGrad.Parent then
+                    stageGrad.Color = ColorSequence.new({
+                        ColorSequenceKeypoint.new(0, TH.StageTop),
+                        ColorSequenceKeypoint.new(0.65, TH.StageMid),
+                        ColorSequenceKeypoint.new(1, TH.StageBot),
+                    })
+                end
+            end)
             local vpWorld = mk("WorldModel", {}, vpFrame)
             local vpCam = mk("Camera", { FieldOfView = 35 }, vpFrame)
             vpFrame.CurrentCamera = vpCam
@@ -9704,7 +9949,7 @@ Library, SaveManager = (function()
                 ZIndex = 8,
             }, stage)
 
-            local pvFooter = mk("TextLabel", {
+            local pvFooter = regTheme(mk("TextLabel", {
                 Position = UDim2.new(0, 10, 1, -30),
                 Size = UDim2.new(1, -20, 0, 22),
                 BackgroundTransparency = 1,
@@ -9715,7 +9960,7 @@ Library, SaveManager = (function()
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 Text = "ЛКМ: вращать · Колесо: зум",
                 ZIndex = 5,
-            }, previewWin)
+            }, previewWin), "TextColor3", "SubText")
 
             -- 3D Character Clone & Rig State
             local rigModel, rigParts, rigHead = nil, {}, nil
@@ -10141,8 +10386,9 @@ Library, SaveManager = (function()
 
                 pToggle.Text = "ВХ"
                 pToggle.BackgroundColor3 = espOn and TH.Accent or TH.CtrlBg
+                pToggle.BackgroundTransparency = espOn and 0.10 or TH.CtrlAlpha
                 pToggle.TextColor3 = espOn and WHITE or TH.SubText
-                pToggleSt.Color = espOn and TH.Accent or TH.Border
+                pToggleSt.Color = espOn and TH.Accent or TH.BorderStrong
 
                 -- 1) Live 3D Skin Tint (SelfChams or ESP.Chams)
                 if sc.Enabled or (espOn and e.Chams) then
@@ -10178,24 +10424,45 @@ Library, SaveManager = (function()
                     fxBuiltMode.hat = wantHat
                     if wantHat == "Cone" then
                         for i = 1, 14 do
-                            fxHatParts[i] = mkFxPart(v3(0.40, 0.08, 1.05), WHITE, Enum.Material.Neon)
+                            fxHatParts[i] = mkFxPart(v3(0.32, 0.08, 1.05), WHITE, Enum.Material.Neon, "wedge")
                         end
                     elseif wantHat == "Oni Crown" then
                         for i = 1, 12 do
                             fxHatParts[i] = mkFxPart(v3(0.36, 0.10, 0.12), WHITE, Enum.Material.Neon)
                         end
                         for i = 13, 18 do
-                            fxHatParts[i] = mkFxPart(v3(0.16, 0.16, 0.16), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
+                            fxHatParts[i] = mkFxPart(v3(0.18, 0.18, 0.18), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
+                        end
+                        for i = 19, 24 do
+                            fxHatParts[i] = mkFxPart(v3(0.06, 0.78, 0.06), WHITE, Enum.Material.Neon)
                         end
                     elseif wantHat == "Crown" then
-                        for i = 1, 10 do
-                            fxHatParts[i] = mkFxPart(v3(0.16, 0.36, 0.16), WHITE, Enum.Material.Neon)
+                        for i = 1, 8 do
+                            fxHatParts[i] = mkFxPart(v3(0.36, 0.10, 0.08), WHITE, Enum.Material.Neon)
+                        end
+                        for i = 9, 16 do
+                            local isMajor = (i % 2 == 1)
+                            fxHatParts[i] = mkFxPart(v3(0.16, isMajor and 0.46 or 0.28, 0.14), WHITE, Enum.Material.Neon, "wedge")
+                        end
+                        for i = 17, 20 do
+                            fxHatParts[i] = mkFxPart(v3(0.10, 0.10, 0.10), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
                         end
                     elseif wantHat == "Crystal" then
-                        fxHatParts[1] = mkFxPart(v3(0.46, 0.78, 0.46), WHITE, Enum.Material.Neon)
-                    elseif wantHat == "Kitsune Ears" or wantHat == "Demon Horns" then
-                        fxHatParts[1] = mkFxPart(v3(0.24, 0.58, 0.24), WHITE, Enum.Material.Neon)
-                        fxHatParts[2] = mkFxPart(v3(0.24, 0.58, 0.24), WHITE, Enum.Material.Neon)
+                        fxHatParts[1] = mkFxPart(v3(0.34, 0.92, 0.34), WHITE, Enum.Material.Neon, "sphere")
+                        fxHatParts[2] = mkFxPart(v3(0.56, 0.24, 0.24), WHITE, Enum.Material.Neon, "sphere")
+                        fxHatParts[3] = mkFxPart(v3(0.24, 0.24, 0.56), WHITE, Enum.Material.Neon, "sphere")
+                        fxHatParts[4] = mkFxPart(v3(0.14, 0.14, 0.14), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
+                    elseif wantHat == "Kitsune Ears" then
+                        fxHatParts[1] = mkFxPart(v3(0.30, 0.22, 0.62), WHITE, Enum.Material.Neon, "wedge")
+                        fxHatParts[2] = mkFxPart(v3(0.30, 0.22, 0.62), WHITE, Enum.Material.Neon, "wedge")
+                        fxHatParts[3] = mkFxPart(v3(0.16, 0.08, 0.44), WHITE, Enum.Material.Neon, "wedge")
+                        fxHatParts[4] = mkFxPart(v3(0.16, 0.08, 0.44), WHITE, Enum.Material.Neon, "wedge")
+                    elseif wantHat == "Demon Horns" then
+                        for i = 1, 8 do
+                            local seg = ((i - 1) % 4) + 1
+                            local rad = (seg == 4) and 0.05 or (0.16 - seg * 0.025)
+                            fxHatParts[i] = mkFxPart(v3(rad, rad, 0.30), WHITE, Enum.Material.Neon, "sphere")
+                        end
                     elseif wantHat == "CyberRing" then
                         for i = 1, 12 do
                             fxHatParts[i] = mkFxPart(v3(0.48, 0.08, 0.10), WHITE, Enum.Material.Neon)
@@ -10204,8 +10471,10 @@ Library, SaveManager = (function()
                         for i = 1, 14 do
                             fxHatParts[i] = mkFxPart(v3(0.40, 0.08, 0.09), WHITE, Enum.Material.Neon)
                         end
-                        fxHatParts[15] = mkFxPart(v3(0.65, 0.16, 0.08), WHITE, Enum.Material.Neon)
-                        fxHatParts[16] = mkFxPart(v3(0.65, 0.16, 0.08), WHITE, Enum.Material.Neon)
+                        for i = 15, 20 do
+                            local tier = ((i - 15) % 3) + 1
+                            fxHatParts[i] = mkFxPart(v3(0.72 - tier * 0.14, 0.07, 0.18), WHITE, Enum.Material.Neon, "sphere")
+                        end
                     elseif wantHat ~= "" then
                         for i = 1, 14 do
                             fxHatParts[i] = mkFxPart(v3(0.44, 0.09, 0.10), WHITE, Enum.Material.Neon)
@@ -10235,20 +10504,58 @@ Library, SaveManager = (function()
                         end
                         for i = 13, 18 do
                             local a = ((i - 12) / 6) * math.pi * 2 + tNow * 0.9
-                            fxHatParts[i].CFrame = cfNew(wCenter + v3(cos(a) * (r * 1.08), sin(a) * (r * 1.08), 0))
+                            fxHatParts[i].CFrame = cfNew(wCenter + v3(cos(a) * (r * 1.12), sin(a) * (r * 1.12), 0))
                             fxHatParts[i].Color = hCol2
-                            fxHatParts[i].Transparency = tr * 0.6
+                            fxHatParts[i].Transparency = tr * 0.55
+                        end
+                        for i = 19, 24 do
+                            local a = ((i - 18) / 6) * math.pi * 2 + tNow * 0.9
+                            fxHatParts[i].Size = v3(0.055, r * 0.95, 0.055)
+                            fxHatParts[i].CFrame = cfNew(wCenter + v3(cos(a) * (r * 0.52), sin(a) * (r * 0.52), 0)) * cfAng(0, 0, a - math.pi * 0.5)
+                            fxHatParts[i].Color = hCol
+                            fxHatParts[i].Transparency = clamp(tr + 0.1, 0.05, 0.8)
                         end
                     elseif wantHat == "Crystal" and fxHatParts[1] then
-                        fxHatParts[1].CFrame = cfNew(hBase + v3(0, 0.25, 0)) * cfAng(math.rad(45), tNow * 1.8, math.rad(35))
-                        fxHatParts[1].Color = hCol; fxHatParts[1].Transparency = tr
-                    elseif (wantHat == "Kitsune Ears" or wantHat == "Demon Horns") and fxHatParts[1] then
-                        local tilt = (wantHat == "Demon Horns") and 0.42 or 0.22
-                        local dx = (wantHat == "Demon Horns") and 0.48 or 0.42
-                        fxHatParts[1].CFrame = cfNew(rigHead.Position + v3(-dx, 0.66, 0)) * cfAng(0, 0, tilt)
-                        fxHatParts[2].CFrame = cfNew(rigHead.Position + v3(dx, 0.66, 0)) * cfAng(0, 0, -tilt)
-                        fxHatParts[1].Color = hCol; fxHatParts[2].Color = hCol2
-                        fxHatParts[1].Transparency = tr; fxHatParts[2].Transparency = tr
+                        local cCF = cfNew(hBase + v3(0, 0.28, 0)) * cfAng(0.18 * sin(tNow * 1.6), tNow * 1.8, 0.14)
+                        for idx = 1, 3 do
+                            fxHatParts[idx].CFrame = cCF
+                            fxHatParts[idx].Color = (idx == 1) and hCol or hCol2
+                            fxHatParts[idx].Transparency = tr
+                        end
+                        if fxHatParts[4] then
+                            local oa = tNow * 3.1
+                            fxHatParts[4].CFrame = cfNew(hBase + v3(cos(oa) * 0.52, 0.28 + sin(oa * 2) * 0.12, sin(oa) * 0.52))
+                            fxHatParts[4].Color = hCol2:Lerp(WHITE, 0.35); fxHatParts[4].Transparency = 0.06
+                        end
+                    elseif wantHat == "Kitsune Ears" and fxHatParts[1] then
+                        local twitch = sin(tNow * 3.1) * 0.04
+                        local earL = cfNew(rigHead.Position + v3(-0.42, 0.68, 0.02)) * cfAng(0, 0.14, 0.26 + twitch) * cfAng(math.pi * 0.5, 0, 0)
+                        local earR = cfNew(rigHead.Position + v3(0.42, 0.68, 0.02)) * cfAng(0, -0.14, -(0.26 - twitch)) * cfAng(math.pi * 0.5, 0, 0)
+                        fxHatParts[1].CFrame = earL; fxHatParts[1].Color = hCol; fxHatParts[1].Transparency = tr
+                        fxHatParts[2].CFrame = earR; fxHatParts[2].Color = hCol; fxHatParts[2].Transparency = tr
+                        if fxHatParts[3] and fxHatParts[4] then
+                            fxHatParts[3].CFrame = earL * cfNew(0, -0.08, 0.02)
+                            fxHatParts[4].CFrame = earR * cfNew(0, -0.08, 0.02)
+                            fxHatParts[3].Color = hCol2; fxHatParts[4].Color = hCol2
+                            fxHatParts[3].Transparency = clamp(tr * 0.5, 0.02, 0.7); fxHatParts[4].Transparency = fxHatParts[3].Transparency
+                        end
+                    elseif wantHat == "Demon Horns" and fxHatParts[1] then
+                        for side = 0, 1 do
+                            local s = (side == 0) and -1 or 1
+                            local prevP
+                            for st = 1, 4 do
+                                local f = st / 4
+                                local hp = rigHead.Position + v3(s * (0.26 + f * 0.50 - f * f * 0.18), 0.42 + (f ^ 1.15) * 0.76, -0.18 + f * 0.30 - f * f * 0.20)
+                                local pp = prevP or (rigHead.Position + v3(s * 0.22, 0.36, -0.20))
+                                local rad = (st == 4) and 0.048 or (0.16 - st * 0.025)
+                                local part = fxHatParts[side * 4 + st]
+                                part.Size = v3(rad, rad, max(0.16, (hp - pp).Magnitude * 1.48))
+                                part.CFrame = cfNew((pp + hp) * 0.5, hp)
+                                part.Color = (st >= 3) and hCol2 or hCol
+                                part.Transparency = tr
+                                prevP = hp
+                            end
+                        end
                     elseif wantHat == "CyberRing" then
                         for i = 1, 6 do
                             local a = (i / 6) * math.pi * 2 + tNow * 0.8
@@ -10267,18 +10574,46 @@ Library, SaveManager = (function()
                             fxHatParts[i].Color = (i % 2 == 0) and hCol or hCol2; fxHatParts[i].Transparency = tr
                         end
                         if fxHatParts[15] then
-                            local fl = sin(tNow * 3.2) * 0.18
-                            fxHatParts[15].CFrame = cfNew(hBase + v3(-r * 1.18, 0.08 + fl, 0)) * cfAng(0, 0, 0.35 + fl)
-                            fxHatParts[16].CFrame = cfNew(hBase + v3(r * 1.18, 0.08 + fl, 0)) * cfAng(0, 0, -(0.35 + fl))
-                            fxHatParts[15].Color = hCol2; fxHatParts[16].Color = hCol2
-                            fxHatParts[15].Transparency = tr; fxHatParts[16].Transparency = tr
+                            local fl = sin(tNow * 3.2) * 0.22
+                            for side = 0, 1 do
+                                local dir = (side == 0) and -1 or 1
+                                for tier = 1, 3 do
+                                    local wp = fxHatParts[14 + side * 3 + tier]
+                                    if wp then
+                                        local dy = (2 - tier) * 0.12
+                                        wp.CFrame = cfNew(hBase + v3(dir * (r * 0.92), 0.04 + dy, 0.04))
+                                            * cfAng(0, dir * (-0.28 - fl), dir * ((2 - tier) * 0.28 + fl * 0.5))
+                                            * cfNew(dir * (0.38 - tier * 0.06), 0, 0)
+                                        wp.Color = (tier == 1) and hCol2 or hCol
+                                        wp.Transparency = tr
+                                    end
+                                end
+                            end
                         end
                     elseif wantHat == "Crown" then
-                        for i = 1, #fxHatParts do
-                            local a = (i / #fxHatParts) * math.pi * 2 + tNow * 0.45
-                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * r * 0.68, 0.08, sin(a) * r * 0.68)) * cfAng(0, -a, 0)
-                            fxHatParts[i].Color = (i % 2 == 0) and hCol or hCol2
+                        local cRad = r * 0.68
+                        for i = 1, 8 do
+                            local a = (i / 8) * math.pi * 2 + tNow * 0.45
+                            fxHatParts[i].Size = v3(max(0.24, cRad * 0.84), 0.09, 0.07)
+                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * cRad, -0.02, sin(a) * cRad)) * cfAng(0, -a + math.pi * 0.5, 0)
+                            fxHatParts[i].Color = hCol
                             fxHatParts[i].Transparency = tr
+                        end
+                        for i = 9, 16 do
+                            local idx = i - 8
+                            local isMajor = (idx % 2 == 1)
+                            local a = (idx / 8) * math.pi * 2 + tNow * 0.45 + (math.pi / 8)
+                            local tipY = isMajor and 0.22 or 0.13
+                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * (cRad * 1.04), tipY, sin(a) * (cRad * 1.04))) * cfAng(0, -a + math.pi * 0.5, 0) * cfAng(-0.18, 0, 0)
+                            fxHatParts[i].Color = isMajor and hCol2 or hCol
+                            fxHatParts[i].Transparency = tr
+                        end
+                        for i = 17, 20 do
+                            local idx = (i - 17) * 2 + 1
+                            local a = (idx / 8) * math.pi * 2 + tNow * 0.45 + (math.pi / 8)
+                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * (cRad * 1.12), 0.48, sin(a) * (cRad * 1.12)))
+                            fxHatParts[i].Color = hCol2:Lerp(WHITE, 0.38)
+                            fxHatParts[i].Transparency = clamp(tr * 0.5, 0.02, 0.6)
                         end
                     else
                         for i = 1, #fxHatParts do
@@ -10295,14 +10630,31 @@ Library, SaveManager = (function()
                 if fxBuiltMode.aura ~= wantAura then
                     clearArr(fxAuraParts)
                     fxBuiltMode.aura = wantAura
-                    if wantAura == "Orbitals" or wantAura == "Atom" or wantAura == "Domain Sphere" or wantAura == "Galaxy" then
+                    if wantAura == "Orbitals" or wantAura == "Atom" or wantAura == "Galaxy" then
                         for i = 1, 24 do
                             fxAuraParts[i] = mkFxPart(v3(0.42, 0.05, 0.06), WHITE, Enum.Material.Neon)
                         end
                         for i = 25, 28 do
                             fxAuraParts[i] = mkFxPart(v3(0.20, 0.20, 0.20), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
                         end
-                    elseif wantAura == "Helix" or wantAura == "Vortex" or wantAura == "Sakura Storm" then
+                    elseif wantAura == "Domain Sphere" then
+                        for i = 1, 24 do
+                            fxAuraParts[i] = mkFxPart(v3(0.46, 0.05, 0.06), WHITE, Enum.Material.Neon)
+                        end
+                        for i = 25, 30 do
+                            fxAuraParts[i] = mkFxPart(v3(0.05, 2.25, 0.05), WHITE, Enum.Material.Neon)
+                        end
+                        for i = 31, 34 do
+                            fxAuraParts[i] = mkFxPart(v3(0.18, 0.18, 0.18), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
+                        end
+                    elseif wantAura == "Sakura Storm" then
+                        for i = 1, 14 do
+                            fxAuraParts[i] = mkFxPart(v3(0.24, 0.04, 0.36), WHITE, Enum.Material.Neon, "sphere")
+                        end
+                        for i = 15, 24 do
+                            fxAuraParts[i] = mkFxPart(v3(0.42, 0.05, 0.06), WHITE, Enum.Material.Neon)
+                        end
+                    elseif wantAura == "Helix" or wantAura == "Vortex" then
                         for i = 1, 18 do
                             fxAuraParts[i] = mkFxPart(v3(0.18, 0.18, 0.18), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
                         end
@@ -10311,7 +10663,17 @@ Library, SaveManager = (function()
                             fxAuraParts[i] = mkFxPart(v3(0.46, 0.06, 0.08), WHITE, Enum.Material.Neon)
                         end
                         for i = 13, 20 do
-                            fxAuraParts[i] = mkFxPart(v3(0.10, 1.35, 0.10), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
+                            fxAuraParts[i] = mkFxPart(v3(0.11, 1.45, 0.11), WHITE, Enum.Material.Neon, "sphere")
+                        end
+                    elseif wantAura == "Sigil" or wantAura == "Magic Circle" then
+                        for i = 1, 14 do
+                            fxAuraParts[i] = mkFxPart(v3(0.48, 0.06, 0.08), WHITE, Enum.Material.Neon)
+                        end
+                        for i = 15, 20 do
+                            fxAuraParts[i] = mkFxPart(v3(1.65, 0.05, 0.06), WHITE, Enum.Material.Neon)
+                        end
+                        for i = 21, 24 do
+                            fxAuraParts[i] = mkFxPart(v3(0.18, 0.18, 0.18), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
                         end
                     elseif wantAura ~= "" then
                         for i = 1, 14 do
@@ -10326,7 +10688,7 @@ Library, SaveManager = (function()
                     local aCol, aCol2 = styleColors(pa.Style, pa.Color, 1.3)
                     local ar = clamp(pa.Size or 2.6, 1.4, 3.8) * 0.68
                     local ay = rigBMin.Y + 0.30
-                    if wantAura == "Orbitals" or wantAura == "Atom" or wantAura == "Domain Sphere" or wantAura == "Galaxy" then
+                    if wantAura == "Orbitals" or wantAura == "Atom" or wantAura == "Galaxy" then
                         for rIdx = 0, 2 do
                             local rCF = cfNew(0, rigCenterY, 0) * cfAng((rIdx == 0 and 0.62 or (rIdx == 1 and -0.62 or 0.14)), tNow * (0.9 + rIdx * 0.35) * (rIdx == 1 and -1 or 1), rIdx * 0.5)
                             for s = 1, 8 do
@@ -10343,7 +10705,49 @@ Library, SaveManager = (function()
                             fxAuraParts[i].CFrame = cfNew(cos(a) * ar, rigCenterY + sin(tNow * 2.4 + idx) * 0.6, sin(a) * ar)
                             fxAuraParts[i].Color = WHITE:Lerp(aCol2, 0.35); fxAuraParts[i].Transparency = 0.12
                         end
-                    elseif wantAura == "Helix" or wantAura == "Vortex" or wantAura == "Sakura Storm" then
+                    elseif wantAura == "Domain Sphere" then
+                        local sr = ar * 1.06
+                        for rIdx = 0, 2 do
+                            local rCF = cfNew(0, rigCenterY, 0) * cfAng((rIdx == 0 and 0.45 or (rIdx == 1 and -0.55 or 0.95)), tNow * (0.55 + rIdx * 0.25) * (rIdx == 1 and -1 or 1), rIdx == 2 and -0.65 or (rIdx == 1 and 0.92 or 0.15))
+                            for s = 1, 8 do
+                                local a = (s / 8) * math.pi * 2
+                                local p = fxAuraParts[rIdx * 8 + s]
+                                p.CFrame = rCF * cfNew(cos(a) * sr, 0, sin(a) * sr) * cfAng(0, -a + math.pi * 0.5, 0)
+                                p.Color = (rIdx % 2 == 0) and aCol or aCol2
+                                p.Transparency = 0.24
+                            end
+                        end
+                        for m = 1, 6 do
+                            local p = fxAuraParts[24 + m]
+                            local ma = tNow * 0.45 + (m - 1) * (math.pi / 3)
+                            p.Size = v3(0.05, sr * 1.92, 0.05)
+                            p.CFrame = cfNew(cos(ma) * sr * 0.96, rigCenterY, sin(ma) * sr * 0.96)
+                            p.Color = (m % 2 == 0) and aCol or aCol2
+                            p.Transparency = 0.45
+                        end
+                        for i = 31, 34 do
+                            local idx = i - 30
+                            local a = (idx / 4) * math.pi * 2 + tNow * 1.9
+                            fxAuraParts[i].CFrame = cfNew(cos(a) * sr, rigCenterY + sin(tNow * 2.2 + idx) * 0.7, sin(a) * sr)
+                            fxAuraParts[i].Color = WHITE:Lerp(aCol2, 0.35); fxAuraParts[i].Transparency = 0.12
+                        end
+                    elseif wantAura == "Sakura Storm" then
+                        for i = 1, 14 do
+                            local prog = ((tNow * 0.34 + (i - 1) / 14) % 1)
+                            local a = tNow * 1.9 + i * 0.62 + prog * 3.8
+                            local rad = ar * (0.68 + 0.36 * sin(prog * math.pi + i))
+                            local py = rigBMin.Y + 0.35 + prog * 3.8
+                            fxAuraParts[i].CFrame = cfNew(cos(a) * rad, py, sin(a) * rad) * cfAng(tNow * 2.4 + i, a + tNow, sin(tNow * 2.6 + i) * 0.85)
+                            fxAuraParts[i].Color = aCol:Lerp(aCol2, (i % 2 == 0) and 0.25 or 0.85)
+                            fxAuraParts[i].Transparency = clamp(0.18 + (1 - sin(prog * math.pi)) * 0.55, 0.14, 0.85)
+                        end
+                        for i = 15, 24 do
+                            local idx = i - 14
+                            local a = (idx / 10) * math.pi * 2 + tNow * 0.75
+                            fxAuraParts[i].CFrame = cfNew(cos(a) * ar, ay, sin(a) * ar) * cfAng(0, -a + math.pi * 0.5, 0)
+                            fxAuraParts[i].Color = aCol; fxAuraParts[i].Transparency = 0.32
+                        end
+                    elseif wantAura == "Helix" or wantAura == "Vortex" then
                         for i = 1, 18 do
                             local f = ((i - 1) / 17)
                             local strand = (i % 2) * math.pi
@@ -10365,6 +10769,27 @@ Library, SaveManager = (function()
                             fxAuraParts[i].CFrame = cfNew(cos(a) * (ar * 0.85), rigBMin.Y + 0.8 + (wantAura == "Ki Burst" and fl * 2.4 or 1.4), sin(a) * (ar * 0.85))
                             fxAuraParts[i].Color = (idx % 2 == 0) and aCol or aCol2
                             fxAuraParts[i].Transparency = (wantAura == "Ki Burst") and (0.15 + fl * 0.65) or 0.18
+                        end
+                    elseif wantAura == "Sigil" or wantAura == "Magic Circle" then
+                        for i = 1, 14 do
+                            local a = (i / 14) * math.pi * 2 + tNow * 0.55
+                            fxAuraParts[i].CFrame = cfNew(cos(a) * ar, ay, sin(a) * ar) * cfAng(0, -a + math.pi * 0.5, 0)
+                            fxAuraParts[i].Color = aCol; fxAuraParts[i].Transparency = 0.22
+                        end
+                        local hexLen = ar * 1.66
+                        local hexOff = ar * 0.48
+                        for i = 15, 20 do
+                            local idx = i - 14
+                            local a = tNow * 0.55 + (idx - 1) * (math.pi / 3)
+                            fxAuraParts[i].Size = v3(hexLen, 0.04, 0.05)
+                            fxAuraParts[i].CFrame = cfNew(cos(a) * hexOff, ay + 0.02, sin(a) * hexOff) * cfAng(0, -a + math.pi * 0.5, 0)
+                            fxAuraParts[i].Color = aCol2; fxAuraParts[i].Transparency = 0.18
+                        end
+                        for i = 21, 24 do
+                            local idx = i - 20
+                            local a = (idx / 4) * math.pi * 2 - tNow * 0.9
+                            fxAuraParts[i].CFrame = cfNew(cos(a) * (ar * 0.98), ay + 0.05, sin(a) * (ar * 0.98))
+                            fxAuraParts[i].Color = WHITE:Lerp(aCol2, 0.35); fxAuraParts[i].Transparency = 0.12
                         end
                     else
                         for i = 1, 14 do
@@ -10388,31 +10813,33 @@ Library, SaveManager = (function()
                     table.clear(fxWingMeta)
                     fxBuiltMode.wing = wantWing
                     if wantWing == "Nine Tails" then
-                        local rootOrb = mkFxPart(v3(0.28, 0.24, 0.26), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
+                        local rootOrb = mkFxPart(v3(0.28, 0.24, 0.26), WHITE, Enum.Material.Neon, "sphere")
                         fxWingParts[#fxWingParts + 1] = rootOrb
                         fxWingMeta.rootOrb = rootOrb
                         fxWingMeta.chains = {}
                         for k = 1, 9 do
                             local ch = { rank = k - 5, segs = {}, cores = {}, tufts = {} }
-                            for s = 1, 10 do
-                                local op = mkFxPart(v3(0.18, 0.16, 0.42), WHITE, Enum.Material.Neon, "sphere")
+                            for s = 1, 14 do
+                                local op = mkFxPart(v3(0.18, 0.16, 0.40), WHITE, Enum.Material.Neon, "sphere")
                                 fxWingParts[#fxWingParts + 1] = op
                                 ch.segs[s] = op
-                                if s >= 3 and s <= 8 then
-                                    local cp = mkFxPart(v3(0.08, 0.08, 0.40), WHITE, Enum.Material.Neon, "sphere")
+                                if s >= 3 and s <= 11 then
+                                    local cp = mkFxPart(v3(0.08, 0.08, 0.38), WHITE, Enum.Material.Neon, "sphere")
                                     fxWingParts[#fxWingParts + 1] = cp
                                     ch.cores[s] = cp
                                 end
-                                if s == 4 or s == 7 then
-                                    local tl = mkFxPart(v3(0.04, 0.14, 0.34), WHITE, Enum.Material.Neon, "wedge")
-                                    local tr = mkFxPart(v3(0.04, 0.14, 0.34), WHITE, Enum.Material.Neon, "wedge")
+                                if s == 5 or s == 10 then
+                                    local tl = mkFxPart(v3(0.05, 0.13, 0.34), WHITE, Enum.Material.Neon, "sphere")
+                                    local tr = mkFxPart(v3(0.05, 0.13, 0.34), WHITE, Enum.Material.Neon, "sphere")
                                     fxWingParts[#fxWingParts + 1] = tl
                                     fxWingParts[#fxWingParts + 1] = tr
                                     ch.tufts[#ch.tufts + 1] = { segIdx = s, left = tl, right = tr }
                                 end
                             end
-                            ch.tipL = mkFxPart(v3(0.035, 0.13, 0.48), WHITE, Enum.Material.Neon, "wedge")
-                            ch.tipR = mkFxPart(v3(0.035, 0.13, 0.48), WHITE, Enum.Material.Neon, "wedge")
+                            ch.tipC = mkFxPart(v3(0.05, 0.05, 0.62), WHITE, Enum.Material.Neon, "sphere")
+                            ch.tipL = mkFxPart(v3(0.04, 0.07, 0.46), WHITE, Enum.Material.Neon, "sphere")
+                            ch.tipR = mkFxPart(v3(0.04, 0.07, 0.46), WHITE, Enum.Material.Neon, "sphere")
+                            fxWingParts[#fxWingParts + 1] = ch.tipC
                             fxWingParts[#fxWingParts + 1] = ch.tipL
                             fxWingParts[#fxWingParts + 1] = ch.tipR
                             fxWingMeta.chains[k] = ch
@@ -10421,23 +10848,25 @@ Library, SaveManager = (function()
                         fxWingMeta.chains = {}
                         for k = 1, 4 do
                             local ch = { segs = {}, cores = {}, spikes = {} }
-                            for s = 1, 10 do
-                                local op = mkFxPart(v3(0.15, 0.12, 0.44), WHITE, Enum.Material.SmoothPlastic, "sphere")
+                            for s = 1, 12 do
+                                local op = mkFxPart(v3(0.15, 0.12, 0.42), WHITE, Enum.Material.SmoothPlastic, "sphere")
                                 fxWingParts[#fxWingParts + 1] = op
                                 ch.segs[s] = op
-                                if s >= 2 and s <= 9 then
-                                    local cp = mkFxPart(v3(0.07, 0.06, 0.42), WHITE, Enum.Material.Neon, "sphere")
+                                if s >= 2 and s <= 11 then
+                                    local cp = mkFxPart(v3(0.07, 0.06, 0.40), WHITE, Enum.Material.Neon, "sphere")
                                     fxWingParts[#fxWingParts + 1] = cp
                                     ch.cores[s] = cp
                                 end
-                                if s == 4 or s == 6 or s == 8 then
-                                    local sp = mkFxPart(v3(0.06, 0.16, 0.36), WHITE, Enum.Material.Neon, "wedge")
+                                if s == 4 or s == 7 or s == 10 then
+                                    local sp = mkFxPart(v3(0.06, 0.16, 0.38), WHITE, Enum.Material.Neon, "wedge")
                                     fxWingParts[#fxWingParts + 1] = sp
                                     ch.spikes[#ch.spikes + 1] = { segIdx = s, part = sp }
                                 end
                             end
-                            ch.tipL = mkFxPart(v3(0.03, 0.15, 0.46), WHITE, Enum.Material.Neon, "wedge")
-                            ch.tipR = mkFxPart(v3(0.03, 0.15, 0.46), WHITE, Enum.Material.Neon, "wedge")
+                            ch.tipC = mkFxPart(v3(0.045, 0.05, 0.60), WHITE, Enum.Material.Neon, "sphere")
+                            ch.tipL = mkFxPart(v3(0.035, 0.08, 0.46), WHITE, Enum.Material.Neon, "sphere")
+                            ch.tipR = mkFxPart(v3(0.035, 0.08, 0.46), WHITE, Enum.Material.Neon, "sphere")
+                            fxWingParts[#fxWingParts + 1] = ch.tipC
                             fxWingParts[#fxWingParts + 1] = ch.tipL
                             fxWingParts[#fxWingParts + 1] = ch.tipR
                             fxWingMeta.chains[k] = ch
@@ -10446,13 +10875,16 @@ Library, SaveManager = (function()
                         for i = 1, 10 do
                             fxWingParts[i] = mkFxPart(v3(0.12, 1.35, 0.12), WHITE, Enum.Material.Neon, "sphere")
                         end
+                        for i = 11, 16 do
+                            fxWingParts[i] = mkFxPart(v3(0.03, 1.05, 0.58), WHITE, Enum.Material.Neon, "wedge")
+                        end
                     elseif wantWing == "Cyber Mecha" then
-                        for i = 1, 8 do
+                        for i = 1, 16 do
                             fxWingParts[i] = mkFxPart(v3(0.14, 1.45, 0.28), WHITE, Enum.Material.Neon)
                         end
                     elseif wantWing ~= "" then
-                        for i = 1, 12 do
-                            fxWingParts[i] = mkFxPart(v3(0.12, 1.35, 0.26), WHITE, Enum.Material.Neon, "sphere")
+                        for i = 1, 18 do
+                            fxWingParts[i] = mkFxPart(v3(0.12, 1.35, 0.28), WHITE, Enum.Material.Neon, "sphere")
                         end
                     end
                 end
@@ -10480,46 +10912,48 @@ Library, SaveManager = (function()
                             local fanPitch = 0.16 + (4 - abs(rank)) * 0.08
                             local p = v3(sin(fanYaw) * 0.08, rigBMin.Y + 1.85 + (4 - abs(rank)) * 0.02, 0.34)
                             local pLast, pPrev
-                            for s = 1, 10 do
-                                local f = s / 10
+                            for s = 1, 14 do
+                                local f = s / 14
                                 local sway = sin(tNow * 2.4 * fSpd - f * 4.0 + k * 0.68) * (0.12 + f * 0.36)
                                 local yawT = fanYaw * (0.52 + f * 0.58) + sway
                                 local pitchT = fanPitch + sin(f * math.pi * 0.85) * 0.58 - (f > 0.72 and (f - 0.72) * 1.38 or 0)
-                                local np = p + v3(sin(yawT) * cos(pitchT), sin(pitchT), cos(yawT) * cos(pitchT)) * (0.34 * scW)
-                                local prof = (0.062 + (sin((f ^ 0.82) * math.pi) ^ 1.25) * 0.145 + (1 - f) * 0.025) * scW
+                                local np = p + v3(sin(yawT) * cos(pitchT), sin(pitchT), cos(yawT) * cos(pitchT)) * (0.25 * scW)
+                                local prof = (0.052 + (sin((f ^ 0.80) * math.pi) ^ 1.2) * 0.165 + (1 - f) * 0.020) * scW
                                 local segLen = max(0.05, (np - p).Magnitude)
                                 local segCF = cfNew((p + np) * 0.5, np)
                                 local part = ch.segs[s]
-                                part.Size = v3(prof * 1.65, prof * 1.50, segLen * 1.62)
+                                part.Size = v3(prof * 1.56, prof * 1.44, segLen * 1.88)
                                 part.CFrame = segCF
-                                part.Color = (f < 0.62) and wCol:Lerp(wCol2, f / 0.62) or wCol2:Lerp(wTip, (f - 0.62) / 0.38)
-                                part.Transparency = clamp(trW + 0.16, 0.10, 0.86)
+                                part.Color = (f < 0.58) and wCol:Lerp(wCol2, f / 0.58) or wCol2:Lerp(wTip, (f - 0.58) / 0.42)
+                                part.Transparency = clamp(trW * 0.42 + (f > 0.82 and (f - 0.82) * 0.45 or 0), 0.02, 0.76)
                                 if ch.cores[s] then
-                                    ch.cores[s].Size = v3(prof * 0.78, prof * 0.70, segLen * 1.58)
+                                    ch.cores[s].Size = v3(prof * 0.72, prof * 0.66, segLen * 1.82)
                                     ch.cores[s].CFrame = segCF
                                     ch.cores[s].Color = wCore
-                                    ch.cores[s].Transparency = 0.04
+                                    ch.cores[s].Transparency = 0.03
                                 end
                                 for _, tf in ipairs(ch.tufts) do
                                     if tf.segIdx == s then
-                                        tf.left.Size = v3(0.04 * scW, prof * 0.95, 0.36 * scW)
+                                        tf.left.Size = v3(0.045 * scW, prof * 0.86, 0.36 * scW)
                                         tf.right.Size = tf.left.Size
-                                        tf.left.CFrame = segCF * cfAng(0, 0.44, math.pi * 0.5) * cfNew(0, prof * 0.85, -0.05 * scW)
-                                        tf.right.CFrame = segCF * cfAng(0, -0.44, -math.pi * 0.5) * cfNew(0, prof * 0.85, -0.05 * scW)
+                                        tf.left.CFrame = segCF * cfNew(-prof * 0.55, 0, -0.04 * scW) * cfAng(0, 0.42, 0)
+                                        tf.right.CFrame = segCF * cfNew(prof * 0.55, 0, -0.04 * scW) * cfAng(0, -0.42, 0)
                                         tf.left.Color, tf.right.Color = part.Color, part.Color
-                                        tf.left.Transparency, tf.right.Transparency = trW, trW
+                                        tf.left.Transparency, tf.right.Transparency = trW * 0.5, trW * 0.5
                                     end
                                 end
                                 pPrev, pLast = p, np
                                 p = np
                             end
                             local tipCF = cfNew(pLast, pLast + (pLast - pPrev))
-                            ch.tipL.Size = v3(0.035 * scW, 0.13 * scW, 0.48 * scW)
+                            ch.tipC.Size = v3(0.05 * scW, 0.05 * scW, 0.62 * scW)
+                            ch.tipL.Size = v3(0.04 * scW, 0.07 * scW, 0.46 * scW)
                             ch.tipR.Size = ch.tipL.Size
-                            ch.tipL.CFrame = tipCF * cfNew(0, 0, -0.18 * scW) * cfAng(0, 0, math.pi * 0.5)
-                            ch.tipR.CFrame = tipCF * cfNew(0, 0, -0.18 * scW) * cfAng(0, 0, -math.pi * 0.5)
-                            ch.tipL.Color, ch.tipR.Color = wTip, wTip
-                            ch.tipL.Transparency, ch.tipR.Transparency = 0.04, 0.04
+                            ch.tipC.CFrame = tipCF * cfNew(0, 0, -0.20 * scW)
+                            ch.tipL.CFrame = tipCF * cfNew(-0.04 * scW, 0, -0.16 * scW) * cfAng(0, 0.22, 0)
+                            ch.tipR.CFrame = tipCF * cfNew(0.04 * scW, 0, -0.16 * scW) * cfAng(0, -0.22, 0)
+                            ch.tipC.Color, ch.tipL.Color, ch.tipR.Color = wTip, wTip, wTip
+                            ch.tipC.Transparency, ch.tipL.Transparency, ch.tipR.Transparency = 0.03, 0.04, 0.04
                         end
                     elseif wantWing == "Kagune" and fxWingMeta.chains then
                         for k = 1, 4 do
@@ -10528,60 +10962,75 @@ Library, SaveManager = (function()
                             local tier = (k % 2 == 1) and 1 or -1
                             local p = v3(side * 0.14, baseY + (tier > 0 and 0.20 or -0.22), 0.40)
                             local pLast, pPrev
-                            for s = 1, 10 do
-                                local f = s / 10
+                            for s = 1, 12 do
+                                local f = s / 12
                                 local wA = sin(tNow * 2.9 * fSpd - f * 4.6 + k * 1.15) * (0.14 + f * 0.34)
                                 local wB = cos(tNow * 2.3 * fSpd - f * 4.0 + k * 0.85) * (0.10 + f * 0.26)
                                 local yawK = side * (0.66 - f * 0.34 + (f > 0.66 and (f - 0.66) * -1.45 or 0)) + wA
                                 local pitchK = (tier > 0 and 0.64 or -0.16) - f * 0.76 + wB
-                                local np = p + v3(sin(yawK) * cos(pitchK), sin(pitchK), cos(yawK) * cos(pitchK)) * (0.36 * scW)
-                                local rad = (0.09 + sin((f ^ 0.85) * math.pi) * 0.11) * (1 - f * 0.56) * scW
+                                local np = p + v3(sin(yawK) * cos(pitchK), sin(pitchK), cos(yawK) * cos(pitchK)) * (0.29 * scW)
+                                local rad = (0.095 + sin((f ^ 0.85) * math.pi) * 0.115) * (1 - f * 0.56) * scW
                                 local segLen = max(0.05, (np - p).Magnitude)
                                 local segCF = cfNew((p + np) * 0.5, np)
                                 local part = ch.segs[s]
-                                part.Size = v3(rad * 1.48, rad * 1.18, segLen * 1.54)
+                                part.Size = v3(rad * 1.48, rad * 1.18, segLen * 1.78)
                                 part.CFrame = segCF
                                 part.Color = darkArmor:Lerp(wCol, f * 0.55)
-                                part.Transparency = clamp(trW * 0.55, 0.02, 0.58)
+                                part.Transparency = clamp(trW * 0.45, 0.02, 0.55)
                                 if ch.cores[s] then
-                                    ch.cores[s].Size = v3(rad * 0.62, rad * 0.52, segLen * 1.50)
+                                    ch.cores[s].Size = v3(rad * 0.62, rad * 0.52, segLen * 1.74)
                                     ch.cores[s].CFrame = segCF * cfNew(0, rad * 0.36, 0)
                                     ch.cores[s].Color = (f > 0.7) and wTip or wCol2
-                                    ch.cores[s].Transparency = 0.04
+                                    ch.cores[s].Transparency = 0.03
                                 end
                                 for _, sp in ipairs(ch.spikes) do
                                     if sp.segIdx == s then
-                                        sp.part.Size = v3(rad * 0.55, rad * 1.55, 0.38 * scW)
-                                        sp.part.CFrame = segCF * cfNew(0, rad * 0.85, -0.04 * scW) * cfAng(-0.42, math.pi, 0)
+                                        sp.part.Size = v3(rad * 0.52, rad * 1.65, 0.38 * scW)
+                                        sp.part.CFrame = segCF * cfNew(0, rad * 0.85, -0.04 * scW) * cfAng(-0.38, 0, 0)
                                         sp.part.Color = wCol2
-                                        sp.part.Transparency = 0.05
+                                        sp.part.Transparency = 0.04
                                     end
                                 end
                                 pPrev, pLast = p, np
                                 p = np
                             end
                             local tipCF = cfNew(pLast, pLast + (pLast - pPrev))
-                            ch.tipL.Size = v3(0.03 * scW, 0.15 * scW, 0.46 * scW)
+                            ch.tipC.Size = v3(0.045 * scW, 0.05 * scW, 0.60 * scW)
+                            ch.tipL.Size = v3(0.035 * scW, 0.08 * scW, 0.46 * scW)
                             ch.tipR.Size = ch.tipL.Size
-                            ch.tipL.CFrame = tipCF * cfNew(0, 0, -0.18 * scW) * cfAng(0, 0, math.pi * 0.5)
-                            ch.tipR.CFrame = tipCF * cfNew(0, 0, -0.18 * scW) * cfAng(0, 0, -math.pi * 0.5)
-                            ch.tipL.Color, ch.tipR.Color = wTip, wTip
-                            ch.tipL.Transparency, ch.tipR.Transparency = 0.03, 0.03
+                            ch.tipC.CFrame = tipCF * cfNew(0, 0, -0.20 * scW)
+                            ch.tipL.CFrame = tipCF * cfNew(-0.04 * scW, 0, -0.16 * scW) * cfAng(0, 0.22, 0)
+                            ch.tipR.CFrame = tipCF * cfNew(0.04 * scW, 0, -0.16 * scW) * cfAng(0, -0.22, 0)
+                            ch.tipC.Color, ch.tipL.Color, ch.tipR.Color = wTip, wTip, wTip
+                            ch.tipC.Transparency, ch.tipL.Transparency, ch.tipR.Transparency = 0.03, 0.03, 0.03
                         end
                     elseif wantWing == "Demon" then
                         local flap = sin(tNow * fSpd * 2.2) * 0.24
                         for side = 0, 1 do
                             local dir = (side == 0) and -1 or 1
+                            local armAnchor = cfNew(dir * 0.34, baseY + 0.42, 0.50) * cfAng(0.18, dir * (-0.42 - flap), dir * 0.48)
                             local arm = fxWingParts[side * 5 + 1]
-                            arm.Size = v3(0.12 * scW, 1.75 * scW, 0.12 * scW)
-                            arm.CFrame = cfNew(dir * 0.35, baseY + 0.35, 0.48) * cfAng(0.18, dir * (-0.42 - flap), dir * 0.55) * cfNew(0, 0.75 * scW, 0)
+                            arm.Size = v3(2.05 * scW, 0.13 * scW, 0.13 * scW)
+                            arm.CFrame = armAnchor * cfNew(dir * 1.02 * scW, 0, 0)
                             arm.Color = wCol; arm.Transparency = trW
                             for r = 1, 4 do
                                 local p = fxWingParts[side * 5 + 1 + r]
                                 local fan = -0.35 + (r - 1) * 0.34
-                                p.Size = v3(0.08 * scW, (1.5 - (r - 1) * 0.20) * scW, 0.08 * scW)
-                                p.CFrame = cfNew(dir * (0.65 + r * 0.28) * scW, baseY + 0.45, 0.58) * cfAng(0, dir * (-0.35 - flap), dir * fan) * cfNew(0, -0.55 * scW, 0)
+                                local rLen = (1.76 - (r - 1) * 0.23) * scW
+                                p.Size = v3(0.075 * scW, rLen, 0.075 * scW)
+                                p.CFrame = armAnchor * cfNew(dir * (0.58 + r * 0.34) * scW, 0, 0) * cfAng(0, 0, dir * fan) * cfNew(0, -rLen * 0.48, 0)
                                 p.Color = (r == 1) and wCol or wCol2; p.Transparency = trW
+                                if r < 4 then
+                                    local mp = fxWingParts[10 + side * 3 + r]
+                                    if mp then
+                                        mp.Size = v3(0.03 * scW, rLen * 0.78, 0.60 * scW)
+                                        mp.CFrame = armAnchor * cfNew(dir * (0.75 + r * 0.34) * scW, 0, 0)
+                                            * cfAng(0, 0, dir * (fan + 0.17))
+                                            * cfNew(0, -rLen * 0.40, 0)
+                                            * cfAng(0, -dir * math.pi * 0.5, 0) * cfAng(0, 0, math.pi)
+                                        mp.Color = wCol2; mp.Transparency = clamp(trW + 0.26, 0.14, 0.88)
+                                    end
+                                end
                             end
                         end
                     elseif wantWing == "Cyber Mecha" then
@@ -10590,26 +11039,34 @@ Library, SaveManager = (function()
                             local dir = (side == 0) and -1 or 1
                             for b = 1, 4 do
                                 local p = fxWingParts[side * 4 + b]
-                                p.Size = v3(0.12 * scW, (1.55 - b * 0.16) * scW, 0.28 * scW)
-                                p.CFrame = cfNew(dir * (0.45 + b * 0.22 * scW), baseY + 0.45 - b * 0.12 * scW, 0.55)
+                                local bCF = cfNew(dir * (0.45 + b * 0.22 * scW), baseY + 0.45 - b * 0.12 * scW, 0.55)
                                     * cfAng(-0.20, dir * -0.25, -dir * (0.28 + b * 0.22 + pulse))
                                     * cfNew(0, 0.45 * scW, 0)
+                                p.Size = v3(0.14 * scW, (1.58 - b * 0.16) * scW, 0.28 * scW)
+                                p.CFrame = bCF
                                 p.Color = (b % 2 == 1) and wCol or wCol2; p.Transparency = trW
+                                local cp = fxWingParts[8 + side * 4 + b]
+                                if cp then
+                                    cp.Size = v3(0.055 * scW, (1.32 - b * 0.14) * scW, 0.33 * scW)
+                                    cp.CFrame = bCF
+                                    cp.Color = wCore; cp.Transparency = clamp(trW * 0.4, 0.02, 0.5)
+                                end
                             end
                         end
-                    else -- Seraph (6 wings: 3 tiers per side, 2 feathers each)
+                    else -- Seraph (6 wings: 3 tiers per side, 3 feathers each)
                         local flap = sin(tNow * fSpd * 2.2) * 0.24
                         for side = 0, 1 do
                             local dir = (side == 0) and -1 or 1
-                            for f = 1, 6 do
-                                local p = fxWingParts[side * 6 + f]
-                                local tier = math.ceil(f / 2)
-                                local fan = (f - 3.5) * 0.22
-                                p.Size = v3((1.38 - tier * 0.18) * scW, 0.11 * scW, 0.24 * scW)
-                                p.CFrame = cfNew(dir * 0.42, baseY + 0.48 - (tier - 1) * 0.36, 0.50)
-                                    * cfAng(0, dir * (-0.38 - flap), dir * (0.35 + fan))
-                                    * cfNew(dir * (0.62 * scW), 0.15 * scW, 0)
-                                p.Color = (f % 2 == 1) and wCol or wCol2; p.Transparency = trW
+                            for f = 1, 9 do
+                                local p = fxWingParts[side * 9 + f]
+                                local tier = math.ceil(f / 3)
+                                local sub = ((f - 1) % 3) + 1
+                                local fan = (tier == 2 and 0 or (tier == 1 and 0.36 or -0.36)) - (sub - 1) * 0.16
+                                p.Size = v3((1.44 - tier * 0.18 - (sub - 1) * 0.16) * scW, 0.08 * scW, 0.28 * scW)
+                                p.CFrame = cfNew(dir * 0.42, baseY + 0.52 - (tier - 1) * 0.34, 0.50)
+                                    * cfAng(0, dir * (-0.38 - flap), dir * fan)
+                                    * cfNew(dir * (0.62 * scW), -sub * 0.08 * scW, 0)
+                                p.Color = (sub == 1) and wCol or wCol2; p.Transparency = trW
                             end
                         end
                     end
@@ -10623,7 +11080,7 @@ Library, SaveManager = (function()
                     fxBuiltMode.trail = wantTrail
                     if wantTrail ~= "" then
                         for i = 1, 21 do
-                            fxTrailParts[i] = mkFxPart(v3(0.28, 0.08, 0.08), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
+                            fxTrailParts[i] = mkFxPart(v3(0.28, 0.08, 0.08), WHITE, Enum.Material.Neon, "sphere")
                         end
                     end
                 end
@@ -10687,89 +11144,118 @@ Library, SaveManager = (function()
                         for i = 1, cnt do
                             local list = {}
                             if satShapePv == "Katana" then
-                                addPvSub(list, v3(0.08, 0.11, 0.48) * satSzPv, nil, Enum.Material.Neon, 0.06, 1, cfNew())
-                                addPvSub(list, v3(0.24, 0.24, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfNew(0, 0, -0.25 * satSzPv))
+                                addPvSub(list, v3(0.08, 0.11, 0.48) * satSzPv, nil, Enum.Material.Neon, 0.04, 1, cfNew())
+                                addPvSub(list, v3(0.24, 0.24, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(0, 0, -0.25 * satSzPv))
+                                addPvSub(list, v3(0.06, 0.12, 0.09) * satSzPv, nil, Enum.Material.Neon, 0.03, 2, cfNew(0, 0, -0.31 * satSzPv))
                                 addPvSub(list, v3(0.04, 0.07, 1.38) * satSzPv, nil, Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0.03 * satSzPv, -0.95 * satSzPv))
                                 addPvSub(list, v3(0.025, 0.06, 1.38) * satSzPv, nil, Enum.Material.Neon, 0.02, 3, cfNew(0, -0.02 * satSzPv, -0.95 * satSzPv))
-                                addPvSub(list, v3(0.03, 0.11, 0.30) * satSzPv, "wedge", Enum.Material.Neon, 0.02, 3, cfNew(0, 0.01 * satSzPv, -1.78 * satSzPv) * cfAng(math.pi, 0, 0))
+                                addPvSub(list, v3(0.035, 0.11, 0.34) * satSzPv, "wedge", Enum.Material.Neon, 0.02, 3, cfNew(0, 0.01 * satSzPv, -1.80 * satSzPv) * cfAng(0, 0, math.pi))
                             elseif satShapePv == "Kunai" then
-                                addPvSub(list, v3(0.08, 0.08, 0.46) * satSzPv, nil, Enum.Material.Neon, 0.06, 1, cfNew())
-                                addPvSub(list, v3(0.06, 0.17, 0.82) * satSzPv, "wedge", Enum.Material.Neon, 0.04, 3, cfNew(-0.08 * satSzPv, 0, -0.64 * satSzPv) * cfAng(0, 0, -math.pi * 0.5))
-                                addPvSub(list, v3(0.06, 0.17, 0.82) * satSzPv, "wedge", Enum.Material.Neon, 0.04, 3, cfNew(0.08 * satSzPv, 0, -0.64 * satSzPv) * cfAng(0, 0, math.pi * 0.5))
+                                addPvSub(list, v3(0.08, 0.08, 0.46) * satSzPv, nil, Enum.Material.Neon, 0.05, 1, cfNew())
+                                addPvSub(list, v3(0.06, 0.18, 0.84) * satSzPv, "wedge", Enum.Material.Neon, 0.03, 3, cfNew(-0.09 * satSzPv, 0, -0.65 * satSzPv) * cfAng(0, 0, math.pi * 0.5))
+                                addPvSub(list, v3(0.06, 0.18, 0.84) * satSzPv, "wedge", Enum.Material.Neon, 0.03, 3, cfNew(0.09 * satSzPv, 0, -0.65 * satSzPv) * cfAng(0, 0, -math.pi * 0.5))
+                                addPvSub(list, v3(0.05, 0.08, 0.78) * satSzPv, nil, Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0, -0.62 * satSzPv))
                                 for rk = 1, 6 do
                                     local ra = (rk - 1) * (math.pi / 3)
                                     addPvSub(list, v3(0.12, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfNew(0, 0, 0.34 * satSzPv) * cfAng(0, ra, 0) * cfNew(0, 0, 0.11 * satSzPv))
                                 end
-                                addPvSub(list, v3(0.14, 0.02, 0.34) * satSzPv, nil, Enum.Material.Neon, 0.14, 2, cfNew(0, 0, 0.62 * satSzPv))
+                                addPvSub(list, v3(0.14, 0.02, 0.34) * satSzPv, nil, Enum.Material.Neon, 0.12, 2, cfNew(0, 0, 0.62 * satSzPv))
                             elseif satShapePv == "Shuriken" then
                                 for k = 1, 4 do
                                     local ba = (k - 1) * (math.pi * 0.5)
-                                    addPvSub(list, v3(0.05, 0.20, 0.64) * satSzPv, "wedge", Enum.Material.SmoothPlastic, 0.02, 1,
-                                        cfAng(0, ba, 0) * cfNew(0.15 * satSzPv, 0, -0.40 * satSzPv) * cfAng(0, -0.42, math.pi * 0.5))
-                                    addPvSub(list, v3(0.03, 0.09, 0.62) * satSzPv, "wedge", Enum.Material.Neon, 0.04, 3,
-                                        cfAng(0, ba, 0) * cfNew(0.20 * satSzPv, 0, -0.42 * satSzPv) * cfAng(0, -0.42, math.pi * 0.5))
+                                    addPvSub(list, v3(0.05, 0.20, 0.66) * satSzPv, "wedge", Enum.Material.SmoothPlastic, 0.02, 1,
+                                        cfAng(0, ba, 0) * cfNew(0.14 * satSzPv, 0, -0.41 * satSzPv) * cfAng(0, -0.38, 0) * cfAng(0, 0, -math.pi * 0.5))
+                                    addPvSub(list, v3(0.03, 0.09, 0.64) * satSzPv, "wedge", Enum.Material.Neon, 0.03, 3,
+                                        cfAng(0, ba, 0) * cfNew(0.20 * satSzPv, 0, -0.43 * satSzPv) * cfAng(0, -0.38, 0) * cfAng(0, 0, -math.pi * 0.5))
                                 end
                                 for rk = 1, 6 do
                                     local ra = (rk - 1) * (math.pi / 3)
-                                    addPvSub(list, v3(0.14, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.06, 2, cfAng(0, ra, 0) * cfNew(0, 0, 0.14 * satSzPv))
+                                    addPvSub(list, v3(0.14, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfAng(0, ra, 0) * cfNew(0, 0, 0.14 * satSzPv))
                                 end
                             elseif satShapePv == "Magic Card" then
-                                addPvSub(list, v3(0.56, 0.88, 0.03) * satSzPv, nil, Enum.Material.Glass, 0.28, 1, cfNew())
-                                addPvSub(list, v3(0.60, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfNew(0, 0.44 * satSzPv, 0))
-                                addPvSub(list, v3(0.60, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfNew(0, -0.44 * satSzPv, 0))
-                                addPvSub(list, v3(0.05, 0.90, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfNew(0.28 * satSzPv, 0, 0))
-                                addPvSub(list, v3(0.05, 0.90, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfNew(-0.28 * satSzPv, 0, 0))
+                                addPvSub(list, v3(0.56, 0.88, 0.03) * satSzPv, nil, Enum.Material.Glass, 0.24, 1, cfNew())
+                                addPvSub(list, v3(0.60, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(0, 0.44 * satSzPv, 0))
+                                addPvSub(list, v3(0.60, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(0, -0.44 * satSzPv, 0))
+                                addPvSub(list, v3(0.05, 0.90, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(0.28 * satSzPv, 0, 0))
+                                addPvSub(list, v3(0.05, 0.90, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(-0.28 * satSzPv, 0, 0))
                                 addPvSub(list, v3(0.22, 0.22, 0.06) * satSzPv, nil, Enum.Material.Neon, 0.04, 3, cfNew(0, 0, 0.04 * satSzPv) * cfAng(0, 0, math.pi * 0.25))
                             elseif satShapePv == "Spirit Flame" then
-                                addPvSub(list, v3(0.32, 0.34, 0.32) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.04, 3, cfNew())
-                                for fk = 1, 4 do
-                                    local fa = (fk - 1) * (math.pi * 0.5)
-                                    addPvSub(list, v3(0.13, 0.54, 0.16) * satSzPv, "wedge", Enum.Material.Neon, 0.18, (fk % 2 == 1) and 1 or 2,
-                                        cfAng(0, fa, 0) * cfNew(0, 0.26 * satSzPv, 0.16 * satSzPv) * cfAng(-0.24, 0, 0))
+                                addPvSub(list, v3(0.26, 0.36, 0.26) * satSzPv, "sphere", Enum.Material.Neon, 0.03, 3, cfNew())
+                                addPvSub(list, v3(0.42, 0.58, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.32, 1, cfNew(0, 0.06 * satSzPv, 0))
+                                for fk = 1, 5 do
+                                    local fa = (fk - 1) * (math.pi * 2 / 5)
+                                    addPvSub(list, v3(0.12, 0.56, 0.12) * satSzPv, "sphere", Enum.Material.Neon, 0.12, (fk % 2 == 1) and 1 or 2,
+                                        cfAng(0, fa, 0) * cfNew(0, 0.24 * satSzPv, 0.13 * satSzPv) * cfAng(-0.20, 0, 0))
                                 end
                             elseif satShapePv == "Crescent" then
-                                for k = -4, 4 do
-                                    local f = k / 4
-                                    local ca = f * 1.38
-                                    local bly = max(0.03, (1 - f * f * 0.85)) * 0.17 * satSzPv
-                                    addPvSub(list, v3(bly, 0.07 * satSzPv, 0.22 * satSzPv), "sphere", Enum.Material.Neon, 0.06, (abs(k) >= 3) and 2 or 1,
-                                        cfNew(cos(ca) * 0.52 * satSzPv - 0.12 * satSzPv, sin(ca) * 0.52 * satSzPv, 0) * cfAng(0, 0, ca))
+                                for k = -6, 6 do
+                                    local f = k / 6
+                                    local ca = f * 1.46
+                                    local taper = max(0.08, (1 - f * f) ^ 0.72)
+                                    local bly = (0.025 + taper * 0.19) * satSzPv
+                                    addPvSub(list, v3(bly, 0.21 * satSzPv, 0.075 * satSzPv), "sphere", Enum.Material.Neon, 0.03, (abs(k) >= 4) and 2 or 1,
+                                        cfNew(cos(ca) * 0.55 * satSzPv - 0.13 * satSzPv, sin(ca) * 0.55 * satSzPv, 0) * cfAng(0, 0, ca))
                                 end
-                                addPvSub(list, v3(0.14, 0.14, 0.14) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.04, 3, cfNew(0.24 * satSzPv, 0.04 * satSzPv, 0))
+                                local starP = cfNew(0.23 * satSzPv, 0.04 * satSzPv, 0)
+                                addPvSub(list, v3(0.055, 0.36, 0.055) * satSzPv, "sphere", Enum.Material.Neon, 0.02, 3, starP)
+                                addPvSub(list, v3(0.32, 0.055, 0.055) * satSzPv, "sphere", Enum.Material.Neon, 0.02, 3, starP)
+                                addPvSub(list, v3(0.09, 0.13, 0.09) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew(0.02 * satSzPv, -0.76 * satSzPv, 0))
                             elseif satShapePv == "Butterfly" then
                                 addPvSub(list, v3(0.10, 0.10, 0.72) * satSzPv, "sphere", Enum.Material.Neon, 0.05, 3, cfNew())
-                                addPvSub(list, v3(0.82, 0.04, 0.52) * satSzPv, "sphere", Enum.Material.Neon, 0.20, 1, cfNew(-0.44 * satSzPv, 0, -0.14 * satSzPv), "wingL")
-                                addPvSub(list, v3(0.82, 0.04, 0.52) * satSzPv, "sphere", Enum.Material.Neon, 0.20, 1, cfNew(0.44 * satSzPv, 0, -0.14 * satSzPv), "wingR")
-                                addPvSub(list, v3(0.52, 0.04, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.24, 2, cfNew(-0.30 * satSzPv, 0, 0.28 * satSzPv), "wingL")
-                                addPvSub(list, v3(0.52, 0.04, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.24, 2, cfNew(0.30 * satSzPv, 0, 0.28 * satSzPv), "wingR")
+                                addPvSub(list, v3(0.82, 0.04, 0.52) * satSzPv, "sphere", Enum.Material.Neon, 0.18, 1, cfNew(-0.44 * satSzPv, 0, -0.14 * satSzPv), "wingL")
+                                addPvSub(list, v3(0.82, 0.04, 0.52) * satSzPv, "sphere", Enum.Material.Neon, 0.18, 1, cfNew(0.44 * satSzPv, 0, -0.14 * satSzPv), "wingR")
+                                addPvSub(list, v3(0.52, 0.04, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.22, 2, cfNew(-0.30 * satSzPv, 0, 0.28 * satSzPv), "wingL")
+                                addPvSub(list, v3(0.52, 0.04, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.22, 2, cfNew(0.30 * satSzPv, 0, 0.28 * satSzPv), "wingR")
                             elseif satShapePv == "Planet" then
-                                addPvSub(list, v3(0.56, 0.56, 0.56) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.08, 1, cfNew())
+                                addPvSub(list, v3(0.56, 0.56, 0.56) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.06, 1, cfNew())
                                 for rk = 1, 10 do
                                     local ra = (rk - 1) * (math.pi * 2 / 10)
-                                    addPvSub(list, v3(0.26, 0.03, 0.07) * satSzPv, "sphere", Enum.Material.Neon, 0.14, 2, cfAng(0.36, 0, -0.22) * cfAng(0, ra, 0) * cfNew(0, 0, 0.54 * satSzPv))
+                                    addPvSub(list, v3(0.26, 0.03, 0.07) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 2, cfAng(0.36, 0, -0.22) * cfAng(0, ra, 0) * cfNew(0, 0, 0.54 * satSzPv))
                                 end
-                                addPvSub(list, v3(0.17, 0.17, 0.17) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.04, 3, cfNew(0.82 * satSzPv, 0, 0))
+                                addPvSub(list, v3(0.17, 0.17, 0.17) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.03, 3, cfNew(0.82 * satSzPv, 0, 0))
                             elseif satShapePv == "Snowflake" then
-                                addPvSub(list, v3(0.16, 0.14, 0.16) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.04, 3, cfNew())
+                                addPvSub(list, v3(0.16, 0.14, 0.16) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew())
                                 for k = 1, 3 do
                                     local sa = (k - 1) * (math.pi / 3)
-                                    addPvSub(list, v3(0.07, 0.04, 1.38) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 1, cfAng(0, sa, 0))
-                                    addPvSub(list, v3(0.28, 0.04, 0.06) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.42 * satSzPv))
-                                    addPvSub(list, v3(0.28, 0.04, 0.06) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.42 * satSzPv))
+                                    addPvSub(list, v3(0.07, 0.04, 1.38) * satSzPv, "sphere", Enum.Material.Neon, 0.06, 1, cfAng(0, sa, 0))
+                                    addPvSub(list, v3(0.045, 0.035, 0.34) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.40 * satSzPv) * cfAng(0, 0.78, 0) * cfNew(0, 0, 0.14 * satSzPv))
+                                    addPvSub(list, v3(0.045, 0.035, 0.34) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.40 * satSzPv) * cfAng(0, -0.78, 0) * cfNew(0, 0, 0.14 * satSzPv))
+                                    addPvSub(list, v3(0.045, 0.035, 0.34) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.40 * satSzPv) * cfAng(0, 0.78, 0) * cfNew(0, 0, -0.14 * satSzPv))
+                                    addPvSub(list, v3(0.045, 0.035, 0.34) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.40 * satSzPv) * cfAng(0, -0.78, 0) * cfNew(0, 0, -0.14 * satSzPv))
                                 end
-                            elseif satShapePv == "Sakura" or satShapePv == "Lotus" or satShapePv == "Clover" then
-                                local pCnt = (satShapePv == "Lotus") and 6 or ((satShapePv == "Clover") and 4 or 5)
-                                addPvSub(list, v3(0.24, 0.18, 0.24) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.04, 3, cfNew())
-                                for k = 1, pCnt do
-                                    local pa = (k - 1) * (math.pi * 2 / pCnt)
-                                    addPvSub(list, v3(0.32, 0.05, 0.56) * satSzPv, "sphere", Enum.Material.Neon, 0.14, (k % 2 == 1) and 1 or 2, cfAng(0, pa, 0) * cfNew(0, 0, -0.36 * satSzPv))
+                            elseif satShapePv == "Sakura" then
+                                addPvSub(list, v3(0.24, 0.18, 0.24) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew())
+                                for k = 1, 5 do
+                                    local pa = (k - 1) * (math.pi * 2 / 5)
+                                    addPvSub(list, v3(0.25, 0.05, 0.56) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, pa, 0) * cfAng(0.22, 0, 0) * cfNew(0, 0, -0.37 * satSzPv) * cfAng(0, 0.16, 0))
+                                    addPvSub(list, v3(0.25, 0.05, 0.56) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, pa, 0) * cfAng(0.22, 0, 0) * cfNew(0, 0, -0.37 * satSzPv) * cfAng(0, -0.16, 0))
+                                    addPvSub(list, v3(0.07, 0.07, 0.07) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.05, 2, cfAng(0, pa + 0.31, 0) * cfNew(0, 0.08 * satSzPv, -0.21 * satSzPv))
                                 end
-                            else -- Star
-                                addPvSub(list, v3(0.24, 0.24, 0.24) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.04, 3, cfNew())
+                            elseif satShapePv == "Lotus" then
+                                addPvSub(list, v3(0.26, 0.22, 0.26) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew())
+                                for k = 1, 6 do
+                                    local pa = (k - 1) * (math.pi / 3)
+                                    addPvSub(list, v3(0.28, 0.05, 0.64) * satSzPv, "sphere", Enum.Material.Neon, 0.14, 1, cfAng(0, pa, 0) * cfAng(0.50, 0, 0) * cfNew(0, 0, -0.42 * satSzPv))
+                                end
+                                for k = 1, 6 do
+                                    local pa = (k - 1) * (math.pi / 3) + 0.52
+                                    addPvSub(list, v3(0.19, 0.05, 0.46) * satSzPv, "sphere", Enum.Material.Neon, 0.10, 2, cfAng(0, pa, 0) * cfAng(0.92, 0, 0) * cfNew(0, 0, -0.28 * satSzPv))
+                                end
+                            elseif satShapePv == "Clover" then
+                                addPvSub(list, v3(0.20, 0.18, 0.20) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew())
                                 for k = 1, 4 do
                                     local pa = (k - 1) * (math.pi * 0.5)
-                                    addPvSub(list, v3(0.14, 0.14, 0.68) * satSzPv, "wedge", Enum.Material.Neon, 0.06, 1, cfAng(0, pa, 0) * cfNew(0, 0, -0.42 * satSzPv))
-                                    addPvSub(list, v3(0.09, 0.09, 0.44) * satSzPv, "wedge", Enum.Material.Neon, 0.10, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0, -0.30 * satSzPv))
+                                    addPvSub(list, v3(0.28, 0.05, 0.50) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, pa, 0) * cfAng(0.14, 0, 0) * cfNew(0, 0, -0.34 * satSzPv) * cfAng(0, 0.30, 0))
+                                    addPvSub(list, v3(0.28, 0.05, 0.50) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, pa, 0) * cfAng(0.14, 0, 0) * cfNew(0, 0, -0.34 * satSzPv) * cfAng(0, -0.30, 0))
+                                    addPvSub(list, v3(0.07, 0.07, 0.07) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.08, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0.05 * satSzPv, -0.42 * satSzPv))
+                                end
+                                addPvSub(list, v3(0.06, 0.05, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 2, cfNew(0, -0.02 * satSzPv, 0.27 * satSzPv) * cfAng(0.28, 0.22, 0))
+                            else -- Star
+                                addPvSub(list, v3(0.24, 0.24, 0.24) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.03, 3, cfNew())
+                                for k = 1, 4 do
+                                    local pa = (k - 1) * (math.pi * 0.5)
+                                    addPvSub(list, v3(0.14, 0.10, 0.74) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 1, cfAng(0, pa, 0) * cfNew(0, 0, -0.36 * satSzPv))
+                                    addPvSub(list, v3(0.09, 0.08, 0.46) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0, -0.25 * satSzPv))
                                 end
                             end
                             fxSatMeta[i] = list
@@ -11020,21 +11506,21 @@ Library, SaveManager = (function()
             function box:AddToggle(idx, o)
                 o = o or {}
                 local val = o.Default and true or false
-                local row = mk("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 24),
+                local row = regTheme(mk("TextButton", {
+                    Size = UDim2.new(1, 0, 0, 25),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = 1,
                     Text = "",
                     AutoButtonColor = false,
                     ZIndex = 6,
-                }, parentContainer)
-                corner(row, 4)
-                pad(row, 3, 3, 2, 2)
-                mk("UISizeConstraint", { MinSize = v2(0, 24) }, row)
+                }, parentContainer), "BackgroundColor3", "CtrlBg")
+                corner(row, 6)
+                pad(row, 4, 4, 2, 2)
+                mk("UISizeConstraint", { MinSize = v2(0, 25) }, row)
                 local lbl = mk("TextLabel", {
                     Position = UDim2.fromOffset(0, 0),
-                    Size = UDim2.new(1, -38, 0, 20),
+                    Size = UDim2.new(1, -40, 0, 20),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     Font = F_MED,
@@ -11048,45 +11534,55 @@ Library, SaveManager = (function()
                 local sw = mk("Frame", {
                     AnchorPoint = v2(1, 0.5),
                     Position = UDim2.new(1, 0, 0.5, 0),
-                    Size = UDim2.fromOffset(30, 16),
-                    BackgroundColor3 = val and TH.Accent or TH.BorderStrong,
+                    Size = UDim2.fromOffset(32, 17),
+                    BackgroundColor3 = val and TH.Accent or TH.CtrlBg,
+                    BackgroundTransparency = val and 0.08 or 0.16,
                     BorderSizePixel = 0,
                     ZIndex = 7,
                 }, row)
                 corner(sw, 99)
+                local swSt = glassStroke(sw, "custom", 1, val and 0.15 or 0.12)
+                swSt.Color = val and TH.Accent or TH.BorderStrong
+                glassFill(sw, true)
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0, 0.5),
-                    Position = UDim2.new(0, val and 16 or 2, 0.5, 0),
-                    Size = UDim2.fromOffset(12, 12),
+                    Position = UDim2.new(0, val and 17 or 2, 0.5, 0),
+                    Size = UDim2.fromOffset(13, 13),
                     BackgroundColor3 = WHITE,
                     BorderSizePixel = 0,
                     ZIndex = 8,
                 }, sw)
                 corner(knob, 99)
+                stroke(knob, rgb(12, 16, 26), 1, 0.72)
 
                 local obj = { Value = val, _cbs = {} }
                 local function refresh(animate)
-                    tw(sw, 0.16, { BackgroundColor3 = obj.Value and TH.Accent or TH.BorderStrong })
+                    tw(sw, 0.16, { BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg, BackgroundTransparency = obj.Value and 0.08 or 0.16 })
+                    tw(swSt, 0.16, { Color = obj.Value and TH.Accent or TH.BorderStrong })
                     if animate then
                         knob.Size = UDim2.fromOffset(15, 11)
-                        twS(knob, 0.22, Enum.EasingStyle.Back, { Position = UDim2.new(0, obj.Value and 16 or 2, 0.5, 0), Size = UDim2.fromOffset(12, 12) })
+                        twS(knob, 0.22, Enum.EasingStyle.Back, { Position = UDim2.new(0, obj.Value and 17 or 2, 0.5, 0), Size = UDim2.fromOffset(13, 13) })
                     else
-                        knob.Position = UDim2.new(0, obj.Value and 16 or 2, 0.5, 0)
-                        knob.Size = UDim2.fromOffset(12, 12)
+                        knob.Position = UDim2.new(0, obj.Value and 17 or 2, 0.5, 0)
+                        knob.Size = UDim2.fromOffset(13, 13)
                     end
                     tw(lbl, 0.14, { TextColor3 = obj.Value and TH.Text or TH.SubText })
                 end
                 tinsert(lib._accentRefs, {
-                    inst = sw, prop = "BackgroundColor3", kind = "custom",
+                    fn = function()
+                        if sw and sw.Parent then
+                            sw.BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg
+                            swSt.Color = obj.Value and TH.Accent or TH.BorderStrong
+                        end
+                    end,
                 })
-                local acIdx = #lib._accentRefs
-                lib._accentRefs[acIdx] = setmetatable({}, {
-                    __index = function(_, k)
-                        if k == "inst" then return sw end
-                        if k == "prop" then return "BackgroundColor3" end
-                        if k == "kind" then return obj.Value and "solid" or "ignore" end
+                regThemeFn(function()
+                    if lbl and lbl.Parent then lbl.TextColor3 = obj.Value and TH.Text or TH.SubText end
+                    if sw and sw.Parent then
+                        sw.BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg
+                        swSt.Color = obj.Value and TH.Accent or TH.BorderStrong
                     end
-                })
+                end)
 
                 function obj:OnChanged(fn) tinsert(obj._cbs, fn) end
                 function obj:SetValue(nv)
@@ -11098,7 +11594,7 @@ Library, SaveManager = (function()
                     for _, fn in ipairs(obj._cbs) do pcall(fn, nv) end
                 end
                 conn(row.MouseEnter, function()
-                    tw(row, 0.12, { BackgroundTransparency = 0.42 })
+                    tw(row, 0.12, { BackgroundTransparency = 0.52 })
                     tw(lbl, 0.12, { Position = UDim2.fromOffset(3, 0) })
                 end)
                 conn(row.MouseLeave, function()
@@ -11126,13 +11622,13 @@ Library, SaveManager = (function()
                 local val = clamp(tonumber(o.Default) or mn, mn, mx)
 
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 34),
+                    Size = UDim2.new(1, 0, 0, 36),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
-                mk("TextLabel", {
+                regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 0),
-                    Size = UDim2.new(1, -56, 0, 15),
+                    Size = UDim2.new(1, -56, 0, 16),
                     BackgroundTransparency = 1,
                     Font = F_MED,
                     TextSize = 12,
@@ -11141,59 +11637,68 @@ Library, SaveManager = (function()
                     TextTruncate = Enum.TextTruncate.AtEnd,
                     Text = tostring(o.Text or idx),
                     ZIndex = 7,
-                }, wrap)
-                local valBox = mk("TextBox", {
+                }, wrap), "TextColor3", "Text")
+                local valBox = regTheme(regTheme(regTheme(mk("TextBox", {
                     AnchorPoint = v2(1, 0),
                     Position = UDim2.new(1, -2, 0, 0),
-                    Size = UDim2.fromOffset(48, 16),
+                    Size = UDim2.fromOffset(48, 17),
                     BackgroundColor3 = TH.CtrlBg,
+                    BackgroundTransparency = TH.CtrlAlpha,
                     Font = F_MONO,
                     TextSize = 10,
                     TextColor3 = TH.Text,
                     Text = fmtVal(val),
                     ClearTextOnFocus = false,
                     ZIndex = 7,
-                }, wrap)
-                corner(valBox, 4)
-                local valBoxStroke = stroke(valBox, TH.Border, 1, 0)
+                }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
+                corner(valBox, 5)
+                local valBoxStroke = glassStroke(valBox, "BorderStrong", 1, 0.16)
+                glassFill(valBox, true)
 
                 local hit = mk("TextButton", {
-                    Position = UDim2.fromOffset(2, 18),
-                    Size = UDim2.new(1, -4, 0, 14),
+                    Position = UDim2.fromOffset(2, 19),
+                    Size = UDim2.new(1, -4, 0, 16),
                     BackgroundTransparency = 1,
                     Text = "",
                     AutoButtonColor = false,
                     ZIndex = 7,
                 }, wrap)
-                local track = mk("Frame", {
+                local track = regTheme(regTheme(mk("Frame", {
                     AnchorPoint = v2(0, 0.5),
                     Position = UDim2.fromScale(0, 0.5),
-                    Size = UDim2.new(1, 0, 0, 4),
+                    Size = UDim2.new(1, 0, 0, 6),
                     BackgroundColor3 = TH.CtrlBg,
+                    BackgroundTransparency = TH.CtrlAlpha,
                     BorderSizePixel = 0,
                     ZIndex = 7,
-                }, hit)
+                }, hit), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
                 corner(track, 99)
-                stroke(track, TH.Border, 1, 0.25)
+                glassStroke(track, "BorderStrong", 1, 0.22)
+                glassFill(track, true)
                 local fill = mk("Frame", {
                     Name = "NoPanelBg",
                     Size = UDim2.fromScale(0.5, 1),
                     BackgroundColor3 = TH.Accent,
+                    BackgroundTransparency = 0.08,
                     BorderSizePixel = 0,
                     ZIndex = 8,
                 }, track)
                 corner(fill, 99)
                 regAccent(fill, "BackgroundColor3", "solid")
+                mk("UIGradient", {
+                    Rotation = 90,
+                    Color = ColorSequence.new(WHITE, rgb(198, 212, 238)),
+                }, fill)
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0.5, 0.5),
                     Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromOffset(10, 10),
+                    Size = UDim2.fromOffset(12, 12),
                     BackgroundColor3 = WHITE,
                     BorderSizePixel = 0,
                     ZIndex = 9,
                 }, track)
                 corner(knob, 99)
-                stroke(knob, TH.Accent, 1.5, 0)
+                stroke(knob, TH.Accent, 1.5, 0.1)
                 regAccent(knob:FindFirstChildWhichIsA("UIStroke"), "Color", "solid")
 
                 local obj = { Value = val, Min = mn, Max = mx, _cbs = {} }
@@ -11221,13 +11726,13 @@ Library, SaveManager = (function()
                     local p = clamp((px - ax) / aw, 0, 1)
                     obj:SetValue(mn + (mx - mn) * p)
                 end
-                conn(hit.MouseEnter, function() twS(knob, 0.16, Enum.EasingStyle.Back, { Size = UDim2.fromOffset(13, 13) }) end)
-                conn(hit.MouseLeave, function() if not dragging then tw(knob, 0.14, { Size = UDim2.fromOffset(10, 10) }) end end)
+                conn(hit.MouseEnter, function() twS(knob, 0.16, Enum.EasingStyle.Back, { Size = UDim2.fromOffset(14, 14) }) end)
+                conn(hit.MouseLeave, function() if not dragging then tw(knob, 0.14, { Size = UDim2.fromOffset(12, 12) }) end end)
                 conn(hit.InputBegan, function(inp)
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                         dragging = true
-                        twS(knob, 0.14, Enum.EasingStyle.Back, { Size = UDim2.fromOffset(13, 13) })
-                        tw(valBoxStroke, 0.12, { Color = TH.Accent })
+                        twS(knob, 0.14, Enum.EasingStyle.Back, { Size = UDim2.fromOffset(14, 14) })
+                        tw(valBoxStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 })
                         updateFromX(inp.Position.X)
                     end
                 end)
@@ -11239,8 +11744,8 @@ Library, SaveManager = (function()
                 conn(UIS.InputEnded, function(inp)
                     if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) and dragging then
                         dragging = false
-                        tw(knob, 0.14, { Size = UDim2.fromOffset(10, 10) })
-                        tw(valBoxStroke, 0.14, { Color = TH.Border })
+                        tw(knob, 0.14, { Size = UDim2.fromOffset(12, 12) })
+                        tw(valBoxStroke, 0.14, { Color = TH.BorderStrong, Transparency = 0.16 })
                     end
                 end)
                 conn(valBox.FocusLost, function()
@@ -11258,11 +11763,11 @@ Library, SaveManager = (function()
                 local vals = o.Values or {}
                 local val = o.Default ~= nil and o.Default or vals[1] or ""
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 41),
+                    Size = UDim2.new(1, 0, 0, 42),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
-                mk("TextLabel", {
+                regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 0),
                     Size = UDim2.new(1, -4, 0, 15),
                     BackgroundTransparency = 1,
@@ -11273,18 +11778,20 @@ Library, SaveManager = (function()
                     TextTruncate = Enum.TextTruncate.AtEnd,
                     Text = tostring(o.Text or idx),
                     ZIndex = 7,
-                }, wrap)
-                local btn = mk("TextButton", {
+                }, wrap), "TextColor3", "Text")
+                local btn = regTheme(regTheme(mk("TextButton", {
                     Position = UDim2.fromOffset(2, 17),
-                    Size = UDim2.new(1, -4, 0, 23),
+                    Size = UDim2.new(1, -4, 0, 24),
                     BackgroundColor3 = TH.CtrlBg,
+                    BackgroundTransparency = TH.CtrlAlpha,
                     Text = "",
                     AutoButtonColor = false,
                     ZIndex = 7,
-                }, wrap)
-                corner(btn, 5)
-                local bStroke = stroke(btn, TH.Border, 1, 0)
-                local valLbl = mk("TextLabel", {
+                }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
+                corner(btn, 6)
+                local bStroke = glassStroke(btn, "BorderStrong", 1, 0.16)
+                glassFill(btn, true)
+                local valLbl = regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(8, 0),
                     Size = UDim2.new(1, -26, 1, 0),
                     BackgroundTransparency = 1,
@@ -11295,8 +11802,8 @@ Library, SaveManager = (function()
                     TextTruncate = Enum.TextTruncate.AtEnd,
                     Text = tostring(val or ""),
                     ZIndex = 8,
-                }, btn)
-                local arrowLbl = mk("TextLabel", {
+                }, btn), "TextColor3", "Text")
+                local arrowLbl = regTheme(mk("TextLabel", {
                     AnchorPoint = v2(1, 0.5),
                     Position = UDim2.new(1, -7, 0.5, 0),
                     Size = UDim2.fromOffset(12, 12),
@@ -11306,7 +11813,7 @@ Library, SaveManager = (function()
                     TextColor3 = TH.SubText,
                     Text = "▾",
                     ZIndex = 8,
-                }, btn)
+                }, btn), "TextColor3", "SubText")
 
                 local obj = { Value = val, Values = vals, _cbs = {} }
                 function obj:OnChanged(fn) tinsert(obj._cbs, fn) end
@@ -11320,8 +11827,14 @@ Library, SaveManager = (function()
                     for _, fn in ipairs(obj._cbs) do pcall(fn, nv) end
                 end
 
-                conn(btn.MouseEnter, function() tw(bStroke, 0.10, { Color = TH.BorderStrong }) tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover }) end)
-                conn(btn.MouseLeave, function() tw(bStroke, 0.10, { Color = TH.Border }) tw(btn, 0.10, { BackgroundColor3 = TH.CtrlBg }) end)
+                conn(btn.MouseEnter, function()
+                    tw(bStroke, 0.10, { Color = TH.Accent, Transparency = 0.06 })
+                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = max(0.05, TH.CtrlAlpha - 0.08) })
+                end)
+                conn(btn.MouseLeave, function()
+                    tw(bStroke, 0.10, { Color = TH.BorderStrong, Transparency = 0.16 })
+                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
+                end)
                 conn(btn.MouseButton1Click, function()
                     if activePopup and activePopup.Name == "Drop_" .. idx then
                         closeActivePopup()
@@ -11365,8 +11878,8 @@ Library, SaveManager = (function()
                         Name = "Drop_" .. idx,
                         Position = UDim2.fromOffset(px, py),
                         Size = UDim2.fromOffset(bs.X, max(24, listH - 10)),
-                        BackgroundColor3 = TH.CardBg,
-                        BackgroundTransparency = 0,
+                        BackgroundColor3 = TH.DropBg,
+                        BackgroundTransparency = 0.05,
                         Active = true,
                         ScrollingEnabled = scrollable,
                         ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -11378,8 +11891,9 @@ Library, SaveManager = (function()
                         ClipsDescendants = true,
                         ZIndex = 76,
                     }, overlay)
-                    corner(pop, 6)
-                    stroke(pop, TH.BorderStrong, 1, 0)
+                    corner(pop, 7)
+                    glassStroke(pop, "custom", 1, 0.10)
+                    glassFill(pop, false)
                     pad(pop, 4, scrollable and 10 or 4, 4, 4)
                     mk("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, pop)
                     twS(pop, 0.16, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(bs.X, listH) })
@@ -11398,8 +11912,8 @@ Library, SaveManager = (function()
                         if isCur then curIdx = iVal end
                         local opt = mk("TextButton", {
                             Size = UDim2.new(1, 0, 0, itemH),
-                            BackgroundColor3 = isCur and TH.AccentSoft or TH.CardBg,
-                            BackgroundTransparency = isCur and 0 or 1,
+                            BackgroundColor3 = isCur and TH.AccentSoft or TH.CtrlHover,
+                            BackgroundTransparency = isCur and 0.10 or 1,
                             Font = isCur and F_BOLD or F_REG,
                             TextSize = 11,
                             TextColor3 = isCur and TH.Accent or TH.Text,
@@ -11410,9 +11924,9 @@ Library, SaveManager = (function()
                             LayoutOrder = iVal,
                             ZIndex = 77,
                         }, pop)
-                        corner(opt, 4)
+                        corner(opt, 5)
                         conn(opt.MouseEnter, function()
-                            if vItem ~= obj.Value then tw(opt, 0.08, { BackgroundTransparency = 0, BackgroundColor3 = TH.CtrlBg }) end
+                            if vItem ~= obj.Value then tw(opt, 0.08, { BackgroundTransparency = 0.22, BackgroundColor3 = TH.CtrlHover }) end
                         end)
                         conn(opt.MouseLeave, function()
                             if vItem ~= obj.Value then tw(opt, 0.08, { BackgroundTransparency = 1 }) end
@@ -11460,11 +11974,11 @@ Library, SaveManager = (function()
                 o = o or {}
                 local val = tostring(o.Default or "")
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 41),
+                    Size = UDim2.new(1, 0, 0, 42),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
-                mk("TextLabel", {
+                regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 0),
                     Size = UDim2.new(1, -4, 0, 15),
                     BackgroundTransparency = 1,
@@ -11475,16 +11989,18 @@ Library, SaveManager = (function()
                     TextTruncate = Enum.TextTruncate.AtEnd,
                     Text = tostring(o.Text or idx),
                     ZIndex = 7,
-                }, wrap)
-                local tbWrap = mk("Frame", {
+                }, wrap), "TextColor3", "Text")
+                local tbWrap = regTheme(regTheme(mk("Frame", {
                     Position = UDim2.fromOffset(2, 17),
-                    Size = UDim2.new(1, -4, 0, 23),
+                    Size = UDim2.new(1, -4, 0, 24),
                     BackgroundColor3 = TH.CtrlBg,
+                    BackgroundTransparency = TH.CtrlAlpha,
                     ZIndex = 7,
-                }, wrap)
-                corner(tbWrap, 5)
-                local tStroke = stroke(tbWrap, TH.Border, 1, 0)
-                local tb = mk("TextBox", {
+                }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
+                corner(tbWrap, 6)
+                local tStroke = glassStroke(tbWrap, "BorderStrong", 1, 0.16)
+                glassFill(tbWrap, true)
+                local tb = regTheme(regTheme(mk("TextBox", {
                     Position = UDim2.fromOffset(8, 0),
                     Size = UDim2.new(1, -16, 1, 0),
                     BackgroundTransparency = 1,
@@ -11497,7 +12013,7 @@ Library, SaveManager = (function()
                     ClearTextOnFocus = false,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     ZIndex = 8,
-                }, tbWrap)
+                }, tbWrap), "TextColor3", "Text"), "PlaceholderColor3", "Muted")
 
                 local obj = { Value = val, _cbs = {} }
                 function obj:OnChanged(fn) tinsert(obj._cbs, fn) end
@@ -11508,9 +12024,9 @@ Library, SaveManager = (function()
                     if o.Callback then o.Callback(nv) end
                     for _, fn in ipairs(obj._cbs) do pcall(fn, nv) end
                 end
-                conn(tb.Focused, function() tw(tStroke, 0.12, { Color = TH.Accent }) end)
+                conn(tb.Focused, function() tw(tStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 }) end)
                 conn(tb.FocusLost, function()
-                    tw(tStroke, 0.12, { Color = TH.Border })
+                    tw(tStroke, 0.12, { Color = TH.BorderStrong, Transparency = 0.16 })
                     if o.Finished ~= false then obj:SetValue(tb.Text) end
                 end)
                 if o.Finished == false then
@@ -11526,9 +12042,10 @@ Library, SaveManager = (function()
 
             function box:AddButton(o)
                 o = o or {}
-                local btn = mk("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 26),
+                local btn = regTheme(regTheme(regTheme(mk("TextButton", {
+                    Size = UDim2.new(1, 0, 0, 27),
                     BackgroundColor3 = TH.CtrlBg,
+                    BackgroundTransparency = TH.CtrlAlpha,
                     Font = F_MED,
                     TextSize = 12,
                     TextColor3 = TH.Text,
@@ -11536,17 +12053,18 @@ Library, SaveManager = (function()
                     Text = tostring(o.Text or "Button"),
                     AutoButtonColor = false,
                     ZIndex = 7,
-                }, parentContainer)
-                corner(btn, 5)
-                local st = stroke(btn, TH.Border, 1, 0)
+                }, parentContainer), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
+                corner(btn, 6)
+                local st = glassStroke(btn, "BorderStrong", 1, 0.16)
+                glassFill(btn, true)
                 local bScale = mk("UIScale", { Scale = 1 }, btn)
                 conn(btn.MouseEnter, function()
-                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlHover })
-                    tw(st, 0.12, { Color = TH.Accent })
+                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = max(0.05, TH.CtrlAlpha - 0.08) })
+                    tw(st, 0.12, { Color = TH.Accent, Transparency = 0.04 })
                 end)
                 conn(btn.MouseLeave, function()
-                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlBg })
-                    tw(st, 0.12, { Color = TH.Border })
+                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
+                    tw(st, 0.12, { Color = TH.BorderStrong, Transparency = 0.16 })
                 end)
                 conn(btn.MouseButton1Click, function()
                     bScale.Scale = 0.96
@@ -11565,7 +12083,7 @@ Library, SaveManager = (function()
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
-                local lbl = mk("TextLabel", {
+                local lbl = regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 1),
                     Size = UDim2.new(1, -4, 0, 18),
                     AutomaticSize = Enum.AutomaticSize.Y,
@@ -11577,7 +12095,7 @@ Library, SaveManager = (function()
                     TextWrapped = doesWrap and true or false,
                     Text = tostring(text or ""),
                     ZIndex = 7,
-                }, row)
+                }, row), "TextColor3", doesWrap and "SubText" or "Text")
 
                 local lObj = {}
                 function lObj:SetText(nt) lbl.Text = tostring(nt or "") end
@@ -11596,8 +12114,8 @@ Library, SaveManager = (function()
                         AutoButtonColor = false,
                         ZIndex = 7,
                     }, row)
-                    corner(swatch, 4)
-                    local swStroke = stroke(swatch, TH.BorderStrong, 1, 0)
+                    corner(swatch, 5)
+                    local swStroke = glassStroke(swatch, "BorderStrong", 1, 0.10)
                     conn(swatch.MouseEnter, function() tw(swStroke, 0.10, { Color = TH.Accent }) end)
                     conn(swatch.MouseLeave, function() tw(swStroke, 0.10, { Color = TH.BorderStrong }) end)
 
@@ -11631,13 +12149,14 @@ Library, SaveManager = (function()
                             Name = "Col_" .. idx,
                             Position = UDim2.fromOffset(px, py),
                             Size = UDim2.fromOffset(216, 198),
-                            BackgroundColor3 = TH.CardBg,
-                            BackgroundTransparency = 0,
+                            BackgroundColor3 = TH.DropBg,
+                            BackgroundTransparency = 0.05,
                             Active = true,
                             ZIndex = 75,
                         }, overlay)
-                        corner(pop, 6)
-                        stroke(pop, TH.BorderStrong, 1, 0)
+                        corner(pop, 8)
+                        glassStroke(pop, "custom", 1, 0.10)
+                        glassFill(pop, false)
                         local colScale = mk("UIScale", { Scale = 0.96 }, pop)
                         tw(colScale, 0.12, { Scale = 1 })
                         popupBackdrop.Visible = true
@@ -11709,13 +12228,14 @@ Library, SaveManager = (function()
                             BackgroundColor3 = cObj.Value,
                             ZIndex = 76,
                         }, pop)
-                        corner(prevSw, 4)
+                        corner(prevSw, 5)
                         stroke(prevSw, TH.BorderStrong, 1, 0)
 
                         local hexBox = mk("TextBox", {
                             Position = UDim2.fromOffset(48, 162),
                             Size = UDim2.fromOffset(156, 24),
                             BackgroundColor3 = TH.CtrlBg,
+                            BackgroundTransparency = TH.CtrlAlpha,
                             Font = F_MONO,
                             TextSize = 11,
                             TextColor3 = TH.Text,
@@ -11723,8 +12243,8 @@ Library, SaveManager = (function()
                             ClearTextOnFocus = false,
                             ZIndex = 76,
                         }, pop)
-                        corner(hexBox, 4)
-                        stroke(hexBox, TH.Border, 1, 0)
+                        corner(hexBox, 5)
+                        stroke(hexBox, TH.BorderStrong, 1, 0.16)
 
                         local function applyHSV()
                             local nc = hsv(ch, cs, cv)
@@ -11786,20 +12306,22 @@ Library, SaveManager = (function()
                     lbl.Size = UDim2.new(1, -68, 0, 18)
                     lbl.TextWrapped = true
                     local curKey = tostring(ko.Default or "None")
-                    local kbBtn = mk("TextButton", {
+                    local kbBtn = regTheme(regTheme(regTheme(mk("TextButton", {
                         AnchorPoint = v2(1, 0.5),
                         Position = UDim2.new(1, -2, 0.5, 0),
-                        Size = UDim2.fromOffset(60, 17),
+                        Size = UDim2.fromOffset(60, 18),
                         BackgroundColor3 = TH.CtrlBg,
+                        BackgroundTransparency = TH.CtrlAlpha,
                         Font = F_MONO,
                         TextSize = 10,
                         TextColor3 = TH.Text,
                         Text = curKey,
                         AutoButtonColor = false,
                         ZIndex = 7,
-                    }, row)
-                    corner(kbBtn, 4)
-                    local kStroke = stroke(kbBtn, TH.Border, 1, 0)
+                    }, row), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
+                    corner(kbBtn, 5)
+                    local kStroke = glassStroke(kbBtn, "BorderStrong", 1, 0.16)
+                    glassFill(kbBtn, true)
 
                     local kObj = { Value = curKey, Mode = ko.Mode or "Toggle", _cbs = {} }
                     function kObj:OnChanged(fn) tinsert(kObj._cbs, fn) end
@@ -11815,8 +12337,8 @@ Library, SaveManager = (function()
                     end
 
                     local listening = false
-                    conn(kbBtn.MouseEnter, function() if not listening then tw(kbBtn, 0.10, { BackgroundColor3 = TH.CtrlHover }) end end)
-                    conn(kbBtn.MouseLeave, function() if not listening then tw(kbBtn, 0.10, { BackgroundColor3 = TH.CtrlBg }) end end)
+                    conn(kbBtn.MouseEnter, function() if not listening then tw(kbBtn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = max(0.05, TH.CtrlAlpha - 0.08) }) tw(kStroke, 0.10, { Color = TH.Accent }) end end)
+                    conn(kbBtn.MouseLeave, function() if not listening then tw(kbBtn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha }) tw(kStroke, 0.10, { Color = TH.BorderStrong }) end end)
                     conn(kbBtn.MouseButton1Click, function()
                         if listening then return end
                         if lib._cancelKeyListen then pcall(lib._cancelKeyListen) end
@@ -11830,8 +12352,8 @@ Library, SaveManager = (function()
                             if waitConn then pcall(function() waitConn:Disconnect() end) waitConn = nil end
                             lib._cancelKeyListen = nil
                             listening = false
-                            tw(kStroke, 0.12, { Color = TH.Border })
-                            tw(kbBtn, 0.12, { BackgroundColor3 = TH.CtrlBg })
+                            tw(kStroke, 0.12, { Color = TH.BorderStrong })
+                            tw(kbBtn, 0.12, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
                             if newK ~= nil then
                                 kObj:SetValue(newK)
                             else
@@ -11897,7 +12419,7 @@ Library, SaveManager = (function()
             local order = #win._tabs + 1
             if order == 1 or order == 5 or order == 7 then
                 local secTxt = (order == 1 and "ВИЗУАЛЫ") or (order == 5 and "МИР И ПОИСК") or "СИСТЕМА"
-                mk("TextLabel", {
+                regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 18),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
@@ -11907,7 +12429,7 @@ Library, SaveManager = (function()
                     Text = "  " .. secTxt,
                     LayoutOrder = order * 10 - 5,
                     ZIndex = 6,
-                }, tabScroll)
+                }, tabScroll), "TextColor3", "Muted")
             end
 
             local btn = mk("TextButton", {
@@ -11919,7 +12441,8 @@ Library, SaveManager = (function()
                 LayoutOrder = order * 10,
                 ZIndex = 6,
             }, tabScroll)
-            corner(btn, 5)
+            corner(btn, 6)
+            local btnStroke = stroke(btn, TH.Border, 1, 1)
 
             local bar = mk("Frame", {
                 AnchorPoint = v2(0, 0.5),
@@ -11950,7 +12473,7 @@ Library, SaveManager = (function()
                 ZIndex = 7,
             }, btn)
 
-            local page = mk("ScrollingFrame", {
+            local page = regTheme(mk("ScrollingFrame", {
                 Size = UDim2.fromScale(1, 1),
                 BackgroundTransparency = 1,
                 ScrollBarThickness = 3,
@@ -11962,7 +12485,7 @@ Library, SaveManager = (function()
                 BorderSizePixel = 0,
                 Visible = false,
                 ZIndex = 4,
-            }, pagesHolder)
+            }, pagesHolder), "ScrollBarImageColor3", "BorderStrong")
             pad(page, 10, 10, 10, 10)
 
             local leftCol = mk("Frame", {
@@ -11993,7 +12516,7 @@ Library, SaveManager = (function()
             conn(rightCol:GetPropertyChangedSignal("AbsoluteSize"), syncPageCanvas)
             task.defer(syncPageCanvas)
 
-            local tabObj = { name = name, btn = btn, bar = bar, lbl = lbl, icon = ic, iconScale = iconScale, page = page, leftCol = leftCol, rightCol = rightCol }
+            local tabObj = { name = name, btn = btn, btnStroke = btnStroke, bar = bar, lbl = lbl, icon = ic, iconScale = iconScale, page = page, leftCol = leftCol, rightCol = rightCol }
             tinsert(win._tabs, tabObj)
 
             conn(btn.MouseEnter, function()
@@ -12011,26 +12534,28 @@ Library, SaveManager = (function()
             conn(btn.MouseButton1Click, function() selectTab(tabObj) end)
 
             local function addGroupbox(colFrame, title)
-                local card = mk("Frame", {
+                local card = regTheme(mk("Frame", {
                     Name = "PanelBg",
                     Size = UDim2.new(1, 0, 0, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = TH.CardBg,
-                    BackgroundTransparency = 0.02,
+                    BackgroundTransparency = TH.CardAlpha,
                     ZIndex = 5,
-                }, colFrame)
-                corner(card, 7)
-                local cst = stroke(card, TH.Border, 1, 0)
-                conn(card.MouseEnter, function() tw(cst, 0.14, { Color = TH.BorderStrong }) end)
-                conn(card.MouseLeave, function() tw(cst, 0.14, { Color = TH.Border }) end)
-                local hdr = mk("Frame", {
+                }, colFrame), "BackgroundColor3", "CardBg")
+                corner(card, 8)
+                local cst = glassStroke(card, "Border", 1, 0.16)
+                glassFill(card, false)
+                conn(card.MouseEnter, function() tw(cst, 0.14, { Color = TH.BorderStrong, Transparency = 0.08 }) end)
+                conn(card.MouseLeave, function() tw(cst, 0.14, { Color = TH.Border, Transparency = 0.16 }) end)
+                local hdr = regTheme(mk("Frame", {
                     Name = "CardHdr",
                     Size = UDim2.new(1, 0, 0, 28),
                     BackgroundColor3 = TH.CardHead,
-                    BackgroundTransparency = 0.45,
+                    BackgroundTransparency = 0.36,
                     ZIndex = 6,
-                }, card)
-                corner(hdr, 7)
+                }, card), "BackgroundColor3", "CardHead")
+                corner(hdr, 8)
+                glassFill(hdr, false)
                 local hdrPill = mk("Frame", {
                     Name = "NoPanelBg",
                     AnchorPoint = v2(0, 0.5),
@@ -12042,14 +12567,15 @@ Library, SaveManager = (function()
                 }, hdr)
                 corner(hdrPill, 99)
                 regAccent(hdrPill, "BackgroundColor3", "solid")
-                mk("Frame", {
+                regTheme(mk("Frame", {
                     Position = UDim2.new(0, 0, 1, -1),
                     Size = UDim2.new(1, 0, 0, 1),
                     BackgroundColor3 = TH.Border,
+                    BackgroundTransparency = 0.28,
                     BorderSizePixel = 0,
                     ZIndex = 7,
-                }, hdr)
-                mk("TextLabel", {
+                }, hdr), "BackgroundColor3", "Border")
+                regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(17, 0),
                     Size = UDim2.new(1, -24, 1, 0),
                     BackgroundTransparency = 1,
@@ -12059,7 +12585,7 @@ Library, SaveManager = (function()
                     TextXAlignment = Enum.TextXAlignment.Left,
                     Text = tostring(title),
                     ZIndex = 7,
-                }, hdr)
+                }, hdr), "TextColor3", "Text")
                 local body = mk("Frame", {
                     Position = UDim2.fromOffset(0, 28),
                     Size = UDim2.new(1, 0, 0, 0),
@@ -12283,19 +12809,25 @@ local UiBg = (function()
     local UiBg = {}
     local TweenSvc = game:GetService("TweenService")
     local SCALE_MODES = {
+        ["Smart Cover"] = Enum.ScaleType.Stretch,
         Crop = Enum.ScaleType.Crop,
         Stretch = Enum.ScaleType.Stretch,
         Fit = Enum.ScaleType.Fit,
         Tile = Enum.ScaleType.Tile,
     }
+    local ALIGN_Y = {
+        ["Верх (Лица)"] = 0.14,
+        ["Центр"] = 0.50,
+        ["Низ"] = 0.86,
+    }
     local BG_ROOT = "glupost_hub"
     local BG_DIR = "glupost_hub/backgrounds"
     local CACHE_EXTS = { ".png", ".jpg", ".jpeg", ".webp", ".gif" }
 
-    local screenGuiRef, mainFrameRef, bgLayer, bgWash, bgWashGrad
-    local bgAnimConn
-    local lastShownAsset, lastTargetTransp = nil, nil
-    local origTransp = {}
+    local screenGuiRef, mainFrameRef, bgLayer, bgImg, bgWash, bgWashGrad
+    local bgAnimConn, bgSizeConn
+    local lastShownAsset, lastTargetTransp, lastSourceKey = nil, nil, nil
+    local origTransp, keyDims = {}, {}
     local urlAssetCache, urlPending, urlFailed = {}, {}, {}
     local erisUrls = {}
     local erisFetchFailedAt = 0
@@ -12318,12 +12850,96 @@ local UiBg = (function()
         return isfolder(BG_DIR)
     end
 
+    local function diskKeyFor(key)
+        if type(key) == "string" and key:match("^eris:") then
+            return "eris_hd:" .. key
+        end
+        return key
+    end
+
     local function hashUrl(u)
         local h = 5381
         for i = 1, #u do
             h = ((h * 131) + string.byte(u, i)) % 4294967296
         end
         return string.format("%08x", floor(h))
+    end
+
+    local function parseImageDims(bytes)
+        if type(bytes) ~= "string" or #bytes < 24 then return nil end
+        local b1, b2, b3, b4 = string.byte(bytes, 1, 4)
+        -- PNG (IHDR at bytes 17..24)
+        if b1 == 137 and b2 == 80 and b3 == 78 and b4 == 71 then
+            local w1, w2, w3, w4, h1, h2, h3, h4 = string.byte(bytes, 17, 24)
+            if h4 then
+                local w = ((w1 * 256 + w2) * 256 + w3) * 256 + w4
+                local h = ((h1 * 256 + h2) * 256 + h3) * 256 + h4
+                if w > 0 and h > 0 and w < 32768 and h < 32768 then return w, h end
+            end
+            return nil
+        end
+        -- GIF (little-endian uint16 at bytes 7..10)
+        if bytes:sub(1, 4) == "GIF8" then
+            local w1, w2, h1, h2 = string.byte(bytes, 7, 10)
+            if h2 then
+                local w, h = w1 + w2 * 256, h1 + h2 * 256
+                if w > 0 and h > 0 then return w, h end
+            end
+            return nil
+        end
+        -- WEBP (RIFF....WEBP)
+        if bytes:sub(1, 4) == "RIFF" and bytes:sub(9, 12) == "WEBP" and #bytes >= 30 then
+            local ck = bytes:sub(13, 16)
+            if ck == "VP8X" then
+                local x1, x2, x3, y1, y2, y3 = string.byte(bytes, 25, 30)
+                if y3 then return x1 + x2 * 256 + x3 * 65536 + 1, y1 + y2 * 256 + y3 * 65536 + 1 end
+            elseif ck == "VP8 " and string.byte(bytes, 24) == 157 and string.byte(bytes, 25) == 1 and string.byte(bytes, 26) == 42 then
+                local w1, w2, h1, h2 = string.byte(bytes, 27, 30)
+                if h2 then return (w1 + w2 * 256) % 16384, (h1 + h2 * 256) % 16384 end
+            elseif ck == "VP8L" and string.byte(bytes, 21) == 47 then
+                local d1, d2, d3, d4 = string.byte(bytes, 22, 25)
+                if d4 then
+                    local v = d1 + d2 * 256 + d3 * 65536 + d4 * 16777216
+                    return (v % 16384) + 1, (floor(v / 16384) % 16384) + 1
+                end
+            end
+            return nil
+        end
+        -- JPEG (SOF0..SOF15)
+        if b1 == 255 and b2 == 216 then
+            local i, n = 3, #bytes
+            while i < n do
+                while i <= n and string.byte(bytes, i) ~= 255 do i += 1 end
+                while i <= n and string.byte(bytes, i) == 255 do i += 1 end
+                if i > n then break end
+                local m = string.byte(bytes, i)
+                i += 1
+                if m == 217 or m == 218 then break end
+                if m == 0 or (m >= 208 and m <= 216) then
+                    -- standalone marker
+                else
+                    if i + 1 > n then break end
+                    local s1, s2 = string.byte(bytes, i, i + 1)
+                    local segLen = s1 * 256 + s2
+                    if segLen < 2 then break end
+                    if ((m >= 192 and m <= 195) or (m >= 197 and m <= 199) or (m >= 201 and m <= 203) or (m >= 205 and m <= 207)) and i + 6 <= n then
+                        local h1, h2, w1, w2 = string.byte(bytes, i + 3, i + 6)
+                        local h, w = h1 * 256 + h2, w1 * 256 + w2
+                        if w > 0 and h > 0 then return w, h end
+                    end
+                    i += segLen
+                end
+            end
+        end
+        return nil
+    end
+
+    local function saveDims(cacheKey, assetId, w, h)
+        if w and h and w > 0 and h > 0 then
+            local d = { w = w, h = h }
+            if cacheKey then keyDims[cacheKey] = d end
+            if assetId then keyDims[assetId] = d end
+        end
     end
 
     local function detectImageExt(bytes, url)
@@ -12351,13 +12967,20 @@ local UiBg = (function()
         if urlAssetCache[key] then return urlAssetCache[key] end
         local assetFn = getCustomAssetFn()
         if type(assetFn) ~= "function" or type(isfile) ~= "function" then return nil end
-        local h = hashUrl(key)
+        local h = hashUrl(diskKeyFor(key))
         for _, ext in ipairs(CACHE_EXTS) do
             local path = BG_DIR .. "/" .. h .. ext
             if isfile(path) then
                 local ok, id = pcall(assetFn, path)
                 if ok and type(id) == "string" and id ~= "" then
                     urlAssetCache[key] = id
+                    if not keyDims[key] and type(readfile) == "function" then
+                        local okR, raw = pcall(readfile, path)
+                        if okR and type(raw) == "string" then
+                            local w, hh = parseImageDims(raw)
+                            saveDims(key, id, w, hh)
+                        end
+                    end
                     return id
                 end
             end
@@ -12419,19 +13042,19 @@ local UiBg = (function()
     local function populateErisList()
         if #erisUrls > 0 then return true end
         if erisFetchFailedAt > 0 and clock() - erisFetchFailedAt < 12 then return false end
-        local seen = {}
-        local function addU(raw)
+        local candidates, seen = {}, {}
+        local function addCand(raw, rank)
             local u = normalizeNetUrl(raw)
             if u and not seen[u] then
                 seen[u] = true
-                tinsert(erisUrls, u)
+                tinsert(candidates, { u = u, rank = rank or 0 })
             end
         end
 
-        -- 1) Safebooru SFW solo / general artworks of Eris Greyrat
+        -- 1) Safebooru SFW solo / general HD artworks of Eris Greyrat (prefer landscape / well-framed)
         for _, q in ipairs({
-            "https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+rating:general+solo&limit=24&json=1",
-            "https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+rating:general&limit=24&json=1",
+            "https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+rating:general+solo&limit=40&json=1",
+            "https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+rating:general&limit=40&json=1",
         }) do
             local raw = fetchUrlBytes(q, { ["Accept"] = "application/json" })
             if raw then
@@ -12441,15 +13064,22 @@ local UiBg = (function()
                         if type(post) == "table" then
                             local w = tonumber(post.width) or 0
                             local h = tonumber(post.height) or 0
-                            if w >= 500 or h >= 500 or w == 0 then
-                                addU(post.sample_url or post.file_url)
+                            local ratio = (w > 0 and h > 0) and (w / h) or 1
+                            if (w == 0 or (w >= 650 and h >= 450)) and ratio >= 0.48 and ratio <= 2.8 then
+                                local pick = (w > 0 and w <= 2400 and h <= 2400 and post.file_url) or post.sample_url or post.file_url
+                                local score = tonumber(post.score) or 0
+                                local rank = (ratio >= 1.05 and 100000 or 0) + math.min(w, 2200) * 10 + math.min(score, 400)
+                                addCand(pick, rank)
                             end
                         end
                     end
                 end
             end
-            if #erisUrls >= 4 then break end
+            if #candidates >= 6 then break end
         end
+
+        table.sort(candidates, function(a, b) return a.rank > b.rank end)
+        for _, c in ipairs(candidates) do tinsert(erisUrls, c.u) end
 
         -- 2) AniList Character 88349 (Eris Boreas Greyrat) official portrait fallback
         if #erisUrls == 0 then
@@ -12457,7 +13087,10 @@ local UiBg = (function()
             if rawAL then
                 local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, rawAL)
                 local img = ok and type(data) == "table" and data.data and data.data.Character and data.data.Character.image
-                if img then addU(img.large or img.medium) end
+                if img then
+                    local u = normalizeNetUrl(img.large or img.medium)
+                    if u then tinsert(erisUrls, u) end
+                end
             end
         end
 
@@ -12470,8 +13103,10 @@ local UiBg = (function()
                     for _, ch in ipairs(data.data) do
                         local imgs = type(ch) == "table" and ch.images
                         if imgs then
-                            addU(imgs.jpg and imgs.jpg.image_url)
-                            addU(imgs.webp and imgs.webp.image_url)
+                            local u1 = normalizeNetUrl(imgs.jpg and imgs.jpg.image_url)
+                            local u2 = normalizeNetUrl(imgs.webp and imgs.webp.image_url)
+                            if u1 then tinsert(erisUrls, u1) end
+                            if u2 then tinsert(erisUrls, u2) end
                         end
                     end
                 end
@@ -12505,7 +13140,7 @@ local UiBg = (function()
         end
         urlPending[cacheKey] = true
         task.spawn(function()
-            local body, ext, pickedUrl = nil, nil, nil
+            local body, ext = nil, nil
             if isEris then
                 populateErisList()
                 local n = #erisUrls
@@ -12517,13 +13152,12 @@ local UiBg = (function()
                         local b = fetchUrlBytes(cand)
                         local e = b and detectImageExt(b, cand)
                         if e then
-                            body, ext, pickedUrl = b, e, cand
+                            body, ext = b, e
                             break
                         end
                     end
                 end
             else
-                pickedUrl = cacheKey
                 body = fetchUrlBytes(cacheKey)
                 ext = body and detectImageExt(body, cacheKey)
             end
@@ -12544,12 +13178,14 @@ local UiBg = (function()
             end
 
             ensureBgDir()
-            local path = BG_DIR .. "/" .. hashUrl(cacheKey) .. ext
+            local path = BG_DIR .. "/" .. hashUrl(diskKeyFor(cacheKey)) .. ext
             local okW = pcall(writefile, path, body)
             local okA, assetId = false, nil
             if okW then okA, assetId = pcall(assetFn, path) end
             urlPending[cacheKey] = nil
             if okA and type(assetId) == "string" and assetId ~= "" then
+                local w, h = parseImageDims(body)
+                saveDims(cacheKey, assetId, w, h)
                 urlAssetCache[cacheKey] = assetId
                 urlFailed[cacheKey] = nil
                 local cur = cfg().UI
@@ -12672,7 +13308,7 @@ local UiBg = (function()
         if not inst:IsA("Frame") and not inst:IsA("CanvasGroup") and not inst:IsA("ScrollingFrame") then
             return false
         end
-        if inst == bgLayer or inst == bgWash or inst.Name == "NoPanelBg" then return false end
+        if inst == bgLayer or inst == bgImg or inst == bgWash or inst.Name == "NoPanelBg" then return false end
         if inst.Name == "PanelBg" then return true end
         local sz = inst.Size
         local abs = inst.AbsoluteSize
@@ -12706,19 +13342,80 @@ local UiBg = (function()
         end
     end
 
-    local function ensureBgLayer(mf, sg)
-        if bgLayer and bgLayer.Parent then return bgLayer end
-        if mf:FindFirstChildWhichIsA("UIListLayout") or mf:FindFirstChildWhichIsA("UIGridLayout") then
-            return nil
+    local function layoutBgImage(img, mf, U, asset)
+        if not (img and img.Parent and mf and mf.Parent) then return end
+        local mode = (U and U.BgScale) or "Smart Cover"
+        if mode == "Fit" or mode == "Stretch" or mode == "Tile" then
+            img.AnchorPoint = v2(0.5, 0.5)
+            img.Position = UDim2.fromScale(0.5, 0.5)
+            img.Size = UDim2.fromScale(1, 1)
+            img.ScaleType = SCALE_MODES[mode] or Enum.ScaleType.Fit
+            if mode == "Tile" then img.TileSize = UDim2.fromOffset(256, 256) end
+            return
         end
-        local img = Instance.new("ImageLabel")
-        img.Name = "GlupostCustomBg"
-        img.Size = UDim2.fromScale(1, 1)
-        img.Position = UDim2.fromScale(0, 0)
-        img.BackgroundTransparency = 1
-        img.BorderSizePixel = 0
-        img.ClipsDescendants = true
-        img.Visible = false
+
+        local ay = ALIGN_Y[(U and U.BgAlign) or "Верх (Лица)"] or 0.14
+        local zoom = clamp(tonumber(U and U.BgZoom) or 1.0, 1.0, 2.0)
+        img.AnchorPoint = v2(0.5, ay)
+        img.Position = UDim2.fromScale(0.5, ay)
+
+        local dims = keyDims[asset] or (lastSourceKey and keyDims[lastSourceKey])
+        local abs = mf.AbsoluteSize
+        local cw = (abs.X > 10) and abs.X or 780
+        local ch = (abs.Y > 10) and abs.Y or 520
+        if mode == "Smart Cover" and dims and dims.w > 0 and dims.h > 0 then
+            local boxR = cw / ch
+            local imgR = dims.w / dims.h
+            local sw, sh
+            if imgR > boxR then
+                sh = zoom
+                sw = zoom * (imgR / boxR)
+            else
+                sw = zoom
+                sh = zoom * (boxR / imgR)
+            end
+            img.ScaleType = Enum.ScaleType.Stretch
+            img.Size = UDim2.fromScale(sw, sh)
+        else
+            img.ScaleType = Enum.ScaleType.Crop
+            img.Size = UDim2.fromScale(zoom, zoom)
+        end
+    end
+
+    function UiBg.syncTheme(theme)
+        local th = theme or (Library and Library._theme)
+        if not (th and bgWash and bgWash.Parent) then return end
+        bgWash.BackgroundColor3 = th.Wash
+        if bgWashGrad and bgWashGrad.Parent then
+            if th.IsDark then
+                bgWashGrad.Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 0.22),
+                    NumberSequenceKeypoint.new(0.45, 0.44),
+                    NumberSequenceKeypoint.new(1, 0.64),
+                })
+            else
+                bgWashGrad.Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 0.28),
+                    NumberSequenceKeypoint.new(0.45, 0.56),
+                    NumberSequenceKeypoint.new(1, 0.78),
+                })
+            end
+        end
+    end
+
+    local function ensureBgLayer(mf, sg)
+        if bgLayer and bgLayer.Parent and bgImg and bgImg.Parent then return bgLayer, bgImg end
+        if mf:FindFirstChildWhichIsA("UIListLayout") or mf:FindFirstChildWhichIsA("UIGridLayout") then
+            return nil, nil
+        end
+        local clip = Instance.new("Frame")
+        clip.Name = "GlupostCustomBg"
+        clip.Size = UDim2.fromScale(1, 1)
+        clip.Position = UDim2.fromScale(0, 0)
+        clip.BackgroundTransparency = 1
+        clip.BorderSizePixel = 0
+        clip.ClipsDescendants = true
+        clip.Visible = false
         local minZ = 1
         for _, ch in ipairs(mf:GetChildren()) do
             if ch:IsA("GuiObject") and ch.Size.X.Scale <= 1.01 and ch.Size.Y.Scale <= 1.01 then
@@ -12726,42 +13423,51 @@ local UiBg = (function()
             end
         end
         if sg and sg.ZIndexBehavior == Enum.ZIndexBehavior.Sibling then
-            img.ZIndex = math.min(0, minZ - 1)
+            clip.ZIndex = math.min(0, minZ - 1)
         else
-            img.ZIndex = mf.ZIndex
+            clip.ZIndex = mf.ZIndex
         end
         local srcCorner = mf:FindFirstChildWhichIsA("UICorner")
         if srcCorner then
             local c = Instance.new("UICorner")
             c.CornerRadius = srcCorner.CornerRadius
-            c.Parent = img
+            c.Parent = clip
         end
 
-        -- Soft white frosted wash so text and white cards stay clean over vibrant anime art
+        local img = Instance.new("ImageLabel")
+        img.Name = "NoPanelBg"
+        img.AnchorPoint = v2(0.5, 0.14)
+        img.Position = UDim2.fromScale(0.5, 0.14)
+        img.Size = UDim2.fromScale(1, 1)
+        img.BackgroundTransparency = 1
+        img.BorderSizePixel = 0
+        img.ZIndex = clip.ZIndex
+        img.Parent = clip
+
         local wash = Instance.new("Frame")
         wash.Name = "NoPanelBg"
         wash.Size = UDim2.fromScale(1, 1)
-        wash.BackgroundColor3 = Color3.new(1, 1, 1)
+        wash.BackgroundColor3 = (Library and Library._theme and Library._theme.Wash) or rgb(11, 14, 22)
         wash.BackgroundTransparency = 0
         wash.BorderSizePixel = 0
-        wash.ZIndex = img.ZIndex + 1
-        if srcCorner then
-            local wc = Instance.new("UICorner")
-            wc.CornerRadius = srcCorner.CornerRadius
-            wc.Parent = wash
-        end
+        wash.ZIndex = clip.ZIndex + 1
         local wg = Instance.new("UIGradient")
         wg.Rotation = 18
-        wg.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.28),
-            NumberSequenceKeypoint.new(0.45, 0.58),
-            NumberSequenceKeypoint.new(1, 0.80),
-        })
         wg.Parent = wash
-        wash.Parent = img
+        wash.Parent = clip
 
-        img.Parent = mf
-        bgLayer, bgWash, bgWashGrad = img, wash, wg
+        clip.Parent = mf
+        bgLayer, bgImg, bgWash, bgWashGrad = clip, img, wash, wg
+        UiBg.syncTheme()
+
+        if not bgSizeConn then
+            bgSizeConn = mf:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                if isUnloaded then return end
+                if bgLayer and bgLayer.Visible and bgImg and lastShownAsset then
+                    layoutBgImage(bgImg, mf, cfg().UI, lastShownAsset)
+                end
+            end)
+        end
 
         if not bgAnimConn then
             bgAnimConn = RunService.RenderStepped:Connect(function()
@@ -12774,7 +13480,7 @@ local UiBg = (function()
                 end
             end)
         end
-        return img
+        return clip, img
     end
 
     function UiBg.clearFailures()
@@ -12830,13 +13536,13 @@ local UiBg = (function()
 
         if not asset then
             if bgLayer and bgLayer.Parent then bgLayer.Visible = false end
-            lastShownAsset = nil
+            lastShownAsset, lastSourceKey = nil, nil
             restorePanels()
             return
         end
 
-        local img = ensureBgLayer(mf, sg)
-        if not img then return end
+        local clip, img = ensureBgLayer(mf, sg)
+        if not (clip and img) then return end
         collectPanels(mf)
 
         local panelTransp = 1 - clamp(U.BgPanelOpacity or 0.78, 0.05, 1)
@@ -12848,16 +13554,14 @@ local UiBg = (function()
             end
         end
 
-        local scale = SCALE_MODES[U.BgScale] or Enum.ScaleType.Crop
+        lastSourceKey = source
         local targetTr = 1 - clamp(U.BgOpacity or 0.42, 0.05, 1)
-        local changedAsset = (lastShownAsset ~= asset) or (not img.Visible)
+        local changedAsset = (lastShownAsset ~= asset) or (not clip.Visible)
         img.Image = asset
         img.ImageColor3 = U.BgTint or Color3.new(1, 1, 1)
-        img.ScaleType = scale
-        if scale == Enum.ScaleType.Tile then
-            img.TileSize = UDim2.fromOffset(256, 256)
-        end
-        img.Visible = true
+        layoutBgImage(img, mf, U, asset)
+        UiBg.syncTheme()
+        clip.Visible = true
         if changedAsset then
             lastShownAsset = asset
             lastTargetTransp = targetTr
@@ -12876,16 +13580,24 @@ local UiBg = (function()
     function UiBg.destroy()
         restorePanels()
         table.clear(origTransp)
+        table.clear(keyDims)
         table.clear(urlPending)
         table.clear(urlFailed)
         safeDestroy(bgAnimConn); bgAnimConn = nil
+        safeDestroy(bgSizeConn); bgSizeConn = nil
         if bgLayer then pcall(function() bgLayer:Destroy() end) bgLayer = nil end
-        bgWash, bgWashGrad = nil, nil
-        lastShownAsset, lastTargetTransp = nil, nil
+        bgImg, bgWash, bgWashGrad = nil, nil, nil
+        lastShownAsset, lastTargetTransp, lastSourceKey = nil, nil, nil
         mainFrameRef, screenGuiRef = nil, nil
     end
     return UiBg
 end)()
+
+if Library then
+    Library._onThemeChanged = function(th)
+        if UiBg and UiBg.syncTheme then pcall(UiBg.syncTheme, th) end
+    end
+end
 
 local function syncUI()
     if isSyncingUI then return end
@@ -12896,6 +13608,14 @@ local function syncUI()
         safeSet(e.idx, t)
     end
     isSyncingUI = false
+    local U = cfg().UI
+    if Library and Library.ApplyTheme then
+        Library:ApplyTheme(U.Theme or "Obsidian Glass", false)
+        if typeof(U.UiAccent) == "Color3" and Library.SetAccent then
+            Library:SetAccent(U.UiAccent)
+        end
+    end
+    if UiBg and UiBg.syncTheme then pcall(UiBg.syncTheme) end
     if UiBg and UiBg.apply then pcall(UiBg.apply) end
 end
 
@@ -14009,6 +14729,17 @@ do
         function(v)
             if Window and Window.SetPreviewVisible then Window:SetPreviewVisible(v) end
         end)
+    addDropdown(ui, "UiThemePreset", "Тема меню (Liquid Glass)", { "UI", "Theme" },
+        (Library and Library._themeOrder) or { "Obsidian Glass", "Crimson Eris", "Midnight Violet", "Sakura Glass", "Emerald Cyber", "Frost Pearl" },
+        "Готовые цветовые пресеты Liquid Glass для всего меню (не теряются даже на ярком фоне).",
+        function(v)
+            local syncOrLoad = isSyncingUI or (Library and Library._loadingConfig)
+            local th = Library and Library.ApplyTheme and Library:ApplyTheme(v, not syncOrLoad)
+            if not syncOrLoad and th then
+                cfg().UI.UiAccent = th.Accent
+                safeSet("UiAccentCol", th.Accent)
+            end
+        end)
     addColorPicker(ui, "UiAccentCol", "Акцент меню", { "UI", "UiAccent" },
         function(c)
             if Library and Library.SetAccent then Library:SetAccent(c) end
@@ -14305,8 +15036,14 @@ do
         addSlider(d, "UiBgPanelOp", "Плотность панелей", { "UI", "BgPanelOpacity" }, 0.15, 0.95, 2,
             "Прозрачность внутренних секций и карточек: чем ниже, тем лучше видно фон за текстом.",
             function() UiBg.apply() end)
-        addDropdown(d, "UiBgScale", "Масштаб (ScaleType)", { "UI", "BgScale" }, { "Crop", "Stretch", "Fit", "Tile" },
-            "Crop — заполняет без искажения; Stretch — растягивает; Fit — целиком в окне; Tile — плиткой.",
+        addDropdown(d, "UiBgScale", "Режим масштаба", { "UI", "BgScale" }, { "Smart Cover", "Crop", "Fit", "Stretch", "Tile" },
+            "Smart Cover — точное заполнение без искажений с фокусом и зумом; Crop — стандартная обрезка; Fit — целиком в окне; Stretch — растянуть; Tile — плиткой.",
+            function() UiBg.apply() end)
+        addDropdown(d, "UiBgAlign", "Фокус кадра", { "UI", "BgAlign" }, { "Верх (Лица)", "Центр", "Низ" },
+            "Сдвиг кадра по вертикали для Smart Cover / Crop — чтобы лица персонажей не обрезались сверху.",
+            function() UiBg.apply() end)
+        addSlider(d, "UiBgZoom", "Зум картинки", { "UI", "BgZoom" }, 1.0, 2.0, 2,
+            "Дополнительное увеличение картинки без появления пустых полей по краям.",
             function() UiBg.apply() end)
         addColorPicker(d, "UiBgTint", "Оттенок фона", { "UI", "BgTint" }, function() UiBg.apply() end)
         d:AddButton({
@@ -14346,6 +15083,13 @@ do
     if satMap[p.Satellites.Shape] then p.Satellites.Shape = satMap[p.Satellites.Shape] end
     local scMap = { Glass = "Liquid Glass", ["Energy Rim"] = "Liquid Glass", Scanline = "Liquid Glass", ForceField = "Liquid Glass", Pulse = "Liquid Glass" }
     if scMap[p.SelfChams.Style] then p.SelfChams.Style = scMap[p.SelfChams.Style] end
+    if not (Library and Library._themes and Library._themes[p.UI.Theme]) then p.UI.Theme = "Obsidian Glass" end
+    if not p.UI.BgScale or p.UI.BgScale == "" then p.UI.BgScale = "Smart Cover" end
+    if not p.UI.BgAlign or p.UI.BgAlign == "" then p.UI.BgAlign = "Верх (Лица)" end
+    if type(p.UI.BgZoom) ~= "number" or p.UI.BgZoom < 1 then p.UI.BgZoom = 1.0 end
+    if typeof(p.UI.UiAccent) ~= "Color3" then
+        p.UI.UiAccent = (Library and Library._themes and Library._themes[p.UI.Theme] and Library._themes[p.UI.Theme].Accent) or rgb(92, 175, 255)
+    end
 end
 end
 
