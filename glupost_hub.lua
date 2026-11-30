@@ -228,25 +228,55 @@ local function partPos(p)
 end
 
 local Module = (function()
+    local function findRigInFolder(folder, plrName)
+        if not folder then return nil end
+        local direct = folder:FindFirstChild(plrName)
+        if direct and direct:IsA("Model") then return direct end
+        for _, sub in ipairs(folder:GetChildren()) do
+            if sub:IsA("Folder") or sub:IsA("Model") then
+                local m = sub:FindFirstChild(plrName)
+                if m and m:IsA("Model") then return m end
+            end
+        end
+        return nil
+    end
     local function charInWorkspacePlayers(plr)
-        local f = workspace:FindFirstChild("Players")
-        return f and f:FindFirstChild(plr.Name)
+        return findRigInFolder(workspace:FindFirstChild("Players"), plr.Name)
+            or findRigInFolder(workspace:FindFirstChild("Characters"), plr.Name)
     end
     local builtin = {
         [2950983942] = { CustomCharacter = charInWorkspacePlayers },
         [4691401390] = { CustomCharacter = charInWorkspacePlayers },
+        [292439477]  = { CustomCharacter = charInWorkspacePlayers, NoHumanoid = true },
+        [299659045]  = { CustomCharacter = charInWorkspacePlayers, NoHumanoid = true },
+        [113491250]  = { CustomCharacter = charInWorkspacePlayers, NoHumanoid = true },
     }
     local function pickMod(t) return t and (t[game.PlaceId] or t[game.GameId]) end
-    return pickMod(getgenv_().GlupostModules) or pickMod(builtin) or {}
+    local m = pickMod(getgenv_().GlupostModules) or pickMod(builtin) or {}
+    m._findRigInFolder = findRigInFolder
+    return m
 end)()
 
 local function getRootPart(char)
     if not char then return nil end
     if Module.RootPartName then
         local p = char:FindFirstChild(Module.RootPartName)
-        if p then return p end
+        if p and p:IsA("BasePart") then return p end
     end
-    return char:FindFirstChild("HumanoidRootPart")
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if hrp and hrp:IsA("BasePart") then return hrp end
+    local pp = char.PrimaryPart
+    if pp and pp:IsA("BasePart") then return pp end
+    for _, name in ipairs({ "Torso", "UpperTorso", "LowerTorso", "Root", "Chest", "Head" }) do
+        local p = char:FindFirstChild(name)
+        if p and p:IsA("BasePart") then return p end
+    end
+    local body = char:FindFirstChild("Body")
+    if body and body:IsA("Model") then
+        local bp = body.PrimaryPart or body:FindFirstChild("Chest") or body:FindFirstChild("Head")
+        if bp and bp:IsA("BasePart") then return bp end
+    end
+    return nil
 end
 
 local Profile = {
@@ -283,10 +313,11 @@ local Profile = {
     },
     Aimbot = {
         Enabled = false,
+        AimMode = "Авто (Auto)",
         KeyMode = "Зажатие (Hold)",
         FOV = 200,
         TargetPart = "Head",
-        MaxDistance = 500,
+        MaxDistance = 1200,
         TeamCheck = true,
         WallCheck = true,
         SilentAim = false,
@@ -301,7 +332,7 @@ local Profile = {
         CurveDrift = 0.25,
         DelayMs = 40,
         MicroPause = 0.20,
-        Deadzone = 0.20,
+        Deadzone = 0.05,
         Prefire = 0.0,
         Overshoot = 0.08,
 
@@ -317,9 +348,10 @@ local Profile = {
         DrawTracer = false,
         TracerColor = Color3.fromRGB(255, 255, 255),
 
-        AutoFPLock = true,
-        HideCursor = true,
-        CursorLock = true,
+        AutoFPLock = false,
+        HideCursor = false,
+        CursorLock = false,
+        MouseSens = 1.00,
     },
     Radar = {
         Enabled = false, Size = 148, Range = 180, Position = "BottomLeft",
@@ -4022,17 +4054,38 @@ return {
 end)()
 
 local function getChar(plr)
+    if not plr then return nil end
+    if typeof(plr) == "Instance" and not plr:IsA("Player") then
+        return plr.Parent and plr or nil
+    end
     if Module.CustomCharacter then
         local ok, ch = pcall(Module.CustomCharacter, plr)
         if ok and ch then return ch end
     end
-    return plr.Character
+    if plr.Character and plr.Character.Parent then
+        return plr.Character
+    end
+    if Module._findRigInFolder then
+        local ch = Module._findRigInFolder(workspace:FindFirstChild("Players"), plr.Name)
+            or Module._findRigInFolder(workspace:FindFirstChild("Characters"), plr.Name)
+            or Module._findRigInFolder(workspace:FindFirstChild("Entities"), plr.Name)
+        if ch then return ch end
+    end
+    return nil
 end
 
 local function isTeammate(plr)
-    if plr == LP then return false end
-    if LP.Team and plr.Team and LP.Team == plr.Team then return true end
-    if not LP.Neutral and not plr.Neutral and LP.TeamColor == plr.TeamColor then return true end
+    if plr == LP or not plr then return false end
+    if typeof(plr) ~= "Instance" or not plr:IsA("Player") then
+        return Module.isEntryTeammate and Module.isEntryTeammate(plr, plr) or false
+    end
+    if LP.Team and plr.Team then return LP.Team == plr.Team end
+    if not LP.Neutral and not plr.Neutral and LP.TeamColor == plr.TeamColor then
+        local lpCol = LP.TeamColor and LP.TeamColor.Name or ""
+        if LP.Team ~= nil or plr.Team ~= nil or (lpCol ~= "Medium stone grey" and lpCol ~= "White") then
+            return true
+        end
+    end
     local a, b = LP:GetAttribute("Team"), plr:GetAttribute("Team")
     if a and b and a == b then return true end
     local la, lb = LP:FindFirstChild("leaderstats"), plr:FindFirstChild("leaderstats")
@@ -4041,6 +4094,107 @@ local function isTeammate(plr)
         if ta and tb and ta:IsA("ValueBase") and tb:IsA("ValueBase") and ta.Value == tb.Value then return true end
     end
     return false
+end
+
+function Module.findHead(char)
+    if not char then return nil end
+    local h = char:FindFirstChild("Head") or char:FindFirstChild("head")
+    if h and h:IsA("BasePart") then return h end
+    local body = char:FindFirstChild("Body")
+    if body then
+        local bh = body:FindFirstChild("Head") or body:FindFirstChild("head")
+        if bh and bh:IsA("BasePart") then return bh end
+    end
+    return getRootPart(char)
+end
+
+function Module.getHealth(char, hum)
+    if hum and hum.Parent then
+        return hum.Health, max(hum.MaxHealth, 1), hum.Health > 0, true
+    end
+    if char and char.Parent then
+        local hpAttr = char:GetAttribute("Health") or char:GetAttribute("HP")
+        if type(hpAttr) == "number" then
+            local mh = char:GetAttribute("MaxHealth") or char:GetAttribute("MaxHP")
+            return hpAttr, (type(mh) == "number" and mh > 0) and mh or 100, hpAttr > 0, true
+        end
+        local hv = char:FindFirstChild("Health") or char:FindFirstChild("HP")
+        if hv and hv:IsA("ValueBase") and type(hv.Value) == "number" then
+            local mhv = char:FindFirstChild("MaxHealth") or char:FindFirstChild("MaxHP")
+            local mh = (mhv and mhv:IsA("ValueBase") and type(mhv.Value) == "number" and mhv.Value > 0) and mhv.Value or 100
+            return hv.Value, mh, hv.Value > 0, true
+        end
+        local wsP = workspace:FindFirstChild("Players")
+        local wsC = workspace:FindFirstChild("Characters")
+        if Module.NoHumanoid or (wsP and char:IsDescendantOf(wsP)) or (wsC and char:IsDescendantOf(wsC)) then
+            return 100, 100, true, false
+        end
+    end
+    return 0, 100, false, false
+end
+
+function Module.getName(key, char)
+    if typeof(key) == "Instance" and key:IsA("Player") then
+        return key.DisplayName
+    end
+    if char then
+        local attr = char:GetAttribute("DisplayName") or char:GetAttribute("PlayerName") or char:GetAttribute("Username")
+        if type(attr) == "string" and attr ~= "" then return attr end
+        local ov = char:FindFirstChild("Player")
+        if ov and ov:IsA("ObjectValue") and ov.Value and ov.Value:IsA("Player") then
+            return ov.Value.DisplayName
+        end
+        if char.Name ~= "Player" and char.Name ~= "soldier_model" and char.Name ~= "Model" then
+            return char.Name
+        end
+        if char.Parent and char.Parent ~= workspace then
+            return char.Parent.Name
+        end
+    end
+    return "Player"
+end
+
+function Module.isEntryTeammate(key, char)
+    if key == LP then return false end
+    if typeof(key) == "Instance" and key:IsA("Player") then
+        if isTeammate(key) then return true end
+    end
+    if char and char.Parent then
+        local ov = char:FindFirstChild("Player")
+        if ov and ov:IsA("ObjectValue") and ov.Value and ov.Value:IsA("Player") then
+            return isTeammate(ov.Value)
+        end
+        local wsP = workspace:FindFirstChild("Players")
+        local folder = char.Parent
+        if wsP and folder ~= wsP and folder.Parent == wsP then
+            local fn = string.lower(folder.Name)
+            local myTeam = LP and LP.Team
+            local myTN = myTeam and string.lower(myTeam.Name) or nil
+            local myTC = LP and LP.TeamColor and string.lower(LP.TeamColor.Name) or nil
+            local myTTC = myTeam and myTeam.TeamColor and string.lower(myTeam.TeamColor.Name) or nil
+            if (myTN and fn == myTN) or (myTC and fn == myTC) or (myTTC and fn == myTTC) then
+                return true
+            end
+            if myTN == "phantoms" then
+                if fn == "bright blue" then return true elseif fn == "bright orange" then return false end
+            elseif myTN == "ghosts" then
+                if fn == "bright orange" then return true elseif fn == "bright blue" then return false end
+            end
+            local myCh = getChar(LP)
+            if myCh and myCh.Parent == folder then return true end
+        end
+        local ta, tb = LP and LP:GetAttribute("Team"), char:GetAttribute("Team")
+        if ta and tb and ta == tb then return true end
+        if tb and LP and LP.Team and tostring(tb) == LP.Team.Name then return true end
+    end
+    return false
+end
+
+function Module.isEntryActive(key, parts)
+    if typeof(key) == "Instance" and key:IsA("Player") then
+        return key.Parent == Players
+    end
+    return parts ~= nil and parts.Character ~= nil and key == parts.Character and key.Parent ~= nil
 end
 
 local function newPlayerData()
@@ -4100,23 +4254,24 @@ end
 local function cacheParts(plr, char)
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
+    local body = char:FindFirstChild("Body")
     local parts = {
         _player = plr, Character = char,
         humanoid = hum,
-        Head = char:FindFirstChild("Head"),
+        Head = Module.findHead(char),
         HumanoidRootPart = getRootPart(char),
-        Torso = pick(char, "Torso", "UpperTorso"),
+        Torso = pick(char, "Torso", "UpperTorso", "Chest") or (body and pick(body, "Chest", "Torso", "UpperTorso")),
         LowerTorso = char:FindFirstChild("LowerTorso"),
-        LeftArm = pick(char, "Left Arm", "LeftArm", "LeftUpperArm"),
+        LeftArm = pick(char, "Left Arm", "LeftArm", "LeftUpperArm") or (body and pick(body, "LeftArm", "Left Arm")),
         LeftLowerArm = char:FindFirstChild("LeftLowerArm"),
         LeftHand = char:FindFirstChild("LeftHand"),
-        RightArm = pick(char, "Right Arm", "RightArm", "RightUpperArm"),
+        RightArm = pick(char, "Right Arm", "RightArm", "RightUpperArm") or (body and pick(body, "RightArm", "Right Arm")),
         RightLowerArm = char:FindFirstChild("RightLowerArm"),
         RightHand = char:FindFirstChild("RightHand"),
-        LeftLeg = pick(char, "Left Leg", "LeftLeg", "LeftUpperLeg"),
+        LeftLeg = pick(char, "Left Leg", "LeftLeg", "LeftUpperLeg") or (body and pick(body, "LeftLeg", "Left Leg")),
         LeftLowerLeg = char:FindFirstChild("LeftLowerLeg"),
         LeftFoot = char:FindFirstChild("LeftFoot"),
-        RightLeg = pick(char, "Right Leg", "RightLeg", "RightUpperLeg"),
+        RightLeg = pick(char, "Right Leg", "RightLeg", "RightUpperLeg") or (body and pick(body, "RightLeg", "Right Leg")),
         RightLowerLeg = char:FindFirstChild("RightLowerLeg"),
         RightFoot = char:FindFirstChild("RightFoot"),
     }
@@ -4127,11 +4282,13 @@ local function cacheParts(plr, char)
             d.highlight = nil
         end
         d.parts = parts
-        d._lastHP = hum and hum.Health or nil
+        local hp, _, _, hasHP = Module.getHealth(char, hum)
+        d._lastHP = hasHP and hp or nil
     else
         playersData[plr] = newPlayerData()
         playersData[plr].parts = parts
-        playersData[plr]._lastHP = hum and hum.Health or nil
+        local hp, _, _, hasHP = Module.getHealth(char, hum)
+        playersData[plr]._lastHP = hasHP and hp or nil
     end
 end
 
@@ -4207,13 +4364,76 @@ local function setupPlayer(plr)
 end
 
 local function refreshModuleChars()
-    if not Module.CustomCharacter then return end
     local now = clock()
-    if now - ticks.mod < 0.5 then return end
+    if now - ticks.mod < 0.25 then return end
     ticks.mod = now
-    for plr, d in pairs(playersData) do
-        local ch = getChar(plr)
-        if ch and (not d.parts or d.parts.Character ~= ch) then cacheParts(plr, ch) end
+
+    local claimed, activeRigs = {}, {}
+    local myCh = LP and getChar(LP)
+    if myCh then claimed[myCh] = true end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP then
+            local d = playersData[plr]
+            if not d then
+                setupPlayer(plr)
+                d = playersData[plr]
+            end
+            local ch = getChar(plr)
+            if ch then
+                claimed[ch] = true
+                if not d.parts or d.parts.Character ~= ch or not isPartValid(d.parts.Head) or not isPartValid(d.parts.HumanoidRootPart) then
+                    cacheParts(plr, ch)
+                end
+            end
+        end
+    end
+
+    local function considerWorldRig(m)
+        if not m:IsA("Model") or claimed[m] or m == (LP and LP.Character) then return false end
+        local uid = m:GetAttribute("UserId")
+        if uid and LP and uid == LP.UserId then return false end
+        local hd, rt = Module.findHead(m), getRootPart(m)
+        if not (isPartValid(hd) and isPartValid(rt)) then return false end
+        if Module.isEntryTeammate(m, m) and (partPos(hd) - cameraPos).Magnitude < 2.2 and not cfg().ThirdPerson.Enabled then
+            return true
+        end
+        activeRigs[m] = true
+        claimed[m] = true
+        local d = playersData[m]
+        if not d or not d.parts or d.parts.Character ~= m or not isPartValid(d.parts.Head) or not isPartValid(d.parts.HumanoidRootPart) then
+            cacheParts(m, m)
+        end
+        return true
+    end
+
+    local wsP = workspace:FindFirstChild("Players")
+    if wsP then
+        for _, child in ipairs(wsP:GetChildren()) do
+            local handled = child:IsA("Model") and considerWorldRig(child)
+            if (not handled) and (child:IsA("Folder") or child:IsA("Model")) then
+                local ln = string.lower(child.Name)
+                if ln ~= "ignore" and ln ~= "dead" and ln ~= "deadbody" and ln ~= "lobby" then
+                    for _, m in ipairs(child:GetChildren()) do
+                        if m:IsA("Model") then considerWorldRig(m) end
+                    end
+                end
+            end
+        end
+    end
+
+    local wsC = workspace:FindFirstChild("Characters")
+    if wsC then
+        for _, child in ipairs(wsC:GetChildren()) do
+            if child:IsA("Model") then considerWorldRig(child) end
+        end
+    end
+
+    for k, d in pairs(playersData) do
+        if typeof(k) == "Instance" and not k:IsA("Player") and not activeRigs[k] then
+            destroyAll(d)
+            playersData[k] = nil
+            renderData[k] = nil
+        end
     end
 end
 
@@ -4233,6 +4453,12 @@ local function buildVisIgnore()
     local cam = workspace.CurrentCamera
     if cam then visIgnore[#visIgnore + 1] = cam end
     if LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
+    local myCustom = LP and getChar(LP)
+    if myCustom and myCustom ~= LP.Character then visIgnore[#visIgnore + 1] = myCustom end
+    for _, ignName in ipairs({ "Ignore", "Effects", "Debris", "RayIgnore" }) do
+        local ign = workspace:FindFirstChild(ignName)
+        if ign then visIgnore[#visIgnore + 1] = ign end
+    end
     for i = 1, #softIgnore do visIgnore[#visIgnore + 1] = softIgnore[i] end
     visParams.FilterDescendantsInstances = visIgnore
 end
@@ -4285,12 +4511,12 @@ end
 
 local function threatScore(plr, parts, d)
     if not d or not parts then return -1000 end
-    local hum = parts.humanoid
-    if not hum or hum.Health <= 0 then return -1000 end
+    local hp, maxHp, alive = Module.getHealth(parts.Character, parts.humanoid)
+    if not alive then return -1000 end
     local head = parts.Head
     if not isPartValid(head) then return -1000 end
 
-    local myRoot = getRootPart(LP.Character)
+    local myRoot = getRootPart(getChar(LP) or LP.Character)
     local myPos = myRoot and myRoot.Position or cameraPos
     local dist = (myPos - head.Position).Magnitude
     local vis = isVisibleCached(d, head) and 1 or 0
@@ -4308,7 +4534,7 @@ local function threatScore(plr, parts, d)
     return vis * w.Visibility
         + look * w.LookAtMe
         + (1 - clamp(dist / normDist, 0, 1)) * w.Distance
-        + (1 - hum.Health / math.max(hum.MaxHealth, 1)) * w.Health
+        + (1 - hp / math.max(maxHp, 1)) * w.Health
 end
 
 local function boxColor(rd)
@@ -4739,14 +4965,14 @@ end
 
 local function drawHealthBar(d, parts, rd, dt)
     local e = cfg().ESP
-    local hum = parts.humanoid
+    local hp, maxHp, alive, hasHP = Module.getHealth(parts.Character, parts.humanoid)
     local h = rd.bH or 0
-    if not e.HealthBar or not hum or not rd.bL or (e.AdaptiveLOD and h < 14) then
+    if not e.HealthBar or not alive or hasHP == false or not rd.bL or (e.AdaptiveLOD and h < 14) then
         hideList(d, HP2D_KEYS)
         hideList(d, HP3D_KEYS)
         return
     end
-    local targetP = clamp(hum.Health / max(hum.MaxHealth, 1), 0, 1)
+    local targetP = clamp(hp / max(maxHp, 1), 0, 1)
     if rd._hpSmooth == nil then rd._hpSmooth = targetP end
     if rd._hpTrail == nil then rd._hpTrail = targetP end
 
@@ -5141,8 +5367,8 @@ end
 
 local function drawText(d, parts, rd, doText)
     local e = cfg().ESP
-    local hum = parts.humanoid
-    if not rd.onScreen or not hum or hum.Health <= 0 or not rd.bL then
+    local hp, maxHp, alive, hasHP = Module.getHealth(parts.Character, parts.humanoid)
+    if not rd.onScreen or not alive or not rd.bL then
         hideKey(d, "texts") hideKey(d, "namebg") hideKey(d, "namebar") hideKey(d, "namepin") hideKey(d, "namepindot")
         hideKey(d, "toolbg") hideKey(d, "toolbar")
         return
@@ -5168,8 +5394,8 @@ local function drawText(d, parts, rd, doText)
     if doText or not rd._txtReady then
         rd._txtReady = true
         if e.ShowName then
-            local name = (rd.priority and "◆ " or "") .. parts._player.DisplayName
-            if Module.PlayerTag then
+            local name = (rd.priority and "◆ " or "") .. Module.getName(parts._player, parts.Character)
+            if Module.PlayerTag and typeof(parts._player) == "Instance" and parts._player:IsA("Player") then
                 local okT, tag = pcall(Module.PlayerTag, parts._player)
                 if okT and tag then name = name .. " " .. tostring(tag) end
             end
@@ -5186,9 +5412,9 @@ local function drawText(d, parts, rd, doText)
             rd._nameStr = nil
         end
 
-        if e.ShowHealth then
-            local p = clamp(hum.Health / max(hum.MaxHealth, 1), 0, 1)
-            rd._hpStr = healthText(e.HealthFormat, hum.Health, hum.MaxHealth)
+        if e.ShowHealth and hasHP ~= false then
+            local p = clamp(hp / max(maxHp, 1), 0, 1)
+            rd._hpStr = healthText(e.HealthFormat, hp, maxHp)
             rd._hpCol = healthColor(p)
         else
             rd._hpStr = nil
@@ -5521,13 +5747,12 @@ local function spawnKillBurst(pos, col)
 end
 
 local function trackDamagePopup(plr, d, parts)
-    local hum = parts and parts.humanoid
     local head = parts and parts.Head
-    if not hum or not isPartValid(head) then
+    local cur, _, _, hasHP = Module.getHealth(parts and parts.Character, parts and parts.humanoid)
+    if not hasHP or not isPartValid(head) then
         if d then d._lastHP = nil end
         return
     end
-    local cur = hum.Health
     local wantDmg = cfg().ESP.DamageNumbers
     local wantHit = cfg().Hitmarker.Enabled or cfg().Hitmarker.KillEffect or cfg().Vignette.KillFlash
     if not wantDmg and not wantHit then
@@ -6030,7 +6255,7 @@ local function updateLookingAlert()
                             end
                             slot.ang = math.atan2(dy, dx)
                             slot.dist = rd.distance
-                            slot.name = plr.DisplayName
+                            slot.name = Module.getName(plr, rd.parts and rd.parts.Character)
                         end
                     end
                 end
@@ -6158,8 +6383,9 @@ local function updateFootstepRings()
     for plr, rd in pairs(renderData) do
         if not (hideTeams and rd.team) and rd.distance and rd.distance <= maxDist and rd.parts then
             local hum, root, char = rd.parts.humanoid, rd.parts.HumanoidRootPart, rd.parts.Character
-            if hum and hum.Health > 0 and isPartValid(root) and char then
-                local st, curFloor = stepState[plr], hum.FloorMaterial
+            local _, _, alive = Module.getHealth(char, hum)
+            if alive and isPartValid(root) and char then
+                local st, curFloor = stepState[plr], (hum and hum.FloorMaterial or Enum.Material.Plastic)
                 if not st then
                     stepState[plr] = { lastFloor = curFloor, lastStep = now }
                 else
@@ -6735,9 +6961,11 @@ local function updateTargetHUD(dt)
     local O, e = cfg().Overlay, cfg().ESP
     local rd, cam = currentPriorityRd, workspace.CurrentCamera
     local hasRealTarget, hum, plr = false, nil, nil
+    local hpCur, hpMax, alive, hasHP = 100, 100, false, false
     if cam and O.TargetHUD and rd and rd.parts then
         hum, plr = rd.parts.humanoid, rd.parts._player
-        if hum and hum.Health > 0 and plr and plr.Parent == Players then hasRealTarget = true end
+        hpCur, hpMax, alive, hasHP = Module.getHealth(rd.parts.Character, hum)
+        if alive and Module.isEntryActive(plr, rd.parts) then hasRealTarget = true end
     end
     local previewMode = (not hasRealTarget) and cam and O.TargetHUD and O.DragHUD
     if not cam or not O.TargetHUD or (not hasRealTarget and not previewMode) then
@@ -6762,10 +6990,10 @@ local function updateTargetHUD(dt)
     setHudRect("th", x, y, w, h)
 
     local acc = O.Accent
-    local pct, hpCur, hpMax, dispName, isVis, distVal, hTag, toolName
+    local pct, dispName, isVis, distVal, hTag, toolName
     if hasRealTarget then
-        hpCur, hpMax = floor(hum.Health), floor(max(hum.MaxHealth, 1))
-        pct = clamp(hum.Health / max(hum.MaxHealth, 1), 0, 1)
+        hpCur, hpMax = floor(hpCur), floor(max(hpMax, 1))
+        pct = clamp(hpCur / hpMax, 0, 1)
         if targetHudLastPlr ~= plr then
             targetHudLastPlr, targetHudSmoothHP, targetHudTrailHP = plr, pct, pct
         else
@@ -6773,8 +7001,8 @@ local function updateTargetHUD(dt)
             targetHudTrailHP = targetHudTrailHP < targetHudSmoothHP and targetHudSmoothHP
                 or (targetHudTrailHP + (targetHudSmoothHP - targetHudTrailHP) * clamp((dt or 0.016) * 3.2, 0, 1))
         end
-        dispName, isVis, distVal = utf8Trunc(plr.DisplayName, 13), rd.visible, floor(rd.distance or 0)
-        local myRoot, tRoot = getRootPart(LP and LP.Character), rd.parts.HumanoidRootPart
+        dispName, isVis, distVal = utf8Trunc(Module.getName(plr, rd.parts.Character), 13), rd.visible, floor(rd.distance or 0)
+        local myRoot, tRoot = getRootPart(getChar(LP) or (LP and LP.Character)), rd.parts.HumanoidRootPart
         local dy = (isPartValid(myRoot) and isPartValid(tRoot)) and floor(partPos(tRoot).Y - partPos(myRoot).Y + 0.5) or 0
         hTag = dy > 3 and string.format("  +%dY", dy) or (dy < -3 and string.format("  %dY", dy) or "")
         local tool = rd.parts.Character and rd.parts.Character:FindFirstChildOfClass("Tool")
@@ -6835,9 +7063,9 @@ local function updateTargetHUD(dt)
     hpFill.Position, hpFill.Size, hpFill.Filled = v2(barX, barY), v2(max(2, floor(barW * targetHudSmoothHP + 0.5)), barH), true
     hpFill.Color, hpFill.Transparency, hpFill.Visible = healthColor(targetHudSmoothHP), 1, true
 
-    local hpPctVal = hasRealTarget and floor(clamp(hum.Health / max(hum.MaxHealth, 1), 0, 1) * 100 + 0.5) or 75
+    local hpPctVal = hasRealTarget and floor(clamp(hpCur / max(hpMax, 1), 0, 1) * 100 + 0.5) or 75
     local hpTxt = ov("thHpTxt", "Text", 5)
-    hpTxt.Text, hpTxt.Size, hpTxt.Font, hpTxt.Center, hpTxt.Outline = string.format("%d / %d HP  (%d%%)", hpCur, hpMax, hpPctVal), 11, 2, false, true
+    hpTxt.Text, hpTxt.Size, hpTxt.Font, hpTxt.Center, hpTxt.Outline = (hasRealTarget and not hasHP) and "HP: скрыто игрой" or string.format("%d / %d HP  (%d%%)", hpCur, hpMax, hpPctVal), 11, 2, false, true
     hpTxt.Color, hpTxt.Position, hpTxt.Transparency, hpTxt.Visible = WHITE, v2(x + 10, y + 58), 0.95, true
 end
 
@@ -6989,10 +7217,13 @@ local function validatePlayers()
         local hrp = parts and parts.HumanoidRootPart
         local head = parts and parts.Head
         local hum = parts and parts.humanoid
+        local char = parts and parts.Character
 
-        local team = isTeammate(plr)
-        local trackable = plr.Parent == Players and isPartValid(hrp) and isPartValid(head) and hum
-            and parts.Character and parts.Character.Parent
+        local team = Module.isEntryTeammate(plr, char)
+        local hp, maxHp, alive, hasHP = Module.getHealth(char, hum)
+        local active = Module.isEntryActive(plr, parts)
+        local trackable = active and isPartValid(hrp) and isPartValid(head)
+            and char and char.Parent
             and not (strictHideTeams and team)
 
         local dist = 0
@@ -7007,7 +7238,7 @@ local function validatePlayers()
             d._lastHP = nil
         end
 
-        local ok = trackable and hum.Health > 0
+        local ok = trackable and alive
 
         if not ok then
             if not d._allHidden then
@@ -7020,8 +7251,8 @@ local function validatePlayers()
         else
             d._allHidden = false
             local rd = renderData[plr] or {}
-            if rd._lastChar ~= parts.Character then
-                rd._lastChar = parts.Character
+            if rd._lastChar ~= char then
+                rd._lastChar = char
                 rd._hpSmooth = nil
                 rd._hpTrail = nil
                 rd._txtReady = false
@@ -7029,7 +7260,18 @@ local function validatePlayers()
             rd.parts = parts
             rd.distance = dist
             rd.team = team
-            rd.teamColor = plr.Team and plr.TeamColor.Color or nil
+            rd.hp = hp
+            rd.maxHp = maxHp
+            rd.hasHP = hasHP
+            if typeof(plr) == "Instance" and plr:IsA("Player") and plr.Team then
+                rd.teamColor = plr.TeamColor.Color
+            elseif char and char.Parent and char.Parent ~= workspace then
+                local fn = char.Parent.Name
+                local okBC, bc = pcall(BrickColor.new, fn)
+                rd.teamColor = (okBC and bc and string.lower(bc.Name) == string.lower(fn)) and bc.Color or nil
+            else
+                rd.teamColor = nil
+            end
             rd.inEsp = espOn and not (e.HideTeammates and team) and dist <= espMaxDist and dist >= e.MinDistance
             rd.inRadar = radarOn and not (e.HideTeammates and team) and dist <= radarRange
             rd.visible = needVis and isVisibleCached(d, head) or false
@@ -8503,7 +8745,8 @@ end)()
 local Aimbot = (function()
     local UP_AXIS = v3(0, 1, 0)
     local FALLBACK_RIGHT = v3(1, 0, 0)
-    local NEAREST_CANDIDATES = { "Head", "UpperTorso", "Torso", "HumanoidRootPart" }
+    local NEAREST_CANDIDATES = { "Head", "UpperTorso", "Torso", "Chest", "HumanoidRootPart" }
+    local AIM_BIND_NAME = "GlupostAimActuation"
 
     local aimTarget = nil
     local fovCircle, targetCircle, tracerLine = nil, nil, nil
@@ -8519,9 +8762,36 @@ local Aimbot = (function()
     local cursorLocked = false
     local prevMouseBehavior = nil
     local prevMouseIcon = nil
+    local changedBehavior = false
+    local changedIcon = false
 
     local cachedKeyStr = nil
     local cachedKeyCode = nil
+    local remX, remY = 0, 0
+    local pendingAimState = nil
+    local bindActive = false
+
+    local function getMouseMoveRel()
+        local g = getgenv_()
+        if type(mousemoverel) == "function" then return mousemoverel end
+        if g and type(g.mousemoverel) == "function" then return g.mousemoverel end
+        return nil
+    end
+
+    local function getMouse1Click()
+        local g = getgenv_()
+        if type(mouse1click) == "function" then return mouse1click end
+        if g and type(g.mouse1click) == "function" then return g.mouse1click end
+        return nil
+    end
+
+    local function getMouseSens()
+        local ok, s = pcall(function() return UserSettings():GetService("UserGameSettings").MouseSensitivity end)
+        if ok and type(s) == "number" and s > 0 then
+            return clamp(s, 0.1, 5)
+        end
+        return 1
+    end
 
     local function randRange(a, b)
         return a + math.random() * (b - a)
@@ -8535,30 +8805,46 @@ local Aimbot = (function()
 
     local function setCursorLocked(locked, A)
         if locked then
-            if not cursorLocked then
-                prevMouseBehavior = UIS.MouseBehavior
-                prevMouseIcon = UIS.MouseIconEnabled
-                cursorLocked = true
+            local wantLock = A and A.CursorLock == true
+            local wantHide = A and A.HideCursor == true
+            if wantLock then
+                if not changedBehavior then
+                    prevMouseBehavior = UIS.MouseBehavior
+                    changedBehavior = true
+                end
+                if UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+                    pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+                end
+            elseif changedBehavior then
+                pcall(function() UIS.MouseBehavior = prevMouseBehavior end)
+                prevMouseBehavior = nil
+                changedBehavior = false
             end
-            if A and A.CursorLock then
-                UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
-            elseif prevMouseBehavior ~= nil then
-                UIS.MouseBehavior = prevMouseBehavior
+            if wantHide then
+                if not changedIcon then
+                    prevMouseIcon = UIS.MouseIconEnabled
+                    changedIcon = true
+                end
+                if UIS.MouseIconEnabled ~= false then
+                    pcall(function() UIS.MouseIconEnabled = false end)
+                end
+            elseif changedIcon then
+                pcall(function() UIS.MouseIconEnabled = prevMouseIcon end)
+                prevMouseIcon = nil
+                changedIcon = false
             end
-            if A and A.HideCursor then
-                UIS.MouseIconEnabled = false
-            elseif prevMouseIcon ~= nil then
-                UIS.MouseIconEnabled = prevMouseIcon
-            end
-        elseif cursorLocked then
-            if prevMouseBehavior ~= nil then
+            cursorLocked = wantLock or wantHide
+        else
+            if changedBehavior and prevMouseBehavior ~= nil then
                 pcall(function() UIS.MouseBehavior = prevMouseBehavior end)
             end
-            if prevMouseIcon ~= nil then
+            if changedIcon and prevMouseIcon ~= nil then
                 pcall(function() UIS.MouseIconEnabled = prevMouseIcon end)
             end
             prevMouseBehavior = nil
             prevMouseIcon = nil
+            changedBehavior = false
+            changedIcon = false
             cursorLocked = false
         end
     end
@@ -8566,10 +8852,42 @@ local Aimbot = (function()
     local function isFirstPerson(cam)
         if cfg().ThirdPerson.Enabled then return false end
         if LP.CameraMode == Enum.CameraMode.LockFirstPerson then return true end
-        local char = LP.Character
-        local head = char and char:FindFirstChild("Head")
-        if not isPartValid(head) then return false end
-        return (cam.CFrame.Position - partPos(head)).Magnitude < 2.2
+        local char = getChar(LP) or LP.Character
+        local head = char and Module.findHead(char)
+        if isPartValid(head) and (cam.CFrame.Position - partPos(head)).Magnitude < 2.2 then
+            return true
+        end
+        if not LP.Character and UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
+            return true
+        end
+        return false
+    end
+
+    local function shouldUseMouse(cam, A)
+        local mmr = getMouseMoveRel()
+        if not mmr then return false, nil end
+        if A.AimMode == "Мышь (mousemoverel)" then
+            return true, mmr
+        elseif A.AimMode == "Камера (CFrame)" then
+            return false, nil
+        end
+        local mb = UIS.MouseBehavior
+        if mb == Enum.MouseBehavior.LockCenter or mb == Enum.MouseBehavior.LockCurrentPosition then
+            return true, mmr
+        end
+        if isFirstPerson(cam) or cam.CameraType == Enum.CameraType.Scriptable or not LP.Character then
+            return true, mmr
+        end
+        return false, nil
+    end
+
+    local function getFovCenter(cam, A)
+        local vp = cam.ViewportSize
+        local useMouse = shouldUseMouse(cam, A)
+        if useMouse and A.AimMode == "Мышь (mousemoverel)" and UIS.MouseBehavior == Enum.MouseBehavior.Default then
+            return UIS:GetMouseLocation()
+        end
+        return v2(vp.X * 0.5, vp.Y * 0.5)
     end
 
     local function isKeyHeld(keyName)
@@ -8602,47 +8920,6 @@ local Aimbot = (function()
         return isKeyHeld(keyName)
     end
 
-    local function validTargetChar(plr, A)
-        if plr == LP then return nil end
-        if A.TeamCheck and isTeammate(plr) then return nil end
-        local char = getChar(plr)
-        if not char then return nil end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then return nil end
-        return char
-    end
-
-    local function pickPart(char, A, cam, center)
-        if A.TargetPart == "Ближайшая (Nearest)" then
-            local bestPart, bestScrDist = nil, math.huge
-            for _, name in ipairs(NEAREST_CANDIDATES) do
-                local p = char:FindFirstChild(name)
-                if isPartValid(p) then
-                    local scr, on = cam:WorldToViewportPoint(partPos(p))
-                    if on and scr.Z > 0 then
-                        local d = (v2(scr.X, scr.Y) - center).Magnitude
-                        if d < bestScrDist then
-                            bestPart, bestScrDist = p, d
-                        end
-                    end
-                end
-            end
-            if bestPart then return bestPart end
-        else
-            local p = char:FindFirstChild(A.TargetPart)
-            if isPartValid(p) then return p end
-            if A.TargetPart == "UpperTorso" then
-                local r6Torso = char:FindFirstChild("Torso")
-                if isPartValid(r6Torso) then return r6Torso end
-            end
-        end
-        local head = char:FindFirstChild("Head")
-        if isPartValid(head) then return head end
-        local root = getRootPart(char)
-        if isPartValid(root) then return root end
-        return nil
-    end
-
     local function isAimVisible(cam, char, part, A)
         if not A.WallCheck then return true end
         local origin = cam.CFrame.Position
@@ -8651,9 +8928,15 @@ local Aimbot = (function()
         local smart = cfg().ESP.SmartVisCheck
         tclear(visIgnore)
         visIgnore[1] = cam
-        if LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
+        if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
+        local myCustom = LP and getChar(LP)
+        if myCustom and myCustom ~= (LP and LP.Character) then visIgnore[#visIgnore + 1] = myCustom end
+        for _, ignName in ipairs({ "Ignore", "Effects", "Debris", "RayIgnore" }) do
+            local ign = workspace:FindFirstChild(ignName)
+            if ign then visIgnore[#visIgnore + 1] = ign end
+        end
         visParams.FilterDescendantsInstances = visIgnore
-        for _ = 1, (smart and 5 or 1) do
+        for _ = 1, (smart and 16 or 1) do
             local hit = rawRay(origin, delta, visParams)
             if not hit then return true end
             local inst = hit.Instance
@@ -8670,29 +8953,105 @@ local Aimbot = (function()
         return finalHit == nil or finalHit.Instance:IsDescendantOf(char)
     end
 
-    local function closestToFov(cam, A)
-        local vp = cam.ViewportSize
-        local center = v2(vp.X * 0.5, vp.Y * 0.5)
-        local camPos = cam.CFrame.Position
-        local fovRad = clamp(A.FOV or 200, 10, 2000)
-        local maxDist = clamp(A.MaxDistance or 500, 10, 25000)
-        local best, bestDist = nil, math.huge
+    local function findNamedPart(char, partName)
+        if partName == "Head" then
+            return Module.findHead(char)
+        elseif partName == "HumanoidRootPart" then
+            return getRootPart(char)
+        end
+        local p = char:FindFirstChild(partName)
+        if isPartValid(p) then return p end
+        if partName == "UpperTorso" then
+            for _, fb in ipairs({ "Torso", "Chest", "LowerTorso" }) do
+                local alt = char:FindFirstChild(fb)
+                if isPartValid(alt) then return alt end
+            end
+            local body = char:FindFirstChild("Body")
+            if body then
+                local bp = body:FindFirstChild("Chest") or body:FindFirstChild("Torso")
+                if isPartValid(bp) then return bp end
+            end
+        end
+        return nil
+    end
 
-        for _, plr in ipairs(Players:GetPlayers()) do
-            local char = validTargetChar(plr, A)
-            if char then
-                local part = pickPart(char, A, cam, center)
-                if isPartValid(part) then
-                    local pPos = partPos(part)
-                    local dist3D = (pPos - camPos).Magnitude
-                    if dist3D <= maxDist then
-                        local scr, onScreen = cam:WorldToViewportPoint(pPos)
-                        if onScreen and scr.Z > 0 then
+    local function validTargetEntry(key, parts, A)
+        if key == LP then return nil end
+        local char = (parts and parts.Character) or getChar(key)
+        if not char or not char.Parent then return nil end
+        if A.TeamCheck and Module.isEntryTeammate(key, char) then return nil end
+        local hum = (parts and parts.humanoid) or char:FindFirstChildOfClass("Humanoid")
+        local _, _, alive = Module.getHealth(char, hum)
+        if not alive then return nil end
+        return char
+    end
+
+    local function pickPart(char, A, cam, center, fovRad, maxDist, camPos)
+        if A.TargetPart == "Ближайшая (Nearest)" then
+            local bestVis, bestVisD = nil, math.huge
+            local bestAny, bestAnyD = nil, math.huge
+            for _, name in ipairs(NEAREST_CANDIDATES) do
+                local p = findNamedPart(char, name)
+                if isPartValid(p) then
+                    local pPos = partPos(p)
+                    if (pPos - camPos).Magnitude <= maxDist then
+                        local scr, on = cam:WorldToViewportPoint(pPos)
+                        if on and scr.Z > 0 then
                             local d = (v2(scr.X, scr.Y) - center).Magnitude
-                            if d <= fovRad and d < bestDist and isAimVisible(cam, char, part, A) then
-                                best, bestDist = part, d
+                            if d <= fovRad then
+                                if d < bestAnyD then bestAny, bestAnyD = p, d end
+                                if d < bestVisD and isAimVisible(cam, char, p, A) then
+                                    bestVis, bestVisD = p, d
+                                end
                             end
                         end
+                    end
+                end
+            end
+            if bestVis then return bestVis, bestVisD, true end
+            if not A.WallCheck and bestAny then return bestAny, bestAnyD, true end
+            return nil, math.huge, false
+        else
+            local p = findNamedPart(char, A.TargetPart)
+                or Module.findHead(char)
+                or getRootPart(char)
+            if not isPartValid(p) then return nil, math.huge, false end
+            local pPos = partPos(p)
+            if (pPos - camPos).Magnitude > maxDist then return nil, math.huge, false end
+            local scr, on = cam:WorldToViewportPoint(pPos)
+            if not on or scr.Z <= 0 then return nil, math.huge, false end
+            local d = (v2(scr.X, scr.Y) - center).Magnitude
+            if d > fovRad then return nil, math.huge, false end
+            if not isAimVisible(cam, char, p, A) then return nil, math.huge, false end
+            return p, d, true
+        end
+    end
+
+    local function closestToFov(cam, A)
+        local center = getFovCenter(cam, A)
+        local camPos = cam.CFrame.Position
+        local fovRad = clamp(A.FOV or 200, 10, 2000)
+        local maxDist = clamp(A.MaxDistance or 1200, 10, 25000)
+        local best, bestDist = nil, math.huge
+
+        local seenPlrs = {}
+        for key, d in pairs(playersData) do
+            seenPlrs[key] = true
+            local char = validTargetEntry(key, d.parts, A)
+            if char then
+                local part, dist2D = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
+                if part and dist2D < bestDist then
+                    best, bestDist = part, dist2D
+                end
+            end
+        end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if not seenPlrs[plr] then
+                local char = validTargetEntry(plr, nil, A)
+                if char then
+                    local part, dist2D = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
+                    if part and dist2D < bestDist then
+                        best, bestDist = part, dist2D
                     end
                 end
             end
@@ -8742,7 +9101,7 @@ local Aimbot = (function()
             return
         end
         local vp = cam.ViewportSize
-        local center = v2(vp.X * 0.5, vp.Y * 0.5)
+        local center = getFovCenter(cam, A)
 
         if A.ShowFOV then
             if not fovCircle then fovCircle = Drawing.new("Circle") end
@@ -8775,10 +9134,101 @@ local Aimbot = (function()
         end
     end
 
+    local function performActuation(st)
+        local cam = workspace.CurrentCamera
+        if not cam or not st or not isPartValid(st.target) then return end
+        local A = cfg().Aimbot
+        if not A.Enabled or A.SilentAim then return end
+
+        local camCF = cam.CFrame
+        local camPos = camCF.Position
+        local targetPos = partPos(st.target)
+        if A.Prefire > 0 then
+            local vel = st.target.AssemblyLinearVelocity or st.target.Velocity
+            local dist = (targetPos - camPos).Magnitude
+            targetPos = targetPos + vel * (dist / 1500) * (A.Prefire / 5)
+        end
+
+        local camDir = camCF.LookVector
+        local desired = safeUnit(targetPos - camPos, camDir)
+        local aimAngle = math.acos(clamp(camDir:Dot(desired), -1, 1))
+        if aimAngle < math.rad(A.Deadzone or 0) then
+            remX, remY = 0, 0
+            return
+        end
+
+        local stepDt = st.dt
+        desired = humanizedDirection(camDir, desired, stepDt, A)
+
+        local useMouse, mmr = shouldUseMouse(cam, A)
+        if useMouse and mmr then
+            local vp = cam.ViewportSize
+            local ref = (UIS.MouseBehavior == Enum.MouseBehavior.Default and A.AimMode == "Мышь (mousemoverel)")
+                and UIS:GetMouseLocation()
+                or v2(vp.X * 0.5, vp.Y * 0.5)
+            local scr, _ = cam:WorldToViewportPoint(camPos + desired * 500)
+            local errX, errY
+            if scr.Z > 0 then
+                errX = scr.X - ref.X
+                errY = scr.Y - ref.Y
+            else
+                local rel = camCF:VectorToObjectSpace(desired)
+                errX = rel.X * vp.X * 0.5
+                errY = -rel.Y * vp.Y * 0.5
+            end
+            local norm = 1080 / max(vp.Y, 360)
+            local speed = clamp(1 - A.Smoothness, 0.01, 1) * A.MaxSpeed
+            local sf = (A.AutoFPLock and isFirstPerson(cam))
+                and 0.90
+                or clamp(speed * stepDt * 18, 0.025, 1)
+            local sens = getMouseSens()
+            local gain = clamp(sf * 0.42 * clamp(A.MouseSens or 1, 0.2, 3) / sens, 0.005, 0.85)
+            local rawDx = clamp(errX * norm * gain, -140, 140)
+            local rawDy = clamp(errY * norm * gain, -140, 140)
+            remX = remX + rawDx
+            remY = remY + rawDy
+            local moveX = (remX >= 0) and floor(remX) or math.ceil(remX)
+            local moveY = (remY >= 0) and floor(remY) or math.ceil(remY)
+            remX = remX - moveX
+            remY = remY - moveY
+            if moveX ~= 0 or moveY ~= 0 then
+                pcall(mmr, moveX, moveY)
+            end
+        else
+            remX, remY = 0, 0
+            if A.AutoFPLock and isFirstPerson(cam) then
+                cam.CFrame = cfNew(camPos, camPos + desired)
+            else
+                local sf = clamp(clamp(1 - A.Smoothness, 0.01, 1) * A.MaxSpeed * stepDt * 15, 0.005, 1)
+                cam.CFrame = cfNew(camPos, camPos + safeUnit(camDir:Lerp(desired, sf), desired))
+            end
+        end
+    end
+
+    local function ensureBound(wantBind)
+        if wantBind and not bindActive then
+            local ok = pcall(function()
+                RunService:BindToRenderStep(AIM_BIND_NAME, Enum.RenderPriority.Last.Value + 5, function()
+                    if isUnloaded or not pendingAimState then return end
+                    local st = pendingAimState
+                    pendingAimState = nil
+                    performActuation(st)
+                end)
+            end)
+            bindActive = ok
+        elseif not wantBind and bindActive then
+            pcall(function() RunService:UnbindFromRenderStep(AIM_BIND_NAME) end)
+            bindActive = false
+            pendingAimState = nil
+        end
+    end
+
     local function update(dt)
         local A = cfg().Aimbot
         local cam = workspace.CurrentCamera
         if not cam then
+            pendingAimState = nil
+            remX, remY = 0, 0
             setCursorLocked(false, A)
             hideVisuals()
             return
@@ -8788,24 +9238,35 @@ local Aimbot = (function()
             toggleActive = false
         end
         local menuOpen = (Library and Library._window and Library._window._visible) == true
-        local myChar = LP and LP.Character
+        local myChar = (LP and getChar(LP)) or (LP and LP.Character)
         local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
         local selfDead = (myHum ~= nil and myHum.Health <= 0)
         local blocked = (not A.Enabled) or menuOpen or selfDead or (UIS:GetFocusedTextBox() ~= nil) or ((Library and Library._listeningKey) == true)
 
+        if A.Enabled and not menuOpen then
+            refreshModuleChars()
+        end
+
         if blocked or not isAimKeyActive(A) then
             aimTarget = nil
+            pendingAimState = nil
             lastPause = 0
             lagUntil = 0
+            remX, remY = 0, 0
             setCursorLocked(false, A)
+            ensureBound(false)
             drawVisuals(cam, A)
             return
         end
 
+        ensureBound(true)
+
         local newTarget = closestToFov(cam, A)
         if not isPartValid(newTarget) then
             aimTarget = nil
+            pendingAimState = nil
             lastPause = 0
+            remX, remY = 0, 0
             setCursorLocked(false, A)
             drawVisuals(cam, A)
             return
@@ -8815,20 +9276,25 @@ local Aimbot = (function()
             aimTarget = newTarget
             aimStartTime = clock()
             lastPause = 0
+            remX, remY = 0, 0
         end
 
         setCursorLocked(true, A)
         drawVisuals(cam, A)
 
         local now = clock()
-        if (now - aimStartTime) * 1000 < (A.DelayMs or 0) then return end
+        if (now - aimStartTime) * 1000 < (A.DelayMs or 0) then
+            pendingAimState = nil
+            return
+        end
 
         if A.LagSpike then
-            if now < lagUntil then return end
+            if now < lagUntil then pendingAimState = nil return end
             if now >= nextLagCheck then
                 nextLagCheck = now + 0.15
                 if math.random() < 0.06 then
                     lagUntil = now + clamp(A.LagDuration or 0.2, 0.05, 1)
+                    pendingAimState = nil
                     return
                 end
             end
@@ -8838,38 +9304,51 @@ local Aimbot = (function()
             lastPause = now
         end
         if lastPause > 0 then
-            if now - lastPause < randRange(0.03, 0.12) then return end
+            if now - lastPause < randRange(0.03, 0.12) then
+                pendingAimState = nil
+                return
+            end
             lastPause = 0
         end
 
-        local camCF = cam.CFrame
-        local camPos = camCF.Position
-        local targetPos = partPos(aimTarget)
-        if A.Prefire > 0 then
-            local vel = aimTarget.AssemblyLinearVelocity or aimTarget.Velocity
-            local dist = (targetPos - camPos).Magnitude
-            targetPos = targetPos + vel * (dist / 1500) * (A.Prefire / 5)
-        end
-
-        local camDir = camCF.LookVector
-        local desired = safeUnit(targetPos - camPos, camDir)
-        local aimAngle = math.acos(clamp(camDir:Dot(desired), -1, 1))
         local stepDt = min(dt or 0.016, 0.1)
-
-        if not A.SilentAim and aimAngle >= math.rad(A.Deadzone or 0) then
-            desired = humanizedDirection(camDir, desired, stepDt, A)
-            if A.AutoFPLock and isFirstPerson(cam) then
-                cam.CFrame = cfNew(camPos, camPos + desired)
+        if not A.SilentAim then
+            local st = { target = aimTarget, dt = stepDt }
+            if bindActive then
+                pendingAimState = st
             else
-                local sf = clamp(clamp(1 - A.Smoothness, 0.01, 1) * A.MaxSpeed * stepDt * 15, 0.005, 1)
-                cam.CFrame = cfNew(camPos, camPos + safeUnit(camDir:Lerp(desired, sf), desired))
+                performActuation(st)
             end
+        else
+            pendingAimState = nil
         end
 
         if A.AutoFire and (now - lastFire) >= (A.FireRate or 0.1) then
-            local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-            if tool then pcall(function() tool:Activate() end) end
-            lastFire = now
+            local canShoot = A.SilentAim == true
+            if not canShoot and isPartValid(aimTarget) then
+                local tPos = partPos(aimTarget)
+                local camCF = cam.CFrame
+                local dir = safeUnit(tPos - camCF.Position, camCF.LookVector)
+                local ang = math.acos(clamp(camCF.LookVector:Dot(dir), -1, 1))
+                if ang <= math.rad(2.5) then
+                    canShoot = true
+                else
+                    local sp, on = cam:WorldToViewportPoint(tPos)
+                    if on and sp.Z > 0 and (v2(sp.X, sp.Y) - getFovCenter(cam, A)).Magnitude <= 24 then
+                        canShoot = true
+                    end
+                end
+            end
+            if canShoot then
+                local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+                if tool then
+                    pcall(function() tool:Activate() end)
+                else
+                    local m1 = getMouse1Click()
+                    if m1 then pcall(m1) end
+                end
+                lastFire = now
+            end
         end
     end
 
@@ -8879,9 +9358,12 @@ local Aimbot = (function()
 
     local function cleanup()
         aimTarget = nil
+        pendingAimState = nil
         lastPause = 0
         lagUntil = 0
+        remX, remY = 0, 0
         toggleActive = false
+        ensureBound(false)
         setCursorLocked(false, cfg().Aimbot)
         safeDestroy(fovCircle); fovCircle = nil
         safeDestroy(targetCircle); targetCircle = nil
@@ -14341,6 +14823,9 @@ do
         function(v)
             if not v then Aimbot.cleanup() end
         end)
+    addDropdown(am, "AimMode", "Метод наведения", { "Aimbot", "AimMode" },
+        { "Авто (Auto)", "Мышь (mousemoverel)", "Камера (CFrame)" },
+        "Авто — использует мышь (mousemoverel) в шутерах / 1-м лице и поворот камеры от 3-го лица; Мышь — всегда mousemoverel; Камера — прямой CFrame после рендера камеры.")
     am:AddLabel("Клавиша аимбота"):AddKeyPicker("KeyAim", {
         Default = "LeftShift", Mode = "Hold", NoUI = false, Text = "Клавиша аимбота",
     })
@@ -14353,7 +14838,7 @@ do
     addDropdown(am, "AimPart", "Часть тела", { "Aimbot", "TargetPart" },
         { "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
         "Приоритетная часть тела для наведения (Nearest выбирает ближайшую к прицелу кость).")
-    addSlider(am, "AimMaxDist", "Макс. дистанция", { "Aimbot", "MaxDistance" }, 50, 2500, 0,
+    addSlider(am, "AimMaxDist", "Макс. дистанция", { "Aimbot", "MaxDistance" }, 50, 5000, 0,
         "Максимальное расстояние до цели в стадах.")
     addToggle(am, "AimTeamCheck", "Проверка команды", { "Aimbot", "TeamCheck" },
         "Не наводится на игроков вашей команды.")
@@ -14376,6 +14861,8 @@ do
         "Удерживает курсор по центру экрана при захвате цели (возвращается при сбросе или открытии меню).")
     addToggle(fp, "AimHideCursor", "Скрывать курсор при захвате", { "Aimbot", "HideCursor" },
         "Скрывает системный указатель мыши во время активного наведения.")
+    addSlider(fp, "AimMouseSens", "Чувствительность мыши", { "Aimbot", "MouseSens" }, 0.20, 3.00, 2,
+        "Множитель шага mousemoverel для точной подгонки под сенсу конкретной игры.")
 
     CUR_GROUP = "Визуалы аимбота"
     local av = Tabs.Aimbot:AddLeftGroupbox("Визуалы аимбота")
@@ -15831,6 +16318,8 @@ do
     if typeof(p.UI.UiAccent) ~= "Color3" then
         p.UI.UiAccent = (Library and Library._themes and Library._themes[p.UI.Theme] and Library._themes[p.UI.Theme].Accent) or rgb(242, 66, 94)
     end
+    if not p.Aimbot.AimMode or p.Aimbot.AimMode == "" then p.Aimbot.AimMode = "Авто (Auto)" end
+    if type(p.Aimbot.MouseSens) ~= "number" or p.Aimbot.MouseSens <= 0 then p.Aimbot.MouseSens = 1.00 end
 end
 end
 
@@ -15914,7 +16403,13 @@ local function matchesBind(input, optIdx, fallback)
 end
 
 inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
-    if gp or isUnloaded or UIS:GetFocusedTextBox() or (Library and Library._listeningKey) then return end
+    if isUnloaded or UIS:GetFocusedTextBox() or (Library and Library._listeningKey) then return end
+    if cfg().Aimbot.Enabled and cfg().Aimbot.KeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) then
+        if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeyAim", "LeftShift") then
+            Aimbot.toggleState()
+        end
+    end
+    if gp then return end
     if input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Overlay.DragHUD then
         local mp = UIS:GetMouseLocation()
         for _, id in ipairs({ "th", "radar", "kb" }) do
@@ -15939,9 +16434,6 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
         cfg().Radar.Enabled = not cfg().Radar.Enabled safeSet("RadarOn", cfg().Radar.Enabled)
     elseif matchesBind(input, "KeyTP", "F5") then
         cfg().ThirdPerson.Enabled = not cfg().ThirdPerson.Enabled safeSet("TpOn", cfg().ThirdPerson.Enabled)
-    end
-    if cfg().Aimbot.Enabled and cfg().Aimbot.KeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) and matchesBind(input, "KeyAim", "LeftShift") then
-        Aimbot.toggleState()
     end
 end)
 
