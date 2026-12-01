@@ -10127,11 +10127,13 @@ Library, SaveManager = (function()
         -- Animated two-tone accent bar at top of MainWindow
         local mainTopAccent = mk("Frame", {
             Name = "NoPanelBg",
-            Size = UDim2.new(1, 0, 0, 2),
+            Position = UDim2.fromOffset(8, 0),
+            Size = UDim2.new(1, -16, 0, 2),
             BackgroundColor3 = WHITE,
             BorderSizePixel = 0,
             ZIndex = 10,
         }, main)
+        corner(mainTopAccent, 99)
         local mainTopGrad = attachAccentGradient(mainTopAccent, 0)
         mainTopGrad.Transparency = NumberSequence.new({
             NumberSequenceKeypoint.new(0, 0.55),
@@ -10177,11 +10179,13 @@ Library, SaveManager = (function()
         if showPrev then twS(previewScale, 0.26, Enum.EasingStyle.Back, { Scale = uiSc }) end
         local prevTopAccent = mk("Frame", {
             Name = "NoPanelBg",
-            Size = UDim2.new(1, 0, 0, 2),
+            Position = UDim2.fromOffset(8, 0),
+            Size = UDim2.new(1, -16, 0, 2),
             BackgroundColor3 = WHITE,
             BorderSizePixel = 0,
             ZIndex = 10,
         }, previewWin)
+        corner(prevTopAccent, 99)
         attachAccentGradient(prevTopAccent, 0)
 
         local function syncPreviewPos()
@@ -10422,7 +10426,7 @@ Library, SaveManager = (function()
 
         local topTitle = regTheme(mk("TextLabel", {
             Position = UDim2.fromOffset(14, 0),
-            Size = UDim2.new(1, -284, 1, 0),
+            Size = UDim2.new(1, -308, 1, 0),
             BackgroundTransparency = 1,
             Font = F_BOLD,
             TextSize = 14,
@@ -10798,8 +10802,10 @@ Library, SaveManager = (function()
 
         local function syncSideBarPos(tabObj, instant)
             if not (tabObj and tabObj.btn and tabObj.btn.Parent) then return end
-            local relY = (tabObj.btn.AbsolutePosition.Y - sidebar.AbsolutePosition.Y) + (tabObj.btn.AbsoluteSize.Y * 0.5)
-            if relY > 42 and relY < sidebar.AbsoluteSize.Y - 44 then
+            local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+            local relY = ((tabObj.btn.AbsolutePosition.Y - sidebar.AbsolutePosition.Y) + (tabObj.btn.AbsoluteSize.Y * 0.5)) / curSc
+            local sideH = sidebar.AbsoluteSize.Y / curSc
+            if relY > 42 and relY < sideH - 44 then
                 sideActiveBar.Visible = true
                 if instant then
                     sideActiveBar.Position = UDim2.fromOffset(9, relY)
@@ -10991,7 +10997,8 @@ Library, SaveManager = (function()
                         if targetInst and pg then
                             task.defer(function()
                                 if targetInst.Parent and pg.Parent then
-                                    local ty = pg.CanvasPosition.Y + (targetInst.AbsolutePosition.Y - pg.AbsolutePosition.Y) - 14
+                                    local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+                                    local ty = pg.CanvasPosition.Y + (targetInst.AbsolutePosition.Y - pg.AbsolutePosition.Y) / curSc - 14
                                     pg.CanvasPosition = v2(0, max(0, ty))
                                 end
                             end)
@@ -11160,8 +11167,10 @@ Library, SaveManager = (function()
             }, chibiVec)
             corner(chHairBack, 99)
             -- Side hair tufts
-            mk("Frame", { Position = UDim2.fromOffset(6, 26), Size = UDim2.fromOffset(9, 24), Rotation = 10, BackgroundColor3 = rgb(195, 34, 60), BorderSizePixel = 0, ZIndex = 22 }, chibiVec)
-            mk("Frame", { Position = UDim2.fromOffset(41, 26), Size = UDim2.fromOffset(9, 24), Rotation = -10, BackgroundColor3 = rgb(195, 34, 60), BorderSizePixel = 0, ZIndex = 22 }, chibiVec)
+            local chTuftL = mk("Frame", { Position = UDim2.fromOffset(6, 26), Size = UDim2.fromOffset(9, 24), Rotation = 10, BackgroundColor3 = rgb(195, 34, 60), BorderSizePixel = 0, ZIndex = 22 }, chibiVec)
+            corner(chTuftL, 4)
+            local chTuftR = mk("Frame", { Position = UDim2.fromOffset(41, 26), Size = UDim2.fromOffset(9, 24), Rotation = -10, BackgroundColor3 = rgb(195, 34, 60), BorderSizePixel = 0, ZIndex = 22 }, chibiVec)
+            corner(chTuftR, 4)
             -- Chibi face
             local chFace = mk("Frame", {
                 AnchorPoint = v2(0.5, 0.5),
@@ -11173,7 +11182,8 @@ Library, SaveManager = (function()
             }, chibiVec)
             corner(chFace, 99)
             -- Bangs + bouncing ahoge
-            mk("Frame", { Position = UDim2.fromOffset(11, 10), Size = UDim2.fromOffset(34, 11), BackgroundColor3 = rgb(224, 48, 76), BorderSizePixel = 0, ZIndex = 25 }, chibiVec).Name = "NoPanelBg"
+            local chBangs = mk("Frame", { Name = "NoPanelBg", Position = UDim2.fromOffset(11, 10), Size = UDim2.fromOffset(34, 11), BackgroundColor3 = rgb(224, 48, 76), BorderSizePixel = 0, ZIndex = 25 }, chibiVec)
+            corner(chBangs, 6)
             local chAhoge = mk("Frame", {
                 AnchorPoint = v2(0.5, 1),
                 Position = UDim2.fromOffset(29, 10),
@@ -11185,10 +11195,10 @@ Library, SaveManager = (function()
             }, chibiVec)
             corner(chAhoge, 99)
             -- Crimson eyes (blinking!)
-            local chEyeL = mk("Frame", { AnchorPoint = v2(0.5, 0.5), Position = UDim2.fromOffset(10, 16), Size = UDim2.fromOffset(6, 7), BackgroundColor3 = rgb(195, 28, 56), BorderSizePixel = 0, ZIndex = 24 }, chFace)
+            local chEyeL = mk("Frame", { AnchorPoint = v2(0.5, 0.5), Position = UDim2.fromOffset(10, 16), Size = UDim2.fromOffset(6, 7), BackgroundColor3 = rgb(195, 28, 56), ClipsDescendants = true, BorderSizePixel = 0, ZIndex = 24 }, chFace)
             corner(chEyeL, 99)
             mk("Frame", { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(2, 2), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 25 }, chEyeL)
-            local chEyeR = mk("Frame", { AnchorPoint = v2(0.5, 0.5), Position = UDim2.fromOffset(22, 16), Size = UDim2.fromOffset(6, 7), BackgroundColor3 = rgb(195, 28, 56), BorderSizePixel = 0, ZIndex = 24 }, chFace)
+            local chEyeR = mk("Frame", { AnchorPoint = v2(0.5, 0.5), Position = UDim2.fromOffset(22, 16), Size = UDim2.fromOffset(6, 7), BackgroundColor3 = rgb(195, 28, 56), ClipsDescendants = true, BorderSizePixel = 0, ZIndex = 24 }, chFace)
             corner(chEyeR, 99)
             mk("Frame", { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(2, 2), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 25 }, chEyeR)
             -- Blush cheeks + cute frown/smile
@@ -11265,6 +11275,17 @@ Library, SaveManager = (function()
                 "Только не пялься слишком долго!",
             }
             local quoteToken, hopUntil, nextBlinkAt, blinkEndAt, quoteIdx = 0, 0, 0, 0, 0
+            local function clampMascotPos()
+                local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+                local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
+                local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
+                mascotAnchor.Position = UDim2.new(
+                    1, clamp(mascotAnchor.Position.X.Offset, -(cw - 84), -8),
+                    1, clamp(mascotAnchor.Position.Y.Offset, -(ch - 128), -8)
+                )
+            end
+            conn(contentWrap:GetPropertyChangedSignal("AbsoluteSize"), clampMascotPos)
+
             local function sayEris(txt)
                 quoteToken += 1
                 local qt = quoteToken
@@ -11272,6 +11293,13 @@ Library, SaveManager = (function()
                     quoteIdx = (quoteIdx % #ERIS_QUOTES) + 1
                     txt = ERIS_QUOTES[quoteIdx]
                 end
+                local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+                local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
+                local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
+                local flipX = mascotAnchor.Position.X.Offset < -(cw - 235)
+                local flipY = mascotAnchor.Position.Y.Offset < -(ch - 140)
+                chibiBubble.AnchorPoint = v2(flipX and 0 or 1, flipY and 0 or 1)
+                chibiBubble.Position = UDim2.new(flipX and 0 or 1, flipX and 2 or -2, flipY and 1 or 0, flipY and 6 or -6)
                 chibiQuote.Text = txt
                 chibiBubble.Visible = true
                 task.delay(2.4, function()
@@ -11294,9 +11322,13 @@ Library, SaveManager = (function()
                     local d = inp.Position - cStart
                     if d.Magnitude > 6 then cMoved = true end
                     if cMoved then
-                        local cw = max(180, contentWrap.AbsoluteSize.X)
-                        local ch = max(160, contentWrap.AbsoluteSize.Y)
-                        mascotAnchor.Position = UDim2.new(1, clamp(cPosStart.X.Offset + d.X, -(cw - 84), -8), 1, clamp(cPosStart.Y.Offset + d.Y, -(ch - 128), -8))
+                        local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+                        local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
+                        local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
+                        mascotAnchor.Position = UDim2.new(
+                            1, clamp(cPosStart.X.Offset + d.X / curSc, -(cw - 84), -8),
+                            1, clamp(cPosStart.Y.Offset + d.Y / curSc, -(ch - 128), -8)
+                        )
                     end
                 end
             end)
@@ -11312,7 +11344,9 @@ Library, SaveManager = (function()
                             if mascotScale and mascotScale.Parent then tw(mascotScale, 0.16, { Scale = 1 }) end
                         end)
                         sayEris()
-                        if UiBg and UiBg.nextChibi then pcall(UiBg.nextChibi) end
+                        local rawId = string.lower((cfg().UI.ChibiId or ""):match("^%s*(.-)%s*$") or "")
+                        local isPool = (rawId == "" or rawId == "chibi" or rawId == "чиби" or rawId:match("^eris:") ~= nil)
+                        if isPool and UiBg and UiBg.nextChibi then pcall(UiBg.nextChibi) end
                     end
                 end
             end)
@@ -11354,14 +11388,16 @@ Library, SaveManager = (function()
                         else
                             mascotRig.Size = UDim2.fromOffset(62, 62)
                         end
-                        chAhoge.Rotation = 18 + sin(tUi * 6.5) * 10
-                        if tUi >= nextBlinkAt then
-                            nextBlinkAt = tUi + 2.8 + (tUi % 1.4)
-                            blinkEndAt = tUi + 0.11
+                        if chibiVec.Visible then
+                            chAhoge.Rotation = 18 + sin(tUi * 6.5) * 10
+                            if tUi >= nextBlinkAt then
+                                nextBlinkAt = tUi + 2.8 + (tUi % 1.4)
+                                blinkEndAt = tUi + 0.11
+                            end
+                            local eyeH = (tUi < blinkEndAt) and 1 or 7
+                            chEyeL.Size = UDim2.fromOffset(6, eyeH)
+                            chEyeR.Size = UDim2.fromOffset(6, eyeH)
                         end
-                        local eyeH = (tUi < blinkEndAt) and 1 or 7
-                        chEyeL.Size = UDim2.fromOffset(6, eyeH)
-                        chEyeR.Size = UDim2.fromOffset(6, eyeH)
                         for sIdx = 1, 4 do
                             local sp = chibiSparks[sIdx]
                             local ang = tUi * 1.9 + sIdx * 1.57
@@ -14091,6 +14127,7 @@ Library, SaveManager = (function()
                         end)
                     end)
                     lib.Options[idx] = kObj
+                    regS(ko.Text or text, "Горячая клавиша", row)
                     return kObj
                 end
 
@@ -14719,8 +14756,11 @@ local UiBg = (function()
         if bytes:sub(1, 3) == "\255\216\255" then return ".jpg" end
         if b4 == "RIFF" and bytes:sub(9, 12) == "WEBP" then return ".webp" end
         if b4 == "GIF8" then return ".gif" end
+        if b4 == "\26\69\223\163" or b4 == "OggS" or bytes:sub(5, 8) == "ftyp" or b4 == "PK\3\4" then
+            return nil
+        end
         local head = string.lower(bytes:sub(1, 96))
-        if head:match("^%s*<!doctype") or head:match("^%s*<html") or head:match("^%s*<%?xml") or head:match("^%s*{") then
+        if head:match("^%s*<!doctype") or head:match("^%s*<html") or head:match("^%s*<%?xml") or head:match("^%s*<svg") or head:match("^%s*{") then
             return nil
         end
         local ext = url and url:match("^[^?#]+%.([%a]+)")
@@ -14728,6 +14768,8 @@ local UiBg = (function()
             ext = "." .. string.lower(ext)
             if ext == ".png" or ext == ".jpg" or ext == ".jpeg" or ext == ".webp" or ext == ".gif" then
                 return ext
+            elseif ext == ".mp4" or ext == ".webm" or ext == ".mkv" or ext == ".zip" then
+                return nil
             end
         end
         return ".png"
@@ -15063,7 +15105,7 @@ local UiBg = (function()
                             local ratio = (w > 0 and h > 0) and (w / h) or 1
                             if (w == 0 or (w >= 200 and h >= 200)) and ratio >= 0.52 and ratio <= 1.85 then
                                 local u = normalizeNetUrl(post.sample_url or post.file_url)
-                                if u and not seen[u] then
+                                if u and not seen[u] and not string.lower(u):match("%.mp4$") and not string.lower(u):match("%.webm$") then
                                     seen[u] = true
                                     local score = tonumber(post.score) or 0
                                     tinsert(candidates, { u = u, rank = (math.abs(1 - ratio) < 0.25 and 500 or 0) + math.min(score, 400) })
