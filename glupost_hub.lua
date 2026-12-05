@@ -337,6 +337,15 @@ local Profile = {
         MicroPause = 0.20,
         Deadzone = 0.05,
         Prefire = 0.0,
+        PredictMode = "Авто (Auto)",
+        AutoPredictScale = 1.00,
+        ManualPredict = 0.125,
+        PredictYMult = 1.00,
+        PredictDistScale = 0.25,
+        BulletSpeed = 0,
+        PredictGravity = 0.00,
+        PredictResolver = true,
+        ShowPredictDot = true,
         Overshoot = 0.08,
 
         ErrorChance = 0.0,
@@ -8762,7 +8771,7 @@ local Aimbot = (function()
     local AIM_BIND_NAME = "GlupostAimActuation"
 
     local aimTarget = nil
-    local fovCircle, targetCircle, tracerLine = nil, nil, nil
+    local fovCircle, targetCircle, tracerLine, predDot, predLine = nil, nil, nil, nil, nil
     local aimStartTime = 0
     local lastPause = 0
     local driftPhase = 0
@@ -8793,6 +8802,7 @@ local Aimbot = (function()
         cam = nil,
         camPos = v3(0, 0, 0),
         camLook = v3(0, 0, -1),
+        gravity = 196.2,
         myRootPos = nil,
         mouse = nil,
         oldNamecall = nil,
@@ -8801,6 +8811,16 @@ local Aimbot = (function()
         lastRollAt = 0,
         lastRollOk = true,
         inHook = false,
+    }
+    local predTrack = {
+        part = nil,
+        lastPos = nil,
+        lastTime = 0,
+        smoothVel = v3(0, 0, 0),
+        prevVel = v3(0, 0, 0),
+        accel = v3(0, 0, 0),
+        pingMs = 60,
+        lastPingPoll = 0,
     }
 
     local function getMouseMoveRel()
@@ -9121,10 +9141,142 @@ local Aimbot = (function()
         return desired
     end
 
+    local function pollPredPing(now)
+        if now - predTrack.lastPingPoll < 0.4 then return end
+        predTrack.lastPingPoll = now
+        local ok1, p1 = pcall(function()
+            return StatsSvc.Network.ServerStatsItem["Data Ping"]:GetValue()
+        end)
+        local pMs = (ok1 and type(p1) == "number" and p1 > 0) and p1 or nil
+        if not pMs and LP then
+            local ok2, p2 = pcall(function() return LP:GetNetworkPing() * 1000 end)
+            if ok2 and type(p2) == "number" and p2 > 0 then pMs = p2 end
+        end
+        if pMs then
+            pMs = clamp(pMs, 5, 600)
+            predTrack.pingMs = predTrack.pingMs + (pMs - predTrack.pingMs) * 0.45
+        end
+    end
+
+    local function updatePredTrack(target, curPos, now, A)
+        if not target or not curPos then
+            predTrack.part = nil
+            predTrack.lastPos = nil
+            return
+        end
+        if predTrack.part ~= target or not predTrack.lastPos then
+            predTrack.part = target
+            predTrack.lastPos = curPos
+            predTrack.lastTime = now
+            local initVel = target.AssemblyLinearVelocity or target.Velocity or v3(0, 0, 0)
+            if initVel.Magnitude > 140 then initVel = v3(0, 0, 0) end
+            predTrack.smoothVel = initVel
+            predTrack.prevVel = initVel
+            predTrack.accel = v3(0, 0, 0)
+            return
+        end
+        local el = now - predTrack.lastTime
+        if el < 0.004 then return end
+        if el > 0.35 then
+            predTrack.lastPos = curPos
+            predTrack.lastTime = now
+            predTrack.accel = v3(0, 0, 0)
+            return
+        end
+        local derivedVel = (curPos - predTrack.lastPos) / el
+        local rawVel = target.AssemblyLinearVelocity or target.Velocity or derivedVel
+        local chosenVel
+        if A and A.PredictResolver ~= false then
+            if rawVel.Magnitude > 140 or (rawVel.Magnitude > 28 and (rawVel - derivedVel).Magnitude > max(35, derivedVel.Magnitude * 1.4)) then
+                chosenVel = derivedVel
+            else
+                chosenVel = rawVel * 0.72 + derivedVel * 0.28
+            end
+        else
+            chosenVel = rawVel
+        end
+        local alpha = (chosenVel.Magnitude < 1.2) and clamp(el * 28, 0.35, 1) or clamp(el * 18, 0.15, 0.75)
+        local newSmooth = predTrack.smoothVel:Lerp(chosenVel, alpha)
+        local rawAccel = (newSmooth - predTrack.prevVel) / el
+        local clAccel = v3(clamp(rawAccel.X, -80, 80), clamp(rawAccel.Y, -120, 120), clamp(rawAccel.Z, -80, 80))
+        predTrack.accel = predTrack.accel:Lerp(clAccel, clamp(el * 10, 0.1, 0.5))
+        predTrack.prevVel = predTrack.smoothVel
+        predTrack.smoothVel = newSmooth
+        predTrack.lastPos = curPos
+        predTrack.lastTime = now
+    end
+
+    local function computePredictedPos(part, originPos, A, basePos)
+        if not part or not basePos then return basePos end
+        local mode = (A and A.PredictMode) or "Авто (Auto)"
+        if mode == "Выкл (Off)" then
+            return basePos
+        end
+
+        local vel
+        local accel = v3(0, 0, 0)
+        if predTrack.part == part then
+            vel = predTrack.smoothVel
+            accel = predTrack.accel
+        else
+            vel = part.AssemblyLinearVelocity or part.Velocity or v3(0, 0, 0)
+        end
+
+        local dist = (basePos - originPos).Magnitude
+        local bSpeed = (A and A.BulletSpeed) or 0
+        local tProj = 0
+        if bSpeed > 10 then
+            tProj = dist / bSpeed
+            local estPos = basePos + vel * tProj
+            tProj = (estPos - originPos).Magnitude / bSpeed
+        end
+
+        local tPing = 0
+        if mode == "Авто (Auto)" then
+            local pingMs = clamp(predTrack.pingMs or 60, 5, 500)
+            local distBias = (bSpeed <= 10) and clamp(dist / 3500, 0, 0.045) or 0
+            local autoBase = 0.078 + pingMs * 0.00052 + distBias
+            tPing = autoBase * clamp((A and A.AutoPredictScale) or 1.0, 0.10, 2.50)
+        else
+            local manualBase = clamp((A and A.ManualPredict) or 0.125, 0, 0.600)
+            local distAdd = ((A and A.PredictDistScale) or 0) > 0 and (dist / 1000) * 0.045 * A.PredictDistScale or 0
+            tPing = manualBase + distAdd
+        end
+
+        local tTotal = tPing + tProj
+        local yMult = (mode == "Ручной (Manual)") and clamp((A and A.PredictYMult) or 1.0, 0, 2.5) or 1.0
+        local tY = tTotal * yMult
+
+        local leadX, leadY, leadZ = 0, 0, 0
+        if vel.Magnitude >= 1.1 then
+            local t2 = tTotal * tTotal * 0.35
+            local ty2 = tY * tY * 0.35
+            leadX = vel.X * tTotal + 0.5 * accel.X * t2
+            leadZ = vel.Z * tTotal + 0.5 * accel.Z * t2
+            leadY = vel.Y * tY + 0.5 * accel.Y * ty2
+        end
+
+        local leadVec = v3(leadX, leadY, leadZ)
+        if leadVec.Magnitude > 48 then
+            leadVec = leadVec.Unit * 48
+        end
+
+        local dropY = 0
+        local gravMult = (A and A.PredictGravity) or 0
+        if tProj > 0 and gravMult > 0 then
+            local grav = silentState.gravity or 196.2
+            dropY = 0.5 * grav * (tProj * tProj) * clamp(gravMult, 0, 2.0)
+        end
+
+        return basePos + leadVec + v3(0, dropY, 0)
+    end
+
     local function hideVisuals()
         if fovCircle then fovCircle.Visible = false end
         if targetCircle then targetCircle.Visible = false end
         if tracerLine then tracerLine.Visible = false end
+        if predDot then predDot.Visible = false end
+        if predLine then predLine.Visible = false end
     end
 
     local function drawVisuals(cam, A)
@@ -9142,12 +9294,15 @@ local Aimbot = (function()
             fovCircle.Visible = false
         end
 
-        local targetOn, scr = false, nil
-        if isPartValid(aimTarget) and (A.ShowTarget or A.DrawTracer) then
-            local sp, on = cam:WorldToViewportPoint(partPos(aimTarget))
-            if on and sp.Z > 0 then
-                targetOn = true
-                scr = v2(sp.X, sp.Y)
+        local targetOn, scr, rawPos = false, nil, nil
+        if isPartValid(aimTarget) then
+            rawPos = partPos(aimTarget)
+            if A.ShowTarget or A.DrawTracer or A.ShowPredictDot then
+                local sp, on = cam:WorldToViewportPoint(rawPos)
+                if on and sp.Z > 0 then
+                    targetOn = true
+                    scr = v2(sp.X, sp.Y)
+                end
             end
         end
 
@@ -9164,6 +9319,31 @@ local Aimbot = (function()
             GuiOcclude.setLine(tracerLine, tStart, scr, A.TracerColor, 1.2, 0.55)
         elseif tracerLine then
             tracerLine.Visible = false
+        end
+
+        local predShown = false
+        if A.ShowPredictDot and rawPos and A.PredictMode ~= "Выкл (Off)" then
+            local predPos = computePredictedPos(aimTarget, cam.CFrame.Position, A, rawPos)
+            if predPos and (predPos - rawPos).Magnitude > 0.16 then
+                local psp, pon = cam:WorldToViewportPoint(predPos)
+                if pon and psp.Z > 0 then
+                    local p2 = v2(psp.X, psp.Y)
+                    local pCol = rgb(105, 235, 255)
+                    if targetOn then
+                        if not predLine then predLine = Drawing.new("Line") end
+                        GuiOcclude.setLine(predLine, scr, p2, pCol, 1.3, 0.72)
+                    elseif predLine then
+                        predLine.Visible = false
+                    end
+                    if not predDot then predDot = Drawing.new("Circle") end
+                    GuiOcclude.setCircle(predDot, p2, 4.2, 16, true, pCol, 0.94, 1)
+                    predShown = true
+                end
+            end
+        end
+        if not predShown then
+            if predDot then predDot.Visible = false end
+            if predLine then predLine.Visible = false end
         end
     end
 
@@ -9200,15 +9380,7 @@ local Aimbot = (function()
         local function getSilentTargetPos(A)
             local t = silentState.target
             if not t or t.Parent == nil then return nil, nil end
-            local pos = t.Position
-            if (A.Prefire or 0) > 0 then
-                local vel = t.AssemblyLinearVelocity or t.Velocity
-                if vel then
-                    local dist = (pos - silentState.camPos).Magnitude
-                    pos = pos + vel * (dist / 1500) * (A.Prefire / 5)
-                end
-            end
-            return pos, t
+            return computePredictedPos(t, silentState.camPos, A, t.Position), t
         end
 
         local function isAimRayValid(origin, dir)
@@ -9467,12 +9639,7 @@ local Aimbot = (function()
 
         local camCF = cam.CFrame
         local camPos = camCF.Position
-        local targetPos = partPos(st.target)
-        if A.Prefire > 0 then
-            local vel = st.target.AssemblyLinearVelocity or st.target.Velocity
-            local dist = (targetPos - camPos).Magnitude
-            targetPos = targetPos + vel * (dist / 1500) * (A.Prefire / 5)
-        end
+        local targetPos = computePredictedPos(st.target, camPos, A, partPos(st.target))
 
         local camDir = camCF.LookVector
         local desired = safeUnit(targetPos - camPos, camDir)
@@ -9582,6 +9749,8 @@ local Aimbot = (function()
             aimTarget = nil
             silentState.active = false
             silentState.target = nil
+            predTrack.part = nil
+            predTrack.lastPos = nil
             pendingAimState = nil
             lastPause = 0
             lagUntil = 0
@@ -9591,6 +9760,9 @@ local Aimbot = (function()
             drawVisuals(cam, A)
             return
         end
+
+        local nowFrame = clock()
+        pollPredPing(nowFrame)
 
         if wantSilent then
             ensureSilentHooks(true)
@@ -9605,6 +9777,7 @@ local Aimbot = (function()
         silentState.cam = cam
         silentState.camPos = camCF.Position
         silentState.camLook = camCF.LookVector
+        silentState.gravity = workspace.Gravity or 196.2
         local myRt = myChar and getRootPart(myChar)
         silentState.myRootPos = isPartValid(myRt) and partPos(myRt) or nil
 
@@ -9613,6 +9786,8 @@ local Aimbot = (function()
             aimTarget = nil
             silentState.active = false
             silentState.target = nil
+            predTrack.part = nil
+            predTrack.lastPos = nil
             pendingAimState = nil
             lastPause = 0
             remX, remY = 0, 0
@@ -9623,10 +9798,12 @@ local Aimbot = (function()
 
         if newTarget ~= aimTarget then
             aimTarget = newTarget
-            aimStartTime = clock()
+            aimStartTime = nowFrame
             lastPause = 0
             remX, remY = 0, 0
         end
+
+        updatePredTrack(newTarget, partPos(newTarget), nowFrame, A)
 
         if wantSilent then
             silentState.target = newTarget
@@ -9634,8 +9811,7 @@ local Aimbot = (function()
             pendingAimState = nil
             setCursorLocked(false, A)
             drawVisuals(cam, A)
-            local now = clock()
-            if A.AutoFire and (now - lastFire) >= (A.FireRate or 0.1) then
+            if A.AutoFire and (nowFrame - lastFire) >= (A.FireRate or 0.1) then
                 local tool = myChar and myChar:FindFirstChildOfClass("Tool")
                 if tool then
                     pcall(function() tool:Activate() end)
@@ -9643,7 +9819,7 @@ local Aimbot = (function()
                     local m1 = getMouse1Click()
                     if m1 then pcall(m1) end
                 end
-                lastFire = now
+                lastFire = nowFrame
             end
             return
         end
@@ -9651,7 +9827,7 @@ local Aimbot = (function()
         setCursorLocked(true, A)
         drawVisuals(cam, A)
 
-        local now = clock()
+        local now = nowFrame
         if (now - aimStartTime) * 1000 < (A.DelayMs or 0) then
             pendingAimState = nil
             return
@@ -9724,6 +9900,10 @@ local Aimbot = (function()
         aimTarget = nil
         silentState.active = false
         silentState.target = nil
+        predTrack.part = nil
+        predTrack.lastPos = nil
+        predTrack.smoothVel = v3(0, 0, 0)
+        predTrack.accel = v3(0, 0, 0)
         pendingAimState = nil
         lastPause = 0
         lagUntil = 0
@@ -9734,6 +9914,8 @@ local Aimbot = (function()
         safeDestroy(fovCircle); fovCircle = nil
         safeDestroy(targetCircle); targetCircle = nil
         safeDestroy(tracerLine); tracerLine = nil
+        safeDestroy(predDot); predDot = nil
+        safeDestroy(predLine); predLine = nil
         if isUnloaded or cleaned then
             restoreSilentHooks()
         end
@@ -16678,6 +16860,32 @@ do
         addColorPicker(d, "AimTracerCol", "Цвет трейсера", { "Aimbot", "TracerColor" })
     end)
 
+    CUR_GROUP = "Предикт и Баллистика"
+    local pr = Tabs.Aimbot:AddRightGroupbox("Предикт и Баллистика")
+    addDropdown(pr, "AimPredictMode", "Режим предикта", { "Aimbot", "PredictMode" },
+        { "Авто (Auto)", "Ручной (Manual)", "Выкл (Off)" },
+        "Авто — сам считает упреждение по текущему пингу, скорости/ускорению цели и дистанции; Ручной — точная ручная настройка в секундах; Выкл — без упреждения.")
+    withDep(pr, "AimPredictMode", "Авто (Auto)", function(d)
+        addSlider(d, "AimAutoPredictScale", "Сила автопредикта", { "Aimbot", "AutoPredictScale" }, 0.20, 2.50, 2,
+            "Множитель автоматического упреждения (1.00 — оптимально по пингу; уменьшите до 0.35–0.65 для чистого хитскана или увеличьте при высоком пинге).")
+    end)
+    withDep(pr, "AimPredictMode", "Ручной (Manual)", function(d)
+        addSlider(d, "AimManualPredict", "Ручной предикт (сек)", { "Aimbot", "ManualPredict" }, 0.000, 0.400, 3,
+            "Точное время упреждения в секундах (например 0.115–0.145; можно ввести число вручную).")
+        addSlider(d, "AimPredictYMult", "Множитель по Y (прыжки)", { "Aimbot", "PredictYMult" }, 0.00, 2.00, 2,
+            "Отдельная подстройка вертикального упреждения при прыжках и падениях цели.")
+        addSlider(d, "AimPredictDistScale", "Учёт дистанции", { "Aimbot", "PredictDistScale" }, 0.00, 2.00, 2,
+            "Дополнительное упреждение с ростом дистанции до цели.")
+    end)
+    addSlider(pr, "AimBulletSpeed", "Скорость пули (0 = мгнов.)", { "Aimbot", "BulletSpeed" }, 0, 3000, 0,
+        "Скорость полёта снаряда (стадов/сек) для игр с баллистикой, луками и снарядами; 0 — мгновенный хитскан.")
+    addSlider(pr, "AimPredictGravity", "Падение пули (Drop Comp)", { "Aimbot", "PredictGravity" }, 0.00, 2.00, 2,
+        "Поднимает точку наведения на дальних выстрелах при заданной скорости пули (компенсация гравитации).")
+    addToggle(pr, "AimPredictResolver", "Резолвер (Anti-Desync)", { "Aimbot", "PredictResolver" },
+        "Сглаживает дёрганную скорость и защищает от фейк-скорости / анти-аима по реальному смещению позиции.")
+    addToggle(pr, "AimShowPredict", "Показывать точку предикта", { "Aimbot", "ShowPredictDot" },
+        "Рисует голубую точку упреждения и линию от тела цели туда, куда реально пойдёт выстрел.")
+
     CUR_GROUP = "Плавность и Джиттер"
     local sm = Tabs.Aimbot:AddRightGroupbox("Плавность и Джиттер")
     addSlider(sm, "AimSmooth", "Плавность (Smoothness)", { "Aimbot", "Smoothness" }, 0.01, 0.95, 2,
@@ -16701,8 +16909,6 @@ do
         "Вероятность короткой естественной остановки движения руки (30-120 мс).")
     addSlider(hm, "AimDeadzone", "Мёртвая зона (°)", { "Aimbot", "Deadzone" }, 0.00, 10.00, 2,
         "Угол в градусах, внутри которого камера не подёргивается у самого центра цели.")
-    addSlider(hm, "AimPrefire", "Упреждение скорости", { "Aimbot", "Prefire" }, 0.00, 10.00, 2,
-        "Учитывает вектор скорости движущейся цели и дистанцию до неё.")
     addSlider(hm, "AimOvershoot", "Перелёт (Overshoot)", { "Aimbot", "Overshoot" }, 0.00, 0.50, 2,
         "Редкое лёгкое проскакивание прицела перед корректировкой.")
 
@@ -17595,8 +17801,8 @@ do
         ["Аимбот (Aimbot и Humanization)"] = table.concat({
             "• Активация: включите «Включить Аимбот» и выберите режим клавиши — Зажатие (Hold, по умолчанию LeftShift), Переключение (Toggle) или Всегда.",
             "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
-            "• Гуманизация: плавность (Smoothness), джиттер X/Y, дуговой дрейф, задержка реакции (ms), микро-паузы, мёртвая зона, упреждение скорости и симуляция ошибок/лагов.",
-            "• Дополнительно: Silent Aim (реальное перенаправление Raycast/FindPartOnRay/Camera Ray/Mouse.Hit в цель с шансом попадания и упреждением скорости без поворота камеры), авто-лок в 1-м лице и умная фиксация курсора.",
+            "• Предикт и Баллистика: Авто-режим сам адаптируется под текущий пинг, скорость/ускорение цели и баллистику; Ручной режим даёт точное значение в секундах (0.000–0.400), множитель Y, учёт дистанции, скорость пули, Drop Comp и резолвер с визуальной точкой предикта.",
+            "• Дополнительно: Silent Aim (реальное перенаправление Raycast/FindPartOnRay/Camera Ray/Mouse.Hit с учётом предикта и шанса попадания), авто-лок в 1-м лице и умная фиксация курсора.",
         }, "\n"),
         ["Персонаж и FX (Sandevistan / Стекло)"] = table.concat({
             "• Чамсы на себя (Liquid Glass): настраиваемое жидкое стекло с бликом и 18 пресетами (включая Super Saiyan, Gojo Infinity, Domain, Ultra Instinct).",
@@ -18165,6 +18371,15 @@ do
     if not p.Aimbot.SilentMethod or p.Aimbot.SilentMethod == "" then p.Aimbot.SilentMethod = "Авто (Все)" end
     if type(p.Aimbot.SilentHitChance) ~= "number" then p.Aimbot.SilentHitChance = 100 end
     if p.Aimbot.SilentAlways == nil then p.Aimbot.SilentAlways = true end
+    if not p.Aimbot.PredictMode or p.Aimbot.PredictMode == "" then p.Aimbot.PredictMode = "Авто (Auto)" end
+    if type(p.Aimbot.AutoPredictScale) ~= "number" or p.Aimbot.AutoPredictScale <= 0 then p.Aimbot.AutoPredictScale = 1.00 end
+    if type(p.Aimbot.ManualPredict) ~= "number" then p.Aimbot.ManualPredict = 0.125 end
+    if type(p.Aimbot.PredictYMult) ~= "number" then p.Aimbot.PredictYMult = 1.00 end
+    if type(p.Aimbot.PredictDistScale) ~= "number" then p.Aimbot.PredictDistScale = 0.25 end
+    if type(p.Aimbot.BulletSpeed) ~= "number" then p.Aimbot.BulletSpeed = 0 end
+    if type(p.Aimbot.PredictGravity) ~= "number" then p.Aimbot.PredictGravity = 0.00 end
+    if p.Aimbot.PredictResolver == nil then p.Aimbot.PredictResolver = true end
+    if p.Aimbot.ShowPredictDot == nil then p.Aimbot.ShowPredictDot = true end
 end
 end
 
