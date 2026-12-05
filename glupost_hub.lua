@@ -326,13 +326,22 @@ local Profile = {
         SilentShowFOV = true,
         SilentFOVColor = Color3.fromRGB(105, 235, 255),
         SilentTargetPart = "Как в Аимботе",
+        SilentMaxDistance = 3500,
         SilentTeamCheck = true,
         SilentWallCheck = true,
+        SilentWallbang = false,
+        SilentMagicBullet = false,
+        SilentMagicDist = 2.5,
+        SilentLongRangeSnap = true,
         SilentMethod = "Авто (Все)",
         SilentHitChance = 100,
         SilentAlways = true,
         SilentAutoFire = false,
         SilentFireRate = 0.10,
+        SilentRapidFire = false,
+        SilentRapidMult = 3.0,
+        SilentBurstCount = 1,
+        SilentRapidAutoClick = true,
         AutoFire = false,
         FireRate = 0.10,
 
@@ -8956,6 +8965,160 @@ local Aimbot = (function()
         lastRollOk = true,
         inHook = false,
     }
+    local wbFilter = {}
+    local wbRayParams = RaycastParams.new()
+    wbRayParams.FilterType = Enum.RaycastFilterType.Include
+    wbRayParams.IgnoreWater = true
+    wbRayParams.RespectCanCollide = false
+
+    local rapidPatched = setmetatable({}, { __mode = "k" })
+    local rapidLastPoll = 0
+    local rapidLastMult = nil
+
+    local function classifyRapidKey(lowerKey, val)
+        if type(val) == "boolean" then
+            if lowerKey == "auto" or lowerKey == "automatic" or lowerKey == "fullauto" or lowerKey == "isauto" then
+                return "auto"
+            end
+            return nil
+        end
+        if type(val) ~= "number" or val <= 0 then return nil end
+        if lowerKey:find("rpm", 1, true) or lowerKey:find("rps", 1, true)
+            or lowerKey:find("shotsper", 1, true) or lowerKey:find("attackspeed", 1, true) then
+            return "rate"
+        end
+        if lowerKey:find("firerate", 1, true) or lowerKey:find("fire_rate", 1, true) or lowerKey:find("rateoffire", 1, true) then
+            return (val >= 20) and "rate" or "delay"
+        end
+        if lowerKey:find("cooldown", 1, true) or lowerKey:find("delay", 1, true) or lowerKey:find("debounce", 1, true)
+            or lowerKey:find("firetime", 1, true) or lowerKey:find("cycletime", 1, true) then
+            return "delay"
+        end
+        return nil
+    end
+
+    local function applyRapidEntry(tool, entry, mult)
+        if not (tool and tool.Parent and entry) then return end
+        for valObj, info in pairs(entry.values) do
+            if valObj and valObj.Parent then
+                if info.kind == "auto" then
+                    if valObj.Value ~= true then pcall(function() valObj.Value = true end) end
+                elseif info.kind == "delay" then
+                    local tgt = max(0.008, info.orig / mult)
+                    if abs(valObj.Value - tgt) > 0.001 then pcall(function() valObj.Value = tgt end) end
+                elseif info.kind == "rate" then
+                    local tgt = min(12000, info.orig * mult)
+                    if abs(valObj.Value - tgt) > 0.05 then pcall(function() valObj.Value = tgt end) end
+                end
+            end
+        end
+        for attrName, info in pairs(entry.attrs) do
+            if info.kind == "auto" then
+                if tool:GetAttribute(attrName) ~= true then pcall(function() tool:SetAttribute(attrName, true) end) end
+            elseif info.kind == "delay" then
+                local tgt = max(0.008, info.orig / mult)
+                local cur = tool:GetAttribute(attrName)
+                if type(cur) ~= "number" or abs(cur - tgt) > 0.001 then
+                    pcall(function() tool:SetAttribute(attrName, tgt) end)
+                end
+            elseif info.kind == "rate" then
+                local tgt = min(12000, info.orig * mult)
+                local cur = tool:GetAttribute(attrName)
+                if type(cur) ~= "number" or abs(cur - tgt) > 0.05 then
+                    pcall(function() tool:SetAttribute(attrName, tgt) end)
+                end
+            end
+        end
+        for tbl, keys in pairs(entry.modules) do
+            for k, info in pairs(keys) do
+                if info.kind == "auto" then
+                    tbl[k] = true
+                elseif info.kind == "delay" then
+                    tbl[k] = max(0.008, info.orig / mult)
+                elseif info.kind == "rate" then
+                    tbl[k] = min(12000, info.orig * mult)
+                end
+            end
+        end
+    end
+
+    local function applyRapidToChar(char, A, now)
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if not tool then return end
+        local mult = clamp(A.SilentRapidMult or 3.0, 1.1, 10.0)
+        local entry = rapidPatched[tool]
+        if not entry then
+            entry = { values = {}, attrs = {}, modules = {} }
+            pcall(function()
+                for attrName, attrVal in pairs(tool:GetAttributes()) do
+                    local kind = classifyRapidKey(string.lower(tostring(attrName)), attrVal)
+                    if kind then
+                        entry.attrs[attrName] = { orig = attrVal, kind = kind }
+                    end
+                end
+            end)
+            local reqFn = (type(require) == "function") and require or nil
+            for _, desc in ipairs(tool:GetDescendants()) do
+                if desc:IsA("NumberValue") or desc:IsA("IntValue") or desc:IsA("BoolValue") then
+                    local kind = classifyRapidKey(string.lower(desc.Name), desc.Value)
+                    if kind then
+                        entry.values[desc] = { orig = desc.Value, kind = kind }
+                    end
+                elseif reqFn and desc:IsA("ModuleScript") then
+                    local ln = string.lower(desc.Name)
+                    if ln:find("config", 1, true) or ln:find("setting", 1, true) or ln:find("stat", 1, true)
+                        or ln:find("data", 1, true) or ln:find("gun", 1, true) or ln:find("weapon", 1, true) then
+                        local okM, tbl = pcall(reqFn, desc)
+                        if okM and type(tbl) == "table" then
+                            local keyMap = nil
+                            for k, v in pairs(tbl) do
+                                if type(k) == "string" then
+                                    local kind = classifyRapidKey(string.lower(k), v)
+                                    if kind then
+                                        if not keyMap then keyMap = {} end
+                                        keyMap[k] = { orig = v, kind = kind }
+                                    end
+                                end
+                            end
+                            if keyMap then entry.modules[tbl] = keyMap end
+                        end
+                    end
+                end
+            end
+            rapidPatched[tool] = entry
+            applyRapidEntry(tool, entry, mult)
+            rapidLastMult = mult
+            rapidLastPoll = now
+        elseif rapidLastMult ~= mult or (now - rapidLastPoll) >= 0.25 then
+            applyRapidEntry(tool, entry, mult)
+            rapidLastMult = mult
+            rapidLastPoll = now
+        end
+    end
+
+    local function restoreRapidTools()
+        if next(rapidPatched) == nil then
+            rapidLastMult = nil
+            return
+        end
+        for tool, entry in pairs(rapidPatched) do
+            if tool and tool.Parent then
+                for valObj, info in pairs(entry.values) do
+                    if valObj and valObj.Parent then pcall(function() valObj.Value = info.orig end) end
+                end
+                for attrName, info in pairs(entry.attrs) do
+                    pcall(function() tool:SetAttribute(attrName, info.orig) end)
+                end
+            end
+            for tbl, keys in pairs(entry.modules) do
+                for k, info in pairs(keys) do
+                    pcall(function() tbl[k] = info.orig end)
+                end
+            end
+        end
+        table.clear(rapidPatched)
+        rapidLastMult = nil
+    end
     local predTrack = {
         part = nil,
         lastPos = nil,
@@ -9288,11 +9451,11 @@ local Aimbot = (function()
 
     local function pickSilentTarget(cam, A)
         silentCfg.FOV = A.SilentFOV or 180
-        silentCfg.MaxDistance = A.MaxDistance or 1200
+        silentCfg.MaxDistance = clamp(A.SilentMaxDistance or 3500, 50, 25000)
         local sp = A.SilentTargetPart
         silentCfg.TargetPart = (sp and sp ~= "Как в Аимботе" and sp ~= "") and sp or A.TargetPart
         silentCfg.TeamCheck = (A.SilentTeamCheck ~= false)
-        silentCfg.WallCheck = (A.SilentWallCheck ~= false)
+        silentCfg.WallCheck = (A.SilentWallCheck ~= false) and (A.SilentWallbang ~= true) and (A.SilentMagicBullet ~= true)
         return closestToFov(cam, silentCfg, getSilentFovCenter(cam))
     end
 
@@ -9412,8 +9575,11 @@ local Aimbot = (function()
         local tProj = 0
         if bSpeed > 10 then
             tProj = dist / bSpeed
-            local estPos = basePos + vel * tProj
-            tProj = (estPos - originPos).Magnitude / bSpeed
+            for _ = 1, 3 do
+                local tAcc = min(tProj, 0.8)
+                local estPos = basePos + vel * tProj + accel * (0.35 * tAcc * tAcc)
+                tProj = (estPos - originPos).Magnitude / bSpeed
+            end
         end
 
         local tPing = 0
@@ -9442,8 +9608,8 @@ local Aimbot = (function()
         end
 
         local leadVec = v3(leadX, leadY, leadZ)
-        if leadVec.Magnitude > 48 then
-            leadVec = leadVec.Unit * 48
+        if leadVec.Magnitude > 160 then
+            leadVec = leadVec.Unit * 160
         end
 
         local dropY = 0
@@ -9582,10 +9748,12 @@ local Aimbot = (function()
             return silentState.lastRollOk
         end
 
-        local function getSilentTargetPos(A)
+        local function getSilentTargetPos(A, refOrigin)
             local t = silentState.target
-            if not t or t.Parent == nil then return nil, nil end
-            return computePredictedPos(t, silentState.camPos, A, t.Position), t
+            if not t or t.Parent == nil then return nil, nil, nil end
+            local orig = refOrigin or silentState.camPos
+            local char = t:FindFirstAncestorOfClass("Model")
+            return computePredictedPos(t, orig, A, t.Position), t, char
         end
 
         local function isAimRayValid(origin, dir)
@@ -9595,11 +9763,11 @@ local Aimbot = (function()
             local uDir = dir / mag
             local look = silentState.camLook
             local dotLook = uDir.X * look.X + uDir.Y * look.Y + uDir.Z * look.Z
-            if uDir.Y < -0.96 and look.Y > -0.65 and mag <= 14 then return false end
+            if uDir.Y < -0.92 and look.Y > -0.60 and mag <= 20 then return false end
             if dotLook < -0.55 and mag <= 35 and (origin - silentState.camPos).Magnitude <= 35 then return false end
-            if (origin - silentState.camPos).Magnitude <= 140 then return true end
+            if (origin - silentState.camPos).Magnitude <= 180 then return true end
             local rp = silentState.myRootPos
-            if rp and (origin - rp).Magnitude <= 100 then return true end
+            if rp and (origin - rp).Magnitude <= 140 then return true end
             return false
         end
 
@@ -9612,47 +9780,154 @@ local Aimbot = (function()
             return false
         end
 
+        local function buildWbParams(params, inst)
+            wbFilter[1] = inst
+            wbRayParams.FilterDescendantsInstances = wbFilter
+            if typeof(params) == "RaycastParams" then
+                wbRayParams.IgnoreWater = params.IgnoreWater
+                if params.CollisionGroup ~= nil then
+                    wbRayParams.CollisionGroup = params.CollisionGroup
+                end
+            else
+                wbRayParams.IgnoreWater = true
+            end
+            return wbRayParams
+        end
+
+        local function runSilentRaycast(ws, origin, dir, params, A, castFn, ncMethod)
+            silentState.inHook = true
+            local tPos, tPart, targetChar = getSilentTargetPos(A, origin)
+            local okChance = tPos and passesHitChance(A) or false
+            silentState.inHook = false
+            if not (tPos and tPart and okChance) then return nil, false end
+
+            local isMB = (A.SilentMagicBullet == true)
+            local isWB = (A.SilentWallbang == true) or isMB
+            local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
+            local rawPos = tPart.Position
+            local aimPos = isMB and rawPos or tPos
+            local delta = aimPos - origin
+            local targetDist = delta.Magnitude
+            local u = (targetDist > 1e-4) and (delta / targetDist) or safeUnit(dir, silentState.camLook)
+
+            if isMB then
+                local mbOff = clamp(A.SilentMagicDist or 2.5, 0.8, 6.0)
+                local mbOrigin = rawPos - u * mbOff
+                local mbDir = u * (mbOff + 6)
+                local p = buildWbParams(params, tPart)
+                if ncMethod and setNCM then setNCM(ncMethod) end
+                local res = castFn(ws, mbOrigin, mbDir, p)
+                if res == nil and targetChar and targetChar ~= tPart then
+                    p = buildWbParams(params, targetChar)
+                    if ncMethod and setNCM then setNCM(ncMethod) end
+                    res = castFn(ws, mbOrigin, mbDir, p)
+                end
+                return res, true
+            elseif isWB then
+                local rayLen = min(14990, max(dir.Magnitude, targetDist + 8))
+                local p = buildWbParams(params, tPart)
+                if ncMethod and setNCM then setNCM(ncMethod) end
+                local res = castFn(ws, origin, u * rayLen, p)
+                if res == nil and useSnap then
+                    local d2 = rawPos - origin
+                    local dist2 = d2.Magnitude
+                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
+                    local len2 = min(14990, max(dir.Magnitude, dist2 + 8))
+                    if ncMethod and setNCM then setNCM(ncMethod) end
+                    res = castFn(ws, origin, u2 * len2, p)
+                    if res == nil and targetChar and targetChar ~= tPart then
+                        p = buildWbParams(params, targetChar)
+                        if ncMethod and setNCM then setNCM(ncMethod) end
+                        res = castFn(ws, origin, u2 * len2, p)
+                    end
+                end
+                return res, true
+            else
+                local rayLen = min(14990, max(dir.Magnitude, targetDist + 8))
+                if ncMethod and setNCM then setNCM(ncMethod) end
+                local res = (params ~= nil) and castFn(ws, origin, u * rayLen, params) or castFn(ws, origin, u * rayLen)
+                if res == nil and useSnap and (rawPos - aimPos).Magnitude > 0.05 then
+                    local d2 = rawPos - origin
+                    local dist2 = d2.Magnitude
+                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
+                    local len2 = min(14990, max(dir.Magnitude, dist2 + 8))
+                    if ncMethod and setNCM then setNCM(ncMethod) end
+                    local res2 = (params ~= nil) and castFn(ws, origin, u2 * len2, params) or castFn(ws, origin, u2 * len2)
+                    if res2 ~= nil then res = res2 end
+                end
+                return res, true
+            end
+        end
+
         local wsRaycastProxy = newCC(function(ws, origin, dir, params, ...)
             if not silentState.dead and not silentState.inHook and silentState.active and rawRayDepth == 0
                 and rawequal(ws, workspace) and not (chkCaller and chkCaller()) then
                 local A = Profile and Profile.Aimbot
                 if A and methodAllows(A, "ray") and isAimRayValid(origin, dir) then
-                    silentState.inHook = true
-                    local tPos = getSilentTargetPos(A)
-                    local okChance = tPos and passesHitChance(A) or false
-                    silentState.inHook = false
-                    if tPos and okChance then
-                        local d = tPos - origin
-                        local targetDist = d.Magnitude
-                        local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(dir, silentState.camLook)
-                        local newDir = u * max(dir.Magnitude, targetDist + 2)
-                        return origWsRaycast(ws, origin, newDir, params, ...)
-                    end
+                    local res, handled = runSilentRaycast(ws, origin, dir, params, A, origWsRaycast, nil)
+                    if handled then return res end
                 end
             end
             return origWsRaycast(ws, origin, dir, params, ...)
         end)
 
         local function makeFindRayProxy(origFn)
-            return newCC(function(ws, ray, ...)
+            return newCC(function(ws, ray, a2, a3, a4, ...)
                 if not silentState.dead and not silentState.inHook and silentState.active and rawRayDepth == 0
                     and rawequal(ws, workspace) and typeof(ray) == "Ray" and not (chkCaller and chkCaller()) then
                     local A = Profile and Profile.Aimbot
                     if A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
                         silentState.inHook = true
-                        local tPos = getSilentTargetPos(A)
+                        local tPos, tPart, targetChar = getSilentTargetPos(A, ray.Origin)
                         local okChance = tPos and passesHitChance(A) or false
                         silentState.inHook = false
-                        if tPos and okChance then
-                            local d = tPos - ray.Origin
+                        if tPos and tPart and okChance then
+                            local isMB = (A.SilentMagicBullet == true)
+                            local isWB = (A.SilentWallbang == true) or isMB
+                            local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
+                            local rawPos = tPart.Position
+                            local aimPos = isMB and rawPos or tPos
+                            local d = aimPos - ray.Origin
                             local targetDist = d.Magnitude
                             local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
-                            local newRay = Ray.new(ray.Origin, u * max(ray.Direction.Magnitude, targetDist + 2))
-                            return origFn(ws, newRay, ...)
+
+                            if isWB and origFindRayWhite then
+                                local wbRay
+                                if isMB then
+                                    local mbOff = clamp(A.SilentMagicDist or 2.5, 0.8, 6.0)
+                                    wbRay = Ray.new(rawPos - u * mbOff, u * (mbOff + 6))
+                                else
+                                    wbRay = Ray.new(ray.Origin, u * min(14990, max(ray.Direction.Magnitude, targetDist + 8)))
+                                end
+                                local hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { tPart })
+                                if not hp and useSnap and not isMB then
+                                    local d2 = rawPos - ray.Origin
+                                    local dist2 = d2.Magnitude
+                                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
+                                    wbRay = Ray.new(ray.Origin, u2 * min(14990, max(ray.Direction.Magnitude, dist2 + 8)))
+                                    hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { tPart })
+                                end
+                                if not hp and targetChar and targetChar ~= tPart then
+                                    hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { targetChar })
+                                end
+                                return hp, hpos, hn, hm
+                            else
+                                local newRay = Ray.new(ray.Origin, u * min(14990, max(ray.Direction.Magnitude, targetDist + 8)))
+                                local hp, hpos, hn, hm = origFn(ws, newRay, a2, a3, a4, ...)
+                                if not hp and useSnap and (rawPos - aimPos).Magnitude > 0.05 then
+                                    local d2 = rawPos - ray.Origin
+                                    local dist2 = d2.Magnitude
+                                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
+                                    local snapRay = Ray.new(ray.Origin, u2 * min(14990, max(ray.Direction.Magnitude, dist2 + 8)))
+                                    local hp2, hpos2, hn2, hm2 = origFn(ws, snapRay, a2, a3, a4, ...)
+                                    if hp2 then return hp2, hpos2, hn2, hm2 end
+                                end
+                                return hp, hpos, hn, hm
+                            end
                         end
                     end
                 end
-                return origFn(ws, ray, ...)
+                return origFn(ws, ray, a2, a3, a4, ...)
             end)
         end
         local wsFindRayProxy = origFindRay and makeFindRayProxy(origFindRay) or nil
@@ -9676,64 +9951,106 @@ local Aimbot = (function()
                         local origin, dir, params = ...
                         local A = Profile and Profile.Aimbot
                         if A and methodAllows(A, "ray") and isAimRayValid(origin, dir) then
-                            silentState.inHook = true
-                            local tPos = getSilentTargetPos(A)
-                            local okChance = tPos and passesHitChance(A) or false
-                            silentState.inHook = false
-                            if setNCM then setNCM(m) end
-                            if tPos and okChance then
-                                local d = tPos - origin
-                                local targetDist = d.Magnitude
-                                local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(dir, silentState.camLook)
-                                local newDir = u * max(dir.Magnitude, targetDist + 2)
-                                if select("#", ...) >= 3 then
-                                    return oldNC(self, origin, newDir, params)
-                                else
-                                    return oldNC(self, origin, newDir)
-                                end
-                            end
+                            local res, handled = runSilentRaycast(self, origin, dir, params, A, oldNC, m)
+                            if handled then return res end
                         end
+                        if setNCM then setNCM(m) end
                     elseif m == "FindPartOnRay" or m == "FindPartOnRayWithIgnoreList" or m == "FindPartOnRayWithWhitelist"
                         or m == "findPartOnRay" or m == "findPartOnRayWithIgnoreList" or m == "findPartOnRayWithWhitelist" then
                         local ray = ...
                         local A = Profile and Profile.Aimbot
                         if typeof(ray) == "Ray" and A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
                             silentState.inHook = true
-                            local tPos = getSilentTargetPos(A)
+                            local tPos, tPart, targetChar = getSilentTargetPos(A, ray.Origin)
                             local okChance = tPos and passesHitChance(A) or false
                             silentState.inHook = false
-                            if setNCM then setNCM(m) end
-                            if tPos and okChance then
-                                local d = tPos - ray.Origin
+                            if tPos and tPart and okChance then
+                                local isMB = (A.SilentMagicBullet == true)
+                                local isWB = (A.SilentWallbang == true) or isMB
+                                local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
+                                local rawPos = tPart.Position
+                                local aimPos = isMB and rawPos or tPos
+                                local d = aimPos - ray.Origin
                                 local targetDist = d.Magnitude
                                 local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
-                                local newRay = Ray.new(ray.Origin, u * max(ray.Direction.Magnitude, targetDist + 2))
+
+                                if isWB and origFindRayWhite then
+                                    local wbRay
+                                    if isMB then
+                                        local mbOff = clamp(A.SilentMagicDist or 2.5, 0.8, 6.0)
+                                        wbRay = Ray.new(rawPos - u * mbOff, u * (mbOff + 6))
+                                    else
+                                        wbRay = Ray.new(ray.Origin, u * min(14990, max(ray.Direction.Magnitude, targetDist + 8)))
+                                    end
+                                    local hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { tPart })
+                                    if not hp and useSnap and not isMB then
+                                        local d2 = rawPos - ray.Origin
+                                        local dist2 = d2.Magnitude
+                                        local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
+                                        wbRay = Ray.new(ray.Origin, u2 * min(14990, max(ray.Direction.Magnitude, dist2 + 8)))
+                                        hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { tPart })
+                                    end
+                                    if not hp and targetChar and targetChar ~= tPart then
+                                        hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { targetChar })
+                                    end
+                                    return hp, hpos, hn, hm
+                                end
+
+                                if setNCM then setNCM(m) end
+                                local newRay = Ray.new(ray.Origin, u * min(14990, max(ray.Direction.Magnitude, targetDist + 8)))
                                 local nArgs = select("#", ...)
                                 local a2, a3, a4 = select(2, ...)
+                                local hp, hpos, hn, hm
                                 if nArgs >= 4 then
-                                    return oldNC(self, newRay, a2, a3, a4)
+                                    hp, hpos, hn, hm = oldNC(self, newRay, a2, a3, a4)
                                 elseif nArgs == 3 then
-                                    return oldNC(self, newRay, a2, a3)
+                                    hp, hpos, hn, hm = oldNC(self, newRay, a2, a3)
                                 elseif nArgs == 2 then
-                                    return oldNC(self, newRay, a2)
+                                    hp, hpos, hn, hm = oldNC(self, newRay, a2)
                                 else
-                                    return oldNC(self, newRay)
+                                    hp, hpos, hn, hm = oldNC(self, newRay)
                                 end
+                                if not hp and useSnap and (rawPos - aimPos).Magnitude > 0.05 then
+                                    local d2 = rawPos - ray.Origin
+                                    local dist2 = d2.Magnitude
+                                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
+                                    local snapRay = Ray.new(ray.Origin, u2 * min(14990, max(ray.Direction.Magnitude, dist2 + 8)))
+                                    if setNCM then setNCM(m) end
+                                    local hp2, hpos2, hn2, hm2
+                                    if nArgs >= 4 then
+                                        hp2, hpos2, hn2, hm2 = oldNC(self, snapRay, a2, a3, a4)
+                                    elseif nArgs == 3 then
+                                        hp2, hpos2, hn2, hm2 = oldNC(self, snapRay, a2, a3)
+                                    elseif nArgs == 2 then
+                                        hp2, hpos2, hn2, hm2 = oldNC(self, snapRay, a2)
+                                    else
+                                        hp2, hpos2, hn2, hm2 = oldNC(self, snapRay)
+                                    end
+                                    if hp2 then return hp2, hpos2, hn2, hm2 end
+                                end
+                                return hp, hpos, hn, hm
                             end
                         end
+                        if setNCM then setNCM(m) end
                     end
                 elseif isCam and (m == "ViewportPointToRay" or m == "ScreenPointToRay" or m == "viewportPointToRay" or m == "screenPointToRay") then
                     local A = Profile and Profile.Aimbot
-                    local tPos = nil
+                    local tPos, tPart = nil, nil
                     if A and methodAllows(A, "cam") then
                         silentState.inHook = true
-                        local p = getSilentTargetPos(A)
-                        if p and passesHitChance(A) then tPos = p end
+                        local p, pt = getSilentTargetPos(A, silentState.camPos)
+                        if p and passesHitChance(A) then tPos, tPart = p, pt end
                         silentState.inHook = false
                     end
                     if setNCM then setNCM(m) end
                     local origRay = oldNC(self, ...)
                     if tPos and typeof(origRay) == "Ray" then
+                        if A and A.SilentMagicBullet and tPart then
+                            local aimPt = tPart.Position
+                            local u = safeUnit(aimPt - origRay.Origin, origRay.Direction)
+                            local mbOff = clamp(A.SilentMagicDist or 2.5, 0.8, 6.0)
+                            return Ray.new(aimPt - u * mbOff, u)
+                        end
                         return Ray.new(origRay.Origin, safeUnit(tPos - origRay.Origin, origRay.Direction))
                     end
                     return origRay
@@ -9754,21 +10071,22 @@ local Aimbot = (function()
                         local A = Profile and Profile.Aimbot
                         if A and methodAllows(A, "mouse") then
                             silentState.inHook = true
-                            local tPos, tPart = getSilentTargetPos(A)
+                            local tPos, tPart = getSilentTargetPos(A, silentState.camPos)
                             local okChance = tPos and passesHitChance(A) or false
                             silentState.inHook = false
-                            if tPos and okChance then
+                            if tPos and tPart and okChance then
+                                local isMB = (A.SilentMagicBullet == true)
+                                local aimPt = isMB and tPart.Position or tPos
+                                local dir = safeUnit(aimPt - silentState.camPos, silentState.camLook)
+                                local spawnPos = isMB and (aimPt - dir * clamp(A.SilentMagicDist or 2.5, 0.8, 6.0)) or silentState.camPos
                                 if key == "Target" or key == "target" then
                                     return tPart
                                 elseif key == "Hit" or key == "hit" then
-                                    local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
-                                    return cfNew(tPos, tPos + dir)
+                                    return cfNew(aimPt, aimPt + dir)
                                 elseif key == "Origin" or key == "origin" then
-                                    local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
-                                    return cfNew(silentState.camPos, silentState.camPos + dir)
+                                    return cfNew(spawnPos, spawnPos + dir)
                                 else
-                                    local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
-                                    return Ray.new(silentState.camPos, dir)
+                                    return Ray.new(spawnPos, dir)
                                 end
                             end
                         end
@@ -10029,6 +10347,13 @@ local Aimbot = (function()
             silentState.target = nil
         end
 
+        local nowFrame = clock()
+        if silentEnabled and A.SilentRapidFire and not selfDead and not isUnloaded then
+            applyRapidToChar(myChar, A, nowFrame)
+        else
+            restoreRapidTools()
+        end
+
         if (not aimActive) and (not silentActive) then
             aimTarget = nil
             silentState.active = false
@@ -10045,7 +10370,6 @@ local Aimbot = (function()
             return
         end
 
-        local nowFrame = clock()
         pollPredPing(nowFrame)
 
         local camCF = cam.CFrame
@@ -10054,7 +10378,13 @@ local Aimbot = (function()
         local myRt = myChar and getRootPart(myChar)
         silentState.myRootPos = isPartValid(myRt) and partPos(myRt) or nil
 
+        local effSilentRate = A.SilentRapidFire
+            and max(0.008, (A.SilentFireRate or 0.10) / clamp(A.SilentRapidMult or 3.0, 1.1, 10.0))
+            or (A.SilentFireRate or 0.10)
+        local silentBurst = A.SilentRapidFire and clamp(floor((A.SilentBurstCount or 1) + 0.5), 1, 5) or 1
+
         local trackedThisFrame = nil
+        local firedThisFrame = false
         if silentActive then
             local newSilent = pickSilentTarget(cam, A)
             if isPartValid(newSilent) then
@@ -10062,15 +10392,18 @@ local Aimbot = (function()
                 silentState.active = true
                 updatePredTrack(newSilent, partPos(newSilent), nowFrame, A)
                 trackedThisFrame = newSilent
-                if A.SilentAutoFire and (nowFrame - lastSilentFire) >= (A.SilentFireRate or 0.1) then
+                if A.SilentAutoFire and (nowFrame - lastSilentFire) >= effSilentRate then
                     local tool = myChar and myChar:FindFirstChildOfClass("Tool")
                     if tool then
-                        pcall(function() tool:Activate() end)
+                        for _ = 1, silentBurst do
+                            pcall(function() tool:Activate() end)
+                        end
                     else
                         local m1 = getMouse1Click()
                         if m1 then pcall(m1) end
                     end
                     lastSilentFire = nowFrame
+                    firedThisFrame = true
                 end
             else
                 silentState.active = false
@@ -10079,6 +10412,18 @@ local Aimbot = (function()
         else
             silentState.active = false
             silentState.target = nil
+        end
+
+        if (not firedThisFrame) and silentEnabled and A.SilentRapidFire and A.SilentRapidAutoClick
+            and (not blocked) and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+            and (nowFrame - lastSilentFire) >= effSilentRate then
+            local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+            if tool then
+                for _ = 1, silentBurst do
+                    pcall(function() tool:Activate() end)
+                end
+                lastSilentFire = nowFrame
+            end
         end
 
         if not aimActive then
@@ -10222,6 +10567,7 @@ local Aimbot = (function()
         safeDestroy(tracerLine); tracerLine = nil
         safeDestroy(predDot); predDot = nil
         safeDestroy(predLine); predLine = nil
+        restoreRapidTools()
         if isUnloaded or cleaned then
             restoreSilentHooks()
         end
@@ -17889,10 +18235,22 @@ do
     addDropdown(sa, "AimSilentPart", "Часть тела Silent", { "Aimbot", "SilentTargetPart" },
         { "Как в Аимботе", "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
         "Куда направлять пули Silent Aim (или брать настройку из основного Аимбота).")
+    addSlider(sa, "AimSilentMaxDist", "Дистанция Silent (стады)", { "Aimbot", "SilentMaxDistance" }, 100, 15000, 0,
+        "Отдельная максимальная дальность работы Silent Aim (до 15000 стадов для дальних карт и снайперок).")
     addToggle(sa, "AimSilentTeam", "Проверка команды (Silent)", { "Aimbot", "SilentTeamCheck" },
         "Не перенаправляет пули в союзников.")
     addToggle(sa, "AimSilentWall", "Проверка стен (Silent)", { "Aimbot", "SilentWallCheck" },
-        "Не стреляет через непробиваемые стены.")
+        "Не стреляет через стены (автоматически игнорируется при включении Wallbang или Magic Bullet).")
+    addToggle(sa, "AimSilentWallbang", "Wallbang (Прострел стен)", { "Aimbot", "SilentWallbang" },
+        "Игнорирует препятствия и стены для лучей Raycast / FindPartOnRay — пули проходят прямо к выбранной цели.")
+    addToggle(sa, "AimSilentMagic", "Magic Bullet (Мэджик буллет)", { "Aimbot", "SilentMagicBullet" },
+        "Переносит точку выстрела вплотную к врагу — пробивает любые стены, укрытия, разброс и лимит дальности оружия.")
+    withDep(sa, "AimSilentMagic", true, function(d)
+        addSlider(d, "AimSilentMagicDist", "Дистанция спавна Magic Bullet", { "Aimbot", "SilentMagicDist" }, 1.0, 6.0, 1,
+            "На сколько стадов перед целью появляется луч Magic Bullet (оптимально 2.0–3.0).")
+    end)
+    addToggle(sa, "AimSilentLongSnap", "Дальний довод (Anti-Miss)", { "Aimbot", "SilentLongRangeSnap" },
+        "Автоматически удлиняет луч до 15000 стадов и при промахе предикта на большой дистанции точно доводит хитскан в хитбокс.")
     addDropdown(sa, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
         { "Авто (Все)", "Только Raycast", "Только Camera Ray", "Только Mouse (Hit/Target)" },
         "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под игру.")
@@ -17903,6 +18261,16 @@ do
     withDep(sa, "AimSilentAutoFire", true, function(d)
         addSlider(d, "AimSilentFireRate", "Интервал огня Silent (сек)", { "Aimbot", "SilentFireRate" }, 0.01, 1.00, 2,
             "Задержка между авто-выстрелами Silent Aim в секундах.")
+    end)
+    addToggle(sa, "AimSilentRapid", "Rapid Fire (Рапид)", { "Aimbot", "SilentRapidFire" },
+        "Ускоряет скорострельность оружия в руках (FireRate/Cooldown/RPM), включает авто-стрельбу зажатием ЛКМ и мульти-выстрел.")
+    withDep(sa, "AimSilentRapid", true, function(d)
+        addSlider(d, "AimSilentRapidMult", "Множитель Rapid Fire", { "Aimbot", "SilentRapidMult" }, 1.5, 10.0, 1,
+            "Во сколько раз ускорить темп стрельбы оружия и авто-выстрела (откатывается при выключении).")
+        addSlider(d, "AimSilentBurst", "Мульти-выстрел (Burst)", { "Aimbot", "SilentBurstCount" }, 1, 5, 0,
+            "Сколько раз срабатывает выстрел за один цикл (полезно для полуавтомата и быстрого сбривания).")
+        addToggle(d, "AimSilentRapidHold", "Авто-повтор при зажатии ЛКМ", { "Aimbot", "SilentRapidAutoClick" },
+            "Делает любое одиночное оружие автоматическим, пока вы держите левую кнопку мыши.")
     end)
 
     CUR_GROUP = "Камера и курсор"
@@ -19047,7 +19415,7 @@ do
             "• Активация: включите «Включить Аимбот» и выберите режим клавиши — Зажатие (Hold, по умолчанию LeftShift), Переключение (Toggle) или Всегда.",
             "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
             "• Предикт и Баллистика: Авто-режим сам адаптируется под текущий пинг, скорость/ускорение цели и баллистику; Ручной режим даёт точное значение в секундах (0.000–0.400), множитель Y, учёт дистанции, скорость пули, Drop Comp и резолвер с визуальной точкой предикта.",
-            "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, кость, клавиша/авторежим, шанс попадания и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а также авто-лок в 1-м лице и умная фиксация курсора.",
+            "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, дистанция до 15000, Wallbang прострел стен, Magic Bullet, Rapid Fire ускорение оружия, Дальний довод и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а также авто-лок в 1-м лице и умная фиксация курсора.",
         }, "\n"),
         ["Мувмент и CS BunnyHop"] = table.concat({
             "• Полёт (Fly, бинд X): Физика (с плавным разгоном) и CFrame (со стабилизацией), ускорение на LeftShift и встроенный NoClip при полёте.",
@@ -19176,6 +19544,10 @@ do
         W.Shaders, W.TimeEnabled, W.FOVEnabled, W.SpeedFOV, W.NoFog, W.AmbientEnabled, W.Grading, W.BloomEnabled = false, false, false, false, false, false, false, false
         W.Fullbright, W.NoShadows, W.NoEffects, W.ExposureEnabled = false, false, false, false
         root.Aimbot.SilentAim = false
+        root.Aimbot.SilentWallbang = false
+        root.Aimbot.SilentMagicBullet = false
+        root.Aimbot.SilentRapidFire = false
+        root.Aimbot.SilentAutoFire = false
         local M = root.Movement
         M.FlyEnabled, M.SpeedEnabled, M.TPSpeedEnabled, M.NoClip, M.InfJump, M.JumpEnabled, M.GravityEnabled, M.BhopEnabled = false, false, false, false, false, false, false, false
         M.DashEnabled, M.ClickTPEnabled, M.SpiderEnabled, M.AntiVoid, M.NoSlowdown = false, false, false, false, false
@@ -19634,13 +20006,22 @@ do
     if p.Aimbot.SilentShowFOV == nil then p.Aimbot.SilentShowFOV = true end
     if typeof(p.Aimbot.SilentFOVColor) ~= "Color3" then p.Aimbot.SilentFOVColor = rgb(105, 235, 255) end
     if not p.Aimbot.SilentTargetPart or p.Aimbot.SilentTargetPart == "" then p.Aimbot.SilentTargetPart = "Как в Аимботе" end
+    if type(p.Aimbot.SilentMaxDistance) ~= "number" or p.Aimbot.SilentMaxDistance < 50 then p.Aimbot.SilentMaxDistance = 3500 end
     if p.Aimbot.SilentTeamCheck == nil then p.Aimbot.SilentTeamCheck = true end
     if p.Aimbot.SilentWallCheck == nil then p.Aimbot.SilentWallCheck = true end
+    if p.Aimbot.SilentWallbang == nil then p.Aimbot.SilentWallbang = false end
+    if p.Aimbot.SilentMagicBullet == nil then p.Aimbot.SilentMagicBullet = false end
+    if type(p.Aimbot.SilentMagicDist) ~= "number" then p.Aimbot.SilentMagicDist = 2.5 end
+    if p.Aimbot.SilentLongRangeSnap == nil then p.Aimbot.SilentLongRangeSnap = true end
     if not p.Aimbot.SilentMethod or p.Aimbot.SilentMethod == "" then p.Aimbot.SilentMethod = "Авто (Все)" end
     if type(p.Aimbot.SilentHitChance) ~= "number" then p.Aimbot.SilentHitChance = 100 end
     if p.Aimbot.SilentAlways == nil then p.Aimbot.SilentAlways = true end
     if p.Aimbot.SilentAutoFire == nil then p.Aimbot.SilentAutoFire = false end
     if type(p.Aimbot.SilentFireRate) ~= "number" then p.Aimbot.SilentFireRate = 0.10 end
+    if p.Aimbot.SilentRapidFire == nil then p.Aimbot.SilentRapidFire = false end
+    if type(p.Aimbot.SilentRapidMult) ~= "number" or p.Aimbot.SilentRapidMult < 1.1 then p.Aimbot.SilentRapidMult = 3.0 end
+    if type(p.Aimbot.SilentBurstCount) ~= "number" or p.Aimbot.SilentBurstCount < 1 then p.Aimbot.SilentBurstCount = 1 end
+    if p.Aimbot.SilentRapidAutoClick == nil then p.Aimbot.SilentRapidAutoClick = true end
     if not p.Aimbot.PredictMode or p.Aimbot.PredictMode == "" then p.Aimbot.PredictMode = "Авто (Auto)" end
     if type(p.Aimbot.AutoPredictScale) ~= "number" or p.Aimbot.AutoPredictScale <= 0 then p.Aimbot.AutoPredictScale = 1.00 end
     if type(p.Aimbot.ManualPredict) ~= "number" then p.Aimbot.ManualPredict = 0.125 end
