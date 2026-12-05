@@ -321,6 +321,9 @@ local Profile = {
         TeamCheck = true,
         WallCheck = true,
         SilentAim = false,
+        SilentMethod = "Авто (Все)",
+        SilentHitChance = 100,
+        SilentAlways = true,
         AutoFire = false,
         FireRate = 0.10,
 
@@ -833,8 +836,11 @@ if not okFilter then
 end
 local visIgnore = {}
 
+local rawRayDepth = 0
 local function rawRay(origin, dir, params)
+    rawRayDepth += 1
     local ok, res = pcall(workspace.Raycast, workspace, origin, dir, params)
+    rawRayDepth -= 1
     return ok and res or nil
 end
 
@@ -8777,6 +8783,25 @@ local Aimbot = (function()
     local remX, remY = 0, 0
     local pendingAimState = nil
     local bindActive = false
+    local silentState = {
+        active = false,
+        dead = false,
+        installed = false,
+        unsupported = false,
+        warnedUnsupported = false,
+        target = nil,
+        cam = nil,
+        camPos = v3(0, 0, 0),
+        camLook = v3(0, 0, -1),
+        myRootPos = nil,
+        mouse = nil,
+        oldNamecall = nil,
+        oldIndex = nil,
+        useRawMt = false,
+        lastRollAt = 0,
+        lastRollOk = true,
+        inHook = false,
+    }
 
     local function getMouseMoveRel()
         local g = getgenv_()
@@ -8891,7 +8916,7 @@ local Aimbot = (function()
     local function getFovCenter(cam, A)
         local vp = cam.ViewportSize
         local useMouse = shouldUseMouse(cam, A)
-        if useMouse and A.AimMode == "Мышь (mousemoverel)" and UIS.MouseBehavior == Enum.MouseBehavior.Default then
+        if (A.SilentAim or (useMouse and A.AimMode == "Мышь (mousemoverel)")) and UIS.MouseBehavior == Enum.MouseBehavior.Default then
             return UIS:GetMouseLocation()
         end
         return v2(vp.X * 0.5, vp.Y * 0.5)
@@ -9135,9 +9160,302 @@ local Aimbot = (function()
 
         if A.DrawTracer and targetOn then
             if not tracerLine then tracerLine = Drawing.new("Line") end
-            GuiOcclude.setLine(tracerLine, v2(vp.X * 0.5, vp.Y), scr, A.TracerColor, 1.2, 0.55)
+            local tStart = A.SilentAim and center or v2(vp.X * 0.5, vp.Y)
+            GuiOcclude.setLine(tracerLine, tStart, scr, A.TracerColor, 1.2, 0.55)
         elseif tracerLine then
             tracerLine.Visible = false
+        end
+    end
+
+    local ensureSilentHooks, restoreSilentHooks
+    do
+        local g = getgenv_()
+        local hookMM = hookmetamethod or (g and g.hookmetamethod)
+        local getNCM = getnamecallmethod or (g and g.getnamecallmethod)
+        local setNCM = setnamecallmethod or (g and g.setnamecallmethod)
+        local chkCaller = checkcaller or (g and g.checkcaller)
+        local newCC = newcclosure or (g and g.newcclosure) or function(fn) return fn end
+        local getRM = getrawmetatable or (g and g.getrawmetatable)
+        local setRO = setreadonly or (g and g.setreadonly)
+
+        local function refreshMouse()
+            if silentState.mouse == nil and LP then
+                local okM, m = pcall(function() return LP:GetMouse() end)
+                if okM and m then silentState.mouse = m end
+            end
+        end
+
+        local function passesHitChance(A)
+            local hc = A.SilentHitChance or 100
+            if hc >= 100 then return true end
+            if hc <= 0 then return false end
+            local now = clock()
+            if now - silentState.lastRollAt > 0.06 then
+                silentState.lastRollAt = now
+                silentState.lastRollOk = (math.random() * 100) <= hc
+            end
+            return silentState.lastRollOk
+        end
+
+        local function getSilentTargetPos(A)
+            local t = silentState.target
+            if not t or t.Parent == nil then return nil, nil end
+            local pos = t.Position
+            if (A.Prefire or 0) > 0 then
+                local vel = t.AssemblyLinearVelocity or t.Velocity
+                if vel then
+                    local dist = (pos - silentState.camPos).Magnitude
+                    pos = pos + vel * (dist / 1500) * (A.Prefire / 5)
+                end
+            end
+            return pos, t
+        end
+
+        local function isAimRayValid(origin, dir)
+            if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return false end
+            local mag = dir.Magnitude
+            if mag < 15 then return false end
+            local uDir = dir / mag
+            local look = silentState.camLook
+            if uDir.Y < -0.96 and look.Y > -0.75 then return false end
+            if uDir:Dot(look) < -0.25 then return false end
+            if (origin - silentState.camPos).Magnitude <= 85 then return true end
+            local rp = silentState.myRootPos
+            if rp and (origin - rp).Magnitude <= 55 then return true end
+            return false
+        end
+
+        local function methodAllows(A, kind)
+            local m = A.SilentMethod or "Авто (Все)"
+            if m == "Авто (Все)" then return true end
+            if kind == "ray" then return m == "Только Raycast" end
+            if kind == "cam" then return m == "Только Camera Ray" end
+            if kind == "mouse" then return m == "Только Mouse (Hit/Target)" end
+            return false
+        end
+
+        local function makeNamecallWrapper(getOld)
+            return newCC(function(self, ...)
+                local oldNC = getOld()
+                if silentState.dead or silentState.inHook or not silentState.active or rawRayDepth > 0 or (chkCaller and chkCaller()) then
+                    return oldNC(self, ...)
+                end
+                local m = getNCM and getNCM() or ""
+                if self == workspace then
+                    if m == "Raycast" or m == "raycast" then
+                        local origin, dir, params = ...
+                        silentState.inHook = true
+                        local ok, newDir = pcall(function()
+                            local A = cfg().Aimbot
+                            if not methodAllows(A, "ray") then return nil end
+                            if not isAimRayValid(origin, dir) then return nil end
+                            local tPos = getSilentTargetPos(A)
+                            if not tPos or not passesHitChance(A) then return nil end
+                            local d = tPos - origin
+                            local targetDist = d.Magnitude
+                            local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(dir, silentState.camLook)
+                            return u * max(dir.Magnitude, targetDist + 2)
+                        end)
+                        silentState.inHook = false
+                        if setNCM then pcall(setNCM, m) end
+                        if ok and newDir then
+                            if select("#", ...) >= 3 then
+                                return oldNC(self, origin, newDir, params)
+                            else
+                                return oldNC(self, origin, newDir)
+                            end
+                        end
+                    elseif m == "FindPartOnRay" or m == "FindPartOnRayWithIgnoreList" or m == "FindPartOnRayWithWhitelist"
+                        or m == "findPartOnRay" or m == "findPartOnRayWithIgnoreList" or m == "findPartOnRayWithWhitelist" then
+                        local ray = ...
+                        silentState.inHook = true
+                        local ok, newRay = pcall(function()
+                            if typeof(ray) ~= "Ray" then return nil end
+                            local A = cfg().Aimbot
+                            if not methodAllows(A, "ray") then return nil end
+                            if not isAimRayValid(ray.Origin, ray.Direction) then return nil end
+                            local tPos = getSilentTargetPos(A)
+                            if not tPos or not passesHitChance(A) then return nil end
+                            local d = tPos - ray.Origin
+                            local targetDist = d.Magnitude
+                            local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
+                            return Ray.new(ray.Origin, u * max(ray.Direction.Magnitude, targetDist + 2))
+                        end)
+                        silentState.inHook = false
+                        if setNCM then pcall(setNCM, m) end
+                        if ok and newRay then
+                            local nArgs = select("#", ...)
+                            local a2, a3, a4 = select(2, ...)
+                            if nArgs >= 4 then
+                                return oldNC(self, newRay, a2, a3, a4)
+                            elseif nArgs == 3 then
+                                return oldNC(self, newRay, a2, a3)
+                            elseif nArgs == 2 then
+                                return oldNC(self, newRay, a2)
+                            else
+                                return oldNC(self, newRay)
+                            end
+                        end
+                    end
+                elseif self == silentState.cam and (m == "ViewportPointToRay" or m == "ScreenPointToRay" or m == "viewportPointToRay" or m == "screenPointToRay") then
+                    silentState.inHook = true
+                    local okCheck, tPos = pcall(function()
+                        local A = cfg().Aimbot
+                        if not methodAllows(A, "cam") then return nil end
+                        local p = getSilentTargetPos(A)
+                        if not p or not passesHitChance(A) then return nil end
+                        return p
+                    end)
+                    silentState.inHook = false
+                    if setNCM then pcall(setNCM, m) end
+                    local origRay = oldNC(self, ...)
+                    if okCheck and tPos and typeof(origRay) == "Ray" then
+                        return Ray.new(origRay.Origin, safeUnit(tPos - origRay.Origin, origRay.Direction))
+                    end
+                    return origRay
+                end
+                return oldNC(self, ...)
+            end)
+        end
+
+        local function makeIndexWrapper(getOld)
+            return newCC(function(self, key)
+                local oldIdx = getOld()
+                if silentState.dead or silentState.inHook or not silentState.active or rawRayDepth > 0 or (chkCaller and chkCaller()) then
+                    return oldIdx(self, key)
+                end
+                if self == silentState.mouse and (key == "Hit" or key == "Target" or key == "UnitRay" or key == "hit" or key == "target" or key == "unitRay") then
+                    silentState.inHook = true
+                    local ok, hasVal, val = pcall(function()
+                        local A = cfg().Aimbot
+                        if not methodAllows(A, "mouse") then return false, nil end
+                        local tPos, tPart = getSilentTargetPos(A)
+                        if not tPos or not passesHitChance(A) then return false, nil end
+                        if key == "Target" or key == "target" then
+                            return true, tPart
+                        elseif key == "Hit" or key == "hit" then
+                            local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
+                            return true, cfNew(tPos, tPos + dir)
+                        else
+                            local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
+                            return true, Ray.new(silentState.camPos, dir)
+                        end
+                    end)
+                    silentState.inHook = false
+                    if ok and hasVal then
+                        return val
+                    end
+                end
+                return oldIdx(self, key)
+            end)
+        end
+
+        ensureSilentHooks = function(notifyOnFail)
+            refreshMouse()
+            if silentState.installed then return true end
+            if silentState.unsupported then
+                if notifyOnFail and not silentState.warnedUnsupported then
+                    silentState.warnedUnsupported = true
+                    pcall(function()
+                        Library:Notify({
+                            Title = "Silent Aim",
+                            Description = "Экзекутор не поддерживает hookmetamethod — перехват пуль недоступен",
+                            Time = 4,
+                        })
+                    end)
+                end
+                return false
+            end
+
+            silentState.dead = false
+            local installedAny = false
+
+            if type(hookMM) == "function" then
+                if type(getNCM) == "function" then
+                    local okNC = pcall(function()
+                        local oldRef
+                        oldRef = hookMM(game, "__namecall", makeNamecallWrapper(function() return oldRef end))
+                        silentState.oldNamecall = oldRef
+                    end)
+                    if okNC and type(silentState.oldNamecall) == "function" then
+                        installedAny = true
+                    end
+                end
+                local okIX = pcall(function()
+                    local oldRef
+                    oldRef = hookMM(game, "__index", makeIndexWrapper(function() return oldRef end))
+                    silentState.oldIndex = oldRef
+                end)
+                if okIX and type(silentState.oldIndex) == "function" then
+                    installedAny = true
+                end
+            elseif type(getRM) == "function" and type(setRO) == "function" then
+                local mt = getRM(game)
+                if type(mt) == "table" then
+                    local okRM = pcall(function()
+                        setRO(mt, false)
+                        if type(getNCM) == "function" and type(mt.__namecall) == "function" then
+                            local origNC = mt.__namecall
+                            silentState.oldNamecall = origNC
+                            mt.__namecall = makeNamecallWrapper(function() return origNC end)
+                            installedAny = true
+                        end
+                        if type(mt.__index) == "function" then
+                            local origIX = mt.__index
+                            silentState.oldIndex = origIX
+                            mt.__index = makeIndexWrapper(function() return origIX end)
+                            installedAny = true
+                        end
+                        setRO(mt, true)
+                    end)
+                    if okRM and installedAny then
+                        silentState.useRawMt = true
+                    end
+                end
+            end
+
+            if installedAny then
+                silentState.installed = true
+                return true
+            else
+                silentState.unsupported = true
+                if notifyOnFail and not silentState.warnedUnsupported then
+                    silentState.warnedUnsupported = true
+                    pcall(function()
+                        Library:Notify({
+                            Title = "Silent Aim",
+                            Description = "Экзекутор не поддерживает hookmetamethod — перехват пуль недоступен",
+                            Time = 4,
+                        })
+                    end)
+                end
+                return false
+            end
+        end
+
+        restoreSilentHooks = function()
+            silentState.dead = true
+            silentState.active = false
+            silentState.target = nil
+            if not silentState.installed then return end
+            if silentState.useRawMt and type(getRM) == "function" and type(setRO) == "function" then
+                local mt = getRM(game)
+                if type(mt) == "table" then
+                    pcall(function()
+                        setRO(mt, false)
+                        if silentState.oldNamecall then mt.__namecall = silentState.oldNamecall end
+                        if silentState.oldIndex then mt.__index = silentState.oldIndex end
+                        setRO(mt, true)
+                    end)
+                end
+            elseif type(hookMM) == "function" then
+                if silentState.oldNamecall then pcall(hookMM, game, "__namecall", silentState.oldNamecall) end
+                if silentState.oldIndex then pcall(hookMM, game, "__index", silentState.oldIndex) end
+            end
+            silentState.oldNamecall = nil
+            silentState.oldIndex = nil
+            silentState.installed = false
+            silentState.useRawMt = false
         end
     end
 
@@ -9234,6 +9552,8 @@ local Aimbot = (function()
         local A = cfg().Aimbot
         local cam = workspace.CurrentCamera
         if not cam then
+            silentState.active = false
+            silentState.target = nil
             pendingAimState = nil
             remX, remY = 0, 0
             setCursorLocked(false, A)
@@ -9254,8 +9574,14 @@ local Aimbot = (function()
             refreshModuleChars()
         end
 
-        if blocked or not isAimKeyActive(A) then
+        local wantSilent = (A.SilentAim == true)
+        local keyActive = isAimKeyActive(A)
+        local activeCheck = keyActive or (wantSilent and A.SilentAlways ~= false)
+
+        if blocked or not activeCheck then
             aimTarget = nil
+            silentState.active = false
+            silentState.target = nil
             pendingAimState = nil
             lastPause = 0
             lagUntil = 0
@@ -9266,11 +9592,27 @@ local Aimbot = (function()
             return
         end
 
-        ensureBound(true)
+        if wantSilent then
+            ensureSilentHooks(true)
+            ensureBound(false)
+        else
+            silentState.active = false
+            silentState.target = nil
+            ensureBound(true)
+        end
+
+        local camCF = cam.CFrame
+        silentState.cam = cam
+        silentState.camPos = camCF.Position
+        silentState.camLook = camCF.LookVector
+        local myRt = myChar and getRootPart(myChar)
+        silentState.myRootPos = isPartValid(myRt) and partPos(myRt) or nil
 
         local newTarget = closestToFov(cam, A)
         if not isPartValid(newTarget) then
             aimTarget = nil
+            silentState.active = false
+            silentState.target = nil
             pendingAimState = nil
             lastPause = 0
             remX, remY = 0, 0
@@ -9284,6 +9626,26 @@ local Aimbot = (function()
             aimStartTime = clock()
             lastPause = 0
             remX, remY = 0, 0
+        end
+
+        if wantSilent then
+            silentState.target = newTarget
+            silentState.active = true
+            pendingAimState = nil
+            setCursorLocked(false, A)
+            drawVisuals(cam, A)
+            local now = clock()
+            if A.AutoFire and (now - lastFire) >= (A.FireRate or 0.1) then
+                local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+                if tool then
+                    pcall(function() tool:Activate() end)
+                else
+                    local m1 = getMouse1Click()
+                    if m1 then pcall(m1) end
+                end
+                lastFire = now
+            end
+            return
         end
 
         setCursorLocked(true, A)
@@ -9319,22 +9681,17 @@ local Aimbot = (function()
         end
 
         local stepDt = min(dt or 0.016, 0.1)
-        if not A.SilentAim then
-            local st = { target = aimTarget, dt = stepDt }
-            if bindActive then
-                pendingAimState = st
-            else
-                performActuation(st)
-            end
+        local st = { target = aimTarget, dt = stepDt }
+        if bindActive then
+            pendingAimState = st
         else
-            pendingAimState = nil
+            performActuation(st)
         end
 
         if A.AutoFire and (now - lastFire) >= (A.FireRate or 0.1) then
-            local canShoot = A.SilentAim == true
-            if not canShoot and isPartValid(aimTarget) then
+            local canShoot = false
+            if isPartValid(aimTarget) then
                 local tPos = partPos(aimTarget)
-                local camCF = cam.CFrame
                 local dir = safeUnit(tPos - camCF.Position, camCF.LookVector)
                 local ang = math.acos(clamp(camCF.LookVector:Dot(dir), -1, 1))
                 if ang <= math.rad(2.5) then
@@ -9365,6 +9722,8 @@ local Aimbot = (function()
 
     local function cleanup()
         aimTarget = nil
+        silentState.active = false
+        silentState.target = nil
         pendingAimState = nil
         lastPause = 0
         lagUntil = 0
@@ -9375,6 +9734,9 @@ local Aimbot = (function()
         safeDestroy(fovCircle); fovCircle = nil
         safeDestroy(targetCircle); targetCircle = nil
         safeDestroy(tracerLine); tracerLine = nil
+        if isUnloaded or cleaned then
+            restoreSilentHooks()
+        end
     end
 
     return {
@@ -16269,8 +16631,17 @@ do
         "Не наводится на игроков вашей команды.")
     addToggle(am, "AimWallCheck", "Проверка стен", { "Aimbot", "WallCheck" },
         "Игнорирует врагов за стенами (пробивает стекло/листву, если включено в ВХ).")
-    addToggle(am, "AimSilent", "Silent Aim (только визуал/огонь)", { "Aimbot", "SilentAim" },
-        "Отслеживает цель для маркера, трейсера и авто-выстрела без поворота вашей камеры.")
+    addToggle(am, "AimSilent", "Silent Aim (сайлент аим)", { "Aimbot", "SilentAim" },
+        "Перенаправляет пули, лучи (Raycast/FindPartOnRay/Camera Ray) и клики мыши (Mouse.Hit/Target) прямо в цель без поворота камеры.")
+    withDep(am, "AimSilent", true, function(d)
+        addToggle(d, "AimSilentAlways", "Всегда активен (без клавиши)", { "Aimbot", "SilentAlways" },
+            "Если включено — Silent Aim работает при любом выстреле внутри круга FOV без зажатия клавиши аимбота.")
+        addDropdown(d, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
+            { "Авто (Все)", "Только Raycast", "Только Mouse (Hit/Target)", "Только Camera Ray" },
+            "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под нужную игру.")
+        addSlider(d, "AimSilentHit", "Шанс попадания (%)", { "Aimbot", "SilentHitChance" }, 10, 100, 0,
+            "Вероятность срабатывания Silent Aim на выстрел (100% — всегда точно в цель).")
+    end)
     addToggle(am, "AimAutoFire", "Авто-выстрел (Auto Fire)", { "Aimbot", "AutoFire" },
         "Автоматически активирует экипированное оружие (Tool:Activate), когда цель захвачена.")
     withDep(am, "AimAutoFire", true, function(d)
@@ -17225,7 +17596,7 @@ do
             "• Активация: включите «Включить Аимбот» и выберите режим клавиши — Зажатие (Hold, по умолчанию LeftShift), Переключение (Toggle) или Всегда.",
             "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
             "• Гуманизация: плавность (Smoothness), джиттер X/Y, дуговой дрейф, задержка реакции (ms), микро-паузы, мёртвая зона, упреждение скорости и симуляция ошибок/лагов.",
-            "• Дополнительно: Silent Aim (маркер/трейсер и Auto Fire без поворота камеры), авто-лок в 1-м лице и умная фиксация/скрытие курсора (автоматически отпускает при открытии меню).",
+            "• Дополнительно: Silent Aim (реальное перенаправление Raycast/FindPartOnRay/Camera Ray/Mouse.Hit в цель с шансом попадания и упреждением скорости без поворота камеры), авто-лок в 1-м лице и умная фиксация курсора.",
         }, "\n"),
         ["Персонаж и FX (Sandevistan / Стекло)"] = table.concat({
             "• Чамсы на себя (Liquid Glass): настраиваемое жидкое стекло с бликом и 18 пресетами (включая Super Saiyan, Gojo Infinity, Domain, Ultra Instinct).",
@@ -17791,6 +18162,9 @@ do
     end
     if not p.Aimbot.AimMode or p.Aimbot.AimMode == "" then p.Aimbot.AimMode = "Авто (Auto)" end
     if type(p.Aimbot.MouseSens) ~= "number" or p.Aimbot.MouseSens <= 0 then p.Aimbot.MouseSens = 1.00 end
+    if not p.Aimbot.SilentMethod or p.Aimbot.SilentMethod == "" then p.Aimbot.SilentMethod = "Авто (Все)" end
+    if type(p.Aimbot.SilentHitChance) ~= "number" then p.Aimbot.SilentHitChance = 100 end
+    if p.Aimbot.SilentAlways == nil then p.Aimbot.SilentAlways = true end
 end
 end
 
