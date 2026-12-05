@@ -11105,7 +11105,7 @@ Library, SaveManager = (function()
                 Name = "NoPanelBg",
                 AnchorPoint = v2(1, 1),
                 Position = UDim2.new(1, -12, 1, -10),
-                Size = UDim2.fromOffset(74, 74),
+                Size = UDim2.fromOffset(84, 84),
                 BackgroundTransparency = 1,
                 Text = "",
                 AutoButtonColor = false,
@@ -11117,7 +11117,7 @@ Library, SaveManager = (function()
                 Name = "NoPanelBg",
                 AnchorPoint = v2(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(62, 62),
+                Size = UDim2.fromOffset(72, 72),
                 BackgroundColor3 = TH.WinBg,
                 BackgroundTransparency = 0.14,
                 BorderSizePixel = 0,
@@ -11134,11 +11134,20 @@ Library, SaveManager = (function()
                 }),
             }, mascotRingSt)
 
+            local chibiPreload = mk("ImageLabel", {
+                Name = "NoPanelBg",
+                Size = UDim2.fromOffset(1, 1),
+                BackgroundTransparency = 1,
+                ImageTransparency = 0.99,
+                Image = "",
+                ZIndex = 19,
+            }, mascotRig)
+
             local chibiClip = mk("Frame", {
                 Name = "NoPanelBg",
                 AnchorPoint = v2(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(56, 56),
+                Size = UDim2.fromOffset(66, 66),
                 BackgroundColor3 = TH.CardBg,
                 BackgroundTransparency = 0.1,
                 ClipsDescendants = true,
@@ -11147,69 +11156,26 @@ Library, SaveManager = (function()
             }, mascotRig)
             corner(chibiClip, 99)
 
-            -- Procedural Animated Vector Chibi Eris (always visible fallback / instant load)
-            local chibiVec = mk("Frame", {
+            -- Minimal Crimson Eris loading emblem while GIF/art downloads
+            local chibiPlaceholder = mk("Frame", {
                 Name = "NoPanelBg",
                 Size = UDim2.fromScale(1, 1),
-                BackgroundColor3 = rgb(44, 15, 24),
+                BackgroundColor3 = rgb(32, 12, 18),
                 BorderSizePixel = 0,
                 ZIndex = 20,
             }, chibiClip)
-            corner(chibiVec, 99)
-            -- Crimson back hair
-            local chHairBack = mk("Frame", {
-                AnchorPoint = v2(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.48),
-                Size = UDim2.fromOffset(44, 44),
-                BackgroundColor3 = rgb(215, 42, 68),
-                BorderSizePixel = 0,
+            corner(chibiPlaceholder, 99)
+            regAccent(mk("TextLabel", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                Font = F_BOLD,
+                TextSize = 20,
+                TextColor3 = TH.Accent,
+                Text = "✦",
                 ZIndex = 21,
-            }, chibiVec)
-            corner(chHairBack, 99)
-            -- Side hair tufts
-            local chTuftL = mk("Frame", { Position = UDim2.fromOffset(6, 26), Size = UDim2.fromOffset(9, 24), Rotation = 10, BackgroundColor3 = rgb(195, 34, 60), BorderSizePixel = 0, ZIndex = 22 }, chibiVec)
-            corner(chTuftL, 4)
-            local chTuftR = mk("Frame", { Position = UDim2.fromOffset(41, 26), Size = UDim2.fromOffset(9, 24), Rotation = -10, BackgroundColor3 = rgb(195, 34, 60), BorderSizePixel = 0, ZIndex = 22 }, chibiVec)
-            corner(chTuftR, 4)
-            -- Chibi face
-            local chFace = mk("Frame", {
-                AnchorPoint = v2(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.52),
-                Size = UDim2.fromOffset(32, 29),
-                BackgroundColor3 = rgb(255, 232, 222),
-                BorderSizePixel = 0,
-                ZIndex = 23,
-            }, chibiVec)
-            corner(chFace, 99)
-            -- Bangs + bouncing ahoge
-            local chBangs = mk("Frame", { Name = "NoPanelBg", Position = UDim2.fromOffset(11, 10), Size = UDim2.fromOffset(34, 11), BackgroundColor3 = rgb(224, 48, 76), BorderSizePixel = 0, ZIndex = 25 }, chibiVec)
-            corner(chBangs, 6)
-            local chAhoge = mk("Frame", {
-                AnchorPoint = v2(0.5, 1),
-                Position = UDim2.fromOffset(29, 10),
-                Size = UDim2.fromOffset(4, 10),
-                Rotation = 18,
-                BackgroundColor3 = rgb(236, 56, 84),
-                BorderSizePixel = 0,
-                ZIndex = 25,
-            }, chibiVec)
-            corner(chAhoge, 99)
-            -- Crimson eyes (blinking!)
-            local chEyeL = mk("Frame", { AnchorPoint = v2(0.5, 0.5), Position = UDim2.fromOffset(10, 16), Size = UDim2.fromOffset(6, 7), BackgroundColor3 = rgb(195, 28, 56), ClipsDescendants = true, BorderSizePixel = 0, ZIndex = 24 }, chFace)
-            corner(chEyeL, 99)
-            mk("Frame", { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(2, 2), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 25 }, chEyeL)
-            local chEyeR = mk("Frame", { AnchorPoint = v2(0.5, 0.5), Position = UDim2.fromOffset(22, 16), Size = UDim2.fromOffset(6, 7), BackgroundColor3 = rgb(195, 28, 56), ClipsDescendants = true, BorderSizePixel = 0, ZIndex = 24 }, chFace)
-            corner(chEyeR, 99)
-            mk("Frame", { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(2, 2), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 25 }, chEyeR)
-            -- Blush cheeks + cute frown/smile
-            mk("Frame", { Position = UDim2.fromOffset(4, 20), Size = UDim2.fromOffset(6, 3), BackgroundColor3 = rgb(255, 130, 145), BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 24 }, chFace)
-            mk("Frame", { Position = UDim2.fromOffset(22, 20), Size = UDim2.fromOffset(6, 3), BackgroundColor3 = rgb(255, 130, 145), BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 24 }, chFace)
-            mk("Frame", { AnchorPoint = v2(0.5, 0.5), Position = UDim2.fromOffset(16, 23), Size = UDim2.fromOffset(5, 2), BackgroundColor3 = rgb(185, 90, 95), BorderSizePixel = 0, ZIndex = 24 }, chFace)
-            -- Crimson ribbon
-            local chBow = mk("Frame", { AnchorPoint = v2(0.5, 0.5), Position = UDim2.fromOffset(28, 49), Size = UDim2.fromOffset(14, 7), BackgroundColor3 = rgb(245, 58, 92), BorderSizePixel = 0, ZIndex = 25 }, chibiVec)
-            corner(chBow, 4)
+            }, chibiPlaceholder), "TextColor3", "solid")
 
-            -- Downloaded Chibi Eris Image overlay
+            -- Real Chibi Eris GIF / Art ImageLabel
             local chibiImg = mk("ImageLabel", {
                 Name = "NoPanelBg",
                 Size = UDim2.fromScale(1, 1),
@@ -11274,14 +11240,15 @@ Library, SaveManager = (function()
                 "Всех разнесём!",
                 "Только не пялься слишком долго!",
             }
-            local quoteToken, hopUntil, nextBlinkAt, blinkEndAt, quoteIdx = 0, 0, 0, 0, 0
+            local quoteToken, hopUntil, quoteIdx = 0, 0, 0
+            local chibiAnim = { frames = nil, delays = nil, idx = 1, acc = 0 }
             local function clampMascotPos()
                 local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
                 local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
                 local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
                 mascotAnchor.Position = UDim2.new(
-                    1, clamp(mascotAnchor.Position.X.Offset, -(cw - 84), -8),
-                    1, clamp(mascotAnchor.Position.Y.Offset, -(ch - 128), -8)
+                    1, clamp(mascotAnchor.Position.X.Offset, -(cw - 94), -8),
+                    1, clamp(mascotAnchor.Position.Y.Offset, -(ch - 134), -8)
                 )
             end
             conn(contentWrap:GetPropertyChangedSignal("AbsoluteSize"), clampMascotPos)
@@ -11296,8 +11263,8 @@ Library, SaveManager = (function()
                 local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
                 local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
                 local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
-                local flipX = mascotAnchor.Position.X.Offset < -(cw - 235)
-                local flipY = mascotAnchor.Position.Y.Offset < -(ch - 140)
+                local flipX = mascotAnchor.Position.X.Offset < -(cw - 245)
+                local flipY = mascotAnchor.Position.Y.Offset < -(ch - 145)
                 chibiBubble.AnchorPoint = v2(flipX and 0 or 1, flipY and 0 or 1)
                 chibiBubble.Position = UDim2.new(flipX and 0 or 1, flipX and 2 or -2, flipY and 1 or 0, flipY and 6 or -6)
                 chibiQuote.Text = txt
@@ -11326,8 +11293,8 @@ Library, SaveManager = (function()
                         local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
                         local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
                         mascotAnchor.Position = UDim2.new(
-                            1, clamp(cPosStart.X.Offset + d.X / curSc, -(cw - 84), -8),
-                            1, clamp(cPosStart.Y.Offset + d.Y / curSc, -(ch - 128), -8)
+                            1, clamp(cPosStart.X.Offset + d.X / curSc, -(cw - 94), -8),
+                            1, clamp(cPosStart.Y.Offset + d.Y / curSc, -(ch - 134), -8)
                         )
                     end
                 end
@@ -11351,16 +11318,48 @@ Library, SaveManager = (function()
                 end
             end)
 
-            function win:SetChibiImage(asset)
-                if type(asset) == "string" and asset ~= "" then
-                    chibiImg.Image = asset
+            function win:SetChibiImage(assetOrList, delays)
+                if type(assetOrList) == "table" then
+                    local fr = assetOrList.frames or assetOrList
+                    local dl = delays or assetOrList.delays
+                    if type(fr) == "table" and #fr >= 1 then
+                        chibiAnim.frames = fr
+                        chibiAnim.delays = dl
+                        chibiAnim.idx = 1
+                        chibiAnim.acc = 0
+                        chibiImg.Image = fr[1]
+                        chibiImg.Visible = true
+                        chibiPlaceholder.Visible = false
+                        chibiPreload.Image = fr[2] or fr[1]
+                        if #fr > 1 then
+                            task.spawn(function()
+                                pcall(function()
+                                    local cp = game:GetService("ContentProvider")
+                                    cp:PreloadAsync(fr)
+                                end)
+                            end)
+                        end
+                        return
+                    end
+                elseif type(assetOrList) == "string" and assetOrList ~= "" then
+                    chibiAnim.frames = nil
+                    chibiAnim.delays = nil
+                    chibiAnim.idx = 1
+                    chibiAnim.acc = 0
+                    chibiImg.Image = assetOrList
                     chibiImg.Visible = true
-                    chibiVec.Visible = false
-                else
-                    chibiImg.Image = ""
-                    chibiImg.Visible = false
-                    chibiVec.Visible = true
+                    chibiPlaceholder.Visible = false
+                    chibiPreload.Image = ""
+                    return
                 end
+                chibiAnim.frames = nil
+                chibiAnim.delays = nil
+                chibiAnim.idx = 1
+                chibiAnim.acc = 0
+                chibiImg.Image = ""
+                chibiImg.Visible = false
+                chibiPlaceholder.Visible = true
+                chibiPreload.Image = ""
             end
             function win:SetChibiVisible(v)
                 mascotAnchor.Visible = v and true or false
@@ -11374,35 +11373,43 @@ Library, SaveManager = (function()
                     avatarRingGrad.Rotation = (tUi * 52) % 360
                     brandDotScale.Scale = 0.92 + (sin(tUi * 2.8) + 1) * 0.08
 
-                    -- 60 FPS Live2D animation for Chibi Eris
+                    -- Animated GIF frame stepper & gentle float for Chibi Eris
                     if mascotAnchor.Visible then
                         mascotRingGrad.Rotation = (-tUi * 64) % 360
+                        local fr = chibiAnim.frames
+                        if fr and #fr > 1 then
+                            local dl = chibiAnim.delays
+                            chibiAnim.acc += min(dt or 0.016, 0.1)
+                            local curD = max(0.02, (dl and dl[chibiAnim.idx]) or 0.08)
+                            local guard = 0
+                            while chibiAnim.acc >= curD and guard < 4 do
+                                chibiAnim.acc -= curD
+                                chibiAnim.idx = (chibiAnim.idx % #fr) + 1
+                                curD = max(0.02, (dl and dl[chibiAnim.idx]) or 0.08)
+                                guard += 1
+                            end
+                            local wantImg = fr[chibiAnim.idx]
+                            if chibiImg.Image ~= wantImg then
+                                chibiImg.Image = wantImg
+                                chibiPreload.Image = fr[(chibiAnim.idx % #fr) + 1]
+                            end
+                        end
                         local hopPhase = (tUi < hopUntil) and abs(sin((hopUntil - tUi) * 14)) * 9 or 0
                         local idleBob = sin(tUi * 3.8) * 3.2 - hopPhase
-                        local sway = sin(tUi * 2.3) * 5.2
-                        local squash = sin(tUi * 3.8) * 0.035
+                        local sway = sin(tUi * 2.3) * 4.5
+                        local squash = sin(tUi * 3.8) * 0.03
                         mascotRig.Position = UDim2.new(0.5, 0, 0.5, idleBob)
                         mascotRig.Rotation = sway
                         if tUi >= hopUntil then
-                            mascotRig.Size = UDim2.fromOffset(62 * (1 - squash * 0.6), 62 * (1 + squash))
+                            mascotRig.Size = UDim2.fromOffset(72 * (1 - squash * 0.6), 72 * (1 + squash))
                         else
-                            mascotRig.Size = UDim2.fromOffset(62, 62)
-                        end
-                        if chibiVec.Visible then
-                            chAhoge.Rotation = 18 + sin(tUi * 6.5) * 10
-                            if tUi >= nextBlinkAt then
-                                nextBlinkAt = tUi + 2.8 + (tUi % 1.4)
-                                blinkEndAt = tUi + 0.11
-                            end
-                            local eyeH = (tUi < blinkEndAt) and 1 or 7
-                            chEyeL.Size = UDim2.fromOffset(6, eyeH)
-                            chEyeR.Size = UDim2.fromOffset(6, eyeH)
+                            mascotRig.Size = UDim2.fromOffset(72, 72)
                         end
                         for sIdx = 1, 4 do
                             local sp = chibiSparks[sIdx]
                             local ang = tUi * 1.9 + sIdx * 1.57
-                            local rx = 37 + sin(tUi * 2.4 + sIdx) * 4
-                            local ry = 37 + cos(tUi * 2.1 + sIdx) * 4
+                            local rx = 42 + sin(tUi * 2.4 + sIdx) * 4
+                            local ry = 42 + cos(tUi * 2.1 + sIdx) * 4
                             sp.Position = UDim2.new(0.5, cos(ang) * rx * 0.72, 0.5, sin(ang) * ry * 0.72 + idleBob * 0.4)
                             sp.TextTransparency = 0.18 + (sin(tUi * 4.5 + sIdx * 1.4) + 1) * 0.34
                             sp.TextColor3 = (sIdx % 2 == 0) and rgb(255, 205, 130) or TH.Accent
@@ -14625,8 +14632,20 @@ local UiBg = (function()
     }
     local BG_ROOT = "glupost_hub"
     local BG_DIR = "glupost_hub/backgrounds"
+    local CHIBI_FRAMES_DIR = "glupost_hub/chibi_frames"
     local CACHE_EXTS = { ".png", ".jpg", ".jpeg", ".webp", ".gif" }
     local DEFAULT_ERIS_URL = "https://i0.wp.com/beneaththetangles.com/wp-content/uploads/2022/04/eris-boreas-greyrat-mushoku-tensei-art.jpg?resize=662%2C1024&ssl=1"
+    local CHIBI_PRESETS = {
+        "https://media.tenor.com/Zd3GFaJ_f6gAAAAM/eris-mushoku-tensei.gif",
+        "https://media.tenor.com/VnnYb_clsjwAAAAM/eris-mald.gif",
+        "https://media.tenor.com/sw6UdQw2ES4AAAAM/mushoku-tensei-eris.gif",
+        "https://media.tenor.com/g0xZO1yXDjUAAAAM/mushoku-tensei-eris-boreas-greyrat.gif",
+        "https://media.tenor.com/t02NweN43-0AAAAM/eris-boreas-greyrat-mushoku-tensei.gif",
+        "https://media.tenor.com/5bG-KKkKfv8AAAAM/eris-mushoku-tensei.gif",
+        "https://safebooru.org/images/839/297dc93e6cf22de58c41382bf33620a1a15d514d.png",
+        "https://safebooru.org/images/516/f0dc28f0732f309c148aa1e850b1456790fb60bb.jpg",
+        "https://safebooru.org/images/3602/2a281b40718b5c98b165a318670a7b06c4b18410.png",
+    }
 
     local screenGuiRef, mainFrameRef, bgLayer, bgImg, bgWash, bgWashGrad
     local bgAnimConn, bgSizeConn
@@ -14638,6 +14657,7 @@ local UiBg = (function()
     local chibiUrls = {}
     local chibiFetchFailedAt = 0
     local chibiLastShownAsset = nil
+    local chibiFrameCache, gifDecoding = {}, {}
 
     local function getCustomAssetFn()
         local g = getgenv_()
@@ -14658,7 +14678,9 @@ local UiBg = (function()
     end
 
     local function diskKeyFor(key)
-        if type(key) == "string" and key:match("^eris:") then
+        if type(key) == "string" and key:match("^eris:chibi") then
+            return "chibi_v2:" .. key
+        elseif type(key) == "string" and key:match("^eris:") then
             return "eris_v2:" .. key
         end
         return key
@@ -15086,51 +15108,498 @@ local UiBg = (function()
         return "eris:chibi:1", true
     end
 
-    local function populateChibiList()
-        if #chibiUrls > 0 then return true end
-        if chibiFetchFailedAt > 0 and clock() - chibiFetchFailedAt < 12 then return false end
-        local candidates, seen = {}, {}
-        for _, q in ipairs({
-            "https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+chibi+rating:general&limit=30&json=1",
-            "https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_boreas_greyrat+chibi+rating:general&limit=20&json=1",
-        }) do
-            local raw = fetchUrlBytes(q, { ["Accept"] = "application/json" })
-            if raw then
-                local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, raw)
-                if ok and type(data) == "table" then
-                    for _, post in ipairs(data) do
-                        if type(post) == "table" then
-                            local w = tonumber(post.width) or 0
-                            local h = tonumber(post.height) or 0
-                            local ratio = (w > 0 and h > 0) and (w / h) or 1
-                            if (w == 0 or (w >= 200 and h >= 200)) and ratio >= 0.52 and ratio <= 1.85 then
-                                local u = normalizeNetUrl(post.sample_url or post.file_url)
-                                if u and not seen[u] and not string.lower(u):match("%.mp4$") and not string.lower(u):match("%.webm$") then
-                                    seen[u] = true
-                                    local score = tonumber(post.score) or 0
-                                    tinsert(candidates, { u = u, rank = (math.abs(1 - ratio) < 0.25 and 500 or 0) + math.min(score, 400) })
+    local decodeGifToFramesAsync
+    do
+        local b32 = bit32
+        local band = b32 and b32.band
+        local bor = b32 and b32.bor
+        local bxor = b32 and b32.bxor
+        local lshift = b32 and b32.lshift
+        local rshift = b32 and b32.rshift
+        local sbyte, schar, ssub = string.byte, string.char, string.sub
+
+        local crcTbl = nil
+        local function getCrcTbl()
+            if crcTbl then return crcTbl end
+            crcTbl = {}
+            for i = 0, 255 do
+                local c = i
+                for _ = 1, 8 do
+                    if band(c, 1) ~= 0 then
+                        c = bxor(rshift(c, 1), 0xEDB88320)
+                    else
+                        c = rshift(c, 1)
+                    end
+                end
+                crcTbl[i] = c
+            end
+            return crcTbl
+        end
+
+        local function crc32Str(data)
+            local tbl = getCrcTbl()
+            local c = 0xFFFFFFFF
+            for i = 1, #data do
+                c = bxor(rshift(c, 8), tbl[band(bxor(c, sbyte(data, i)), 255)])
+            end
+            return bxor(c, 0xFFFFFFFF)
+        end
+
+        local function be32(n)
+            return schar(band(rshift(n, 24), 255), band(rshift(n, 16), 255), band(rshift(n, 8), 255), band(n, 255))
+        end
+
+        local function pngChunk(tag, data)
+            local body = tag .. data
+            return be32(#data) .. body .. be32(crc32Str(body))
+        end
+
+        local function buildPngRGBA(outW, outH, scale, lsdW, canR, canG, canB, canA)
+            local rowLen = 1 + outW * 4
+            local rowBuf = {}
+            local s1, s2 = 1, 0
+            local chunks, curRows, curLen = {}, {}, 0
+
+            for ry = 0, outH - 1 do
+                local syOff = (ry * scale) * lsdW
+                rowBuf[1] = 0
+                for rx = 0, outW - 1 do
+                    local cp = syOff + (rx * scale) + 1
+                    local base = 4 * rx + 2
+                    rowBuf[base]     = canR[cp] or 0
+                    rowBuf[base + 1] = canG[cp] or 0
+                    rowBuf[base + 2] = canB[cp] or 0
+                    rowBuf[base + 3] = canA[cp] or 0
+                end
+                for bi = 1, rowLen do
+                    s1 += rowBuf[bi]
+                    s2 += s1
+                end
+                s1 %= 65521
+                s2 %= 65521
+                local rowStr = schar(table.unpack(rowBuf, 1, rowLen))
+                if curLen + rowLen > 65500 and #curRows > 0 then
+                    tinsert(chunks, table.concat(curRows))
+                    curRows, curLen = {}, 0
+                end
+                tinsert(curRows, rowStr)
+                curLen += rowLen
+            end
+            if #curRows > 0 then
+                tinsert(chunks, table.concat(curRows))
+            end
+
+            local zParts = { "\120\1" }
+            local nChunks = #chunks
+            for ci = 1, nChunks do
+                local c = chunks[ci]
+                local clen = #c
+                local nlen = bxor(clen, 65535)
+                local bfinal = (ci == nChunks) and 1 or 0
+                tinsert(zParts, schar(bfinal, band(clen, 255), rshift(clen, 8), band(nlen, 255), rshift(nlen, 8)))
+                tinsert(zParts, c)
+            end
+            tinsert(zParts, be32(bor(lshift(s2, 16), s1)))
+
+            local ihdr = be32(outW) .. be32(outH) .. "\8\6\0\0\0"
+            return "\137PNG\13\10\26\10"
+                .. pngChunk("IHDR", ihdr)
+                .. pngChunk("IDAT", table.concat(zParts))
+                .. pngChunk("IEND", "")
+        end
+
+        local function ensureFrameDir(hashStr)
+            if not (isfolder and makefolder) then return nil end
+            if not isfolder(BG_ROOT) then pcall(makefolder, BG_ROOT) end
+            if not isfolder(CHIBI_FRAMES_DIR) then pcall(makefolder, CHIBI_FRAMES_DIR) end
+            local dir = CHIBI_FRAMES_DIR .. "/" .. hashStr
+            if not isfolder(dir) then pcall(makefolder, dir) end
+            return isfolder(dir) and dir or nil
+        end
+
+        decodeGifToFramesAsync = function(cacheKey, gifBytes)
+            if not b32 or type(gifBytes) ~= "string" or #gifBytes < 14 or ssub(gifBytes, 1, 3) ~= "GIF" then return end
+            if gifDecoding[cacheKey] or chibiFrameCache[cacheKey] then return end
+            local assetFn = getCustomAssetFn()
+            if type(assetFn) ~= "function" or type(writefile) ~= "function" then return end
+            local frameDir = ensureFrameDir(hashUrl(diskKeyFor(cacheKey)))
+            if not frameDir then return end
+
+            gifDecoding[cacheKey] = true
+            task.spawn(function()
+                local okRun = pcall(function()
+                    local len = #gifBytes
+                    local function u16(p)
+                        local a, b = sbyte(gifBytes, p, p + 1)
+                        return (a or 0) + (b or 0) * 256
+                    end
+
+                    local lsdW, lsdH = u16(7), u16(9)
+                    if lsdW < 1 or lsdH < 1 or lsdW > 1200 or lsdH > 1200 then return end
+                    local packed = sbyte(gifBytes, 11) or 0
+                    local gctFlag = band(packed, 128) ~= 0
+                    local gctSize = lshift(1, band(packed, 7) + 1)
+                    local pos = 14
+
+                    local gctR, gctG, gctB = {}, {}, {}
+                    if gctFlag then
+                        if pos + gctSize * 3 - 1 > len then return end
+                        for ci = 1, gctSize do
+                            local cr, cg, cb = sbyte(gifBytes, pos, pos + 2)
+                            gctR[ci], gctG[ci], gctB[ci] = cr or 0, cg or 0, cb or 0
+                            pos += 3
+                        end
+                    end
+
+                    local maxDim = math.max(lsdW, lsdH)
+                    local scale = (maxDim > 140) and math.ceil(maxDim / 140) or 1
+                    local outW, outH = math.max(1, floor(lsdW / scale)), math.max(1, floor(lsdH / scale))
+
+                    local nPix = lsdW * lsdH
+                    local canR, canG, canB, canA = {}, {}, {}, {}
+                    for pi = 1, nPix do
+                        canR[pi], canG[pi], canB[pi], canA[pi] = 0, 0, 0, 0
+                    end
+                    local prevR, prevG, prevB, prevA = nil, nil, nil, nil
+
+                    local prefix, suffix, firstCh, stack, idxOut = {}, {}, {}, {}, {}
+                    local frames, delays, delayStrs = {}, {}, {}
+                    local disposal, hasTrans, delayCs, transIdx = 0, false, 8, 0
+                    local frameCount = 0
+
+                    while pos <= len and frameCount < 45 do
+                        local blk = sbyte(gifBytes, pos)
+                        pos += 1
+                        if not blk or blk == 0x3B then
+                            break
+                        elseif blk == 0x21 then
+                            local label = sbyte(gifBytes, pos)
+                            pos += 1
+                            if not label then break end
+                            if label == 0xF9 and pos + 5 <= len then
+                                local bsz = sbyte(gifBytes, pos) or 4
+                                local gceP = sbyte(gifBytes, pos + 1) or 0
+                                disposal = band(rshift(gceP, 2), 7)
+                                hasTrans = band(gceP, 1) ~= 0
+                                delayCs = u16(pos + 2)
+                                transIdx = sbyte(gifBytes, pos + 4) or 0
+                                pos += 1 + bsz
+                            end
+                            while pos <= len do
+                                local ssz = sbyte(gifBytes, pos)
+                                pos += 1
+                                if not ssz or ssz == 0 then break end
+                                pos += ssz
+                            end
+                        elseif blk == 0x2C then
+                            if pos + 9 > len then break end
+                            local ix, iy, iw, ih = u16(pos), u16(pos + 2), u16(pos + 4), u16(pos + 6)
+                            local ipacked = sbyte(gifBytes, pos + 8) or 0
+                            pos += 9
+                            local lctFlag = band(ipacked, 128) ~= 0
+                            local interlaced = band(ipacked, 64) ~= 0
+                            local lctSize = lctFlag and lshift(1, band(ipacked, 7) + 1) or 0
+
+                            local palR, palG, palB = gctR, gctG, gctB
+                            if lctFlag then
+                                if pos + lctSize * 3 - 1 > len then break end
+                                palR, palG, palB = {}, {}, {}
+                                for ci = 1, lctSize do
+                                    local cr, cg, cb = sbyte(gifBytes, pos, pos + 2)
+                                    palR[ci], palG[ci], palB[ci] = cr or 0, cg or 0, cb or 0
+                                    pos += 3
                                 end
+                            end
+
+                            local minCS = sbyte(gifBytes, pos)
+                            pos += 1
+                            if not minCS or minCS < 2 or minCS > 8 then break end
+
+                            local subChunks = {}
+                            while pos <= len do
+                                local ssz = sbyte(gifBytes, pos)
+                                pos += 1
+                                if not ssz or ssz == 0 then break end
+                                local ePos = math.min(len, pos + ssz - 1)
+                                tinsert(subChunks, ssub(gifBytes, pos, ePos))
+                                pos = ePos + 1
+                            end
+                            local lzwData = table.concat(subChunks)
+
+                            if iw > 0 and ih > 0 and #lzwData > 0 then
+                                if disposal == 3 then
+                                    if not prevR then prevR, prevG, prevB, prevA = {}, {}, {}, {} end
+                                    local maxY = math.min(lsdH - 1, iy + ih - 1)
+                                    local maxX = math.min(lsdW - 1, ix + iw - 1)
+                                    for cy = iy, maxY do
+                                        local rowOff = cy * lsdW
+                                        for cx = ix, maxX do
+                                            local cp = rowOff + cx + 1
+                                            prevR[cp], prevG[cp], prevB[cp], prevA[cp] = canR[cp], canG[cp], canB[cp], canA[cp]
+                                        end
+                                    end
+                                end
+
+                                local clearCode = lshift(1, minCS)
+                                local eoiCode = clearCode + 1
+                                local codeSize = minCS + 1
+                                local nextCode = eoiCode + 1
+                                local maxCode = lshift(1, codeSize)
+                                local oldCode = -1
+                                for i = 0, clearCode - 1 do
+                                    prefix[i] = -1
+                                    suffix[i] = i
+                                    firstCh[i] = i
+                                end
+
+                                local maxPix = iw * ih
+                                local outN = 0
+                                local bitBuf, bitCnt = 0, 0
+                                local lzwPos, lzwLen = 1, #lzwData
+
+                                while outN < maxPix do
+                                    while bitCnt < codeSize and lzwPos <= lzwLen do
+                                        bitBuf = bor(bitBuf, lshift(sbyte(lzwData, lzwPos), bitCnt))
+                                        bitCnt += 8
+                                        lzwPos += 1
+                                    end
+                                    if bitCnt < codeSize then break end
+                                    local code = band(bitBuf, maxCode - 1)
+                                    bitBuf = rshift(bitBuf, codeSize)
+                                    bitCnt -= codeSize
+
+                                    if code == clearCode then
+                                        codeSize = minCS + 1
+                                        nextCode = eoiCode + 1
+                                        maxCode = lshift(1, codeSize)
+                                        oldCode = -1
+                                    elseif code == eoiCode then
+                                        break
+                                    elseif oldCode == -1 then
+                                        if code < clearCode then
+                                            outN += 1
+                                            idxOut[outN] = code
+                                            oldCode = code
+                                        else
+                                            break
+                                        end
+                                    elseif code <= nextCode then
+                                        local top = 0
+                                        local cur = code
+                                        if code == nextCode then
+                                            top = 1
+                                            stack[1] = firstCh[oldCode] or 0
+                                            cur = oldCode
+                                        end
+                                        while cur >= clearCode and top < 4096 do
+                                            top += 1
+                                            stack[top] = suffix[cur] or 0
+                                            cur = prefix[cur] or 0
+                                        end
+                                        top += 1
+                                        stack[top] = cur
+                                        local inFirst = cur
+                                        for si = top, 1, -1 do
+                                            outN += 1
+                                            idxOut[outN] = stack[si]
+                                            if outN >= maxPix then break end
+                                        end
+                                        if nextCode < 4096 then
+                                            prefix[nextCode] = oldCode
+                                            suffix[nextCode] = inFirst
+                                            firstCh[nextCode] = firstCh[oldCode] or 0
+                                            nextCode += 1
+                                            if nextCode == maxCode and codeSize < 12 then
+                                                codeSize += 1
+                                                maxCode = lshift(1, codeSize)
+                                            end
+                                        end
+                                        oldCode = code
+                                    else
+                                        break
+                                    end
+                                end
+
+                                local rowMap
+                                if interlaced then
+                                    rowMap = {}
+                                    local sy = 0
+                                    for _, pInfo in ipairs({ {0, 8}, {4, 8}, {2, 4}, {1, 2} }) do
+                                        local ry = pInfo[1]
+                                        while ry < ih do
+                                            sy += 1
+                                            rowMap[sy] = ry
+                                            ry += pInfo[2]
+                                        end
+                                    end
+                                end
+
+                                local maxRead = math.min(outN, maxPix)
+                                local pIdx = 0
+                                for sy = 1, ih do
+                                    local fy = rowMap and rowMap[sy] or (sy - 1)
+                                    local cy = iy + fy
+                                    if cy >= 0 and cy < lsdH then
+                                        local rowOff = cy * lsdW
+                                        for sx = 0, iw - 1 do
+                                            pIdx += 1
+                                            if pIdx > maxRead then break end
+                                            local cx = ix + sx
+                                            if cx >= 0 and cx < lsdW then
+                                                local cIdx = idxOut[pIdx]
+                                                if not (hasTrans and cIdx == transIdx) then
+                                                    local palP = cIdx + 1
+                                                    local cp = rowOff + cx + 1
+                                                    canR[cp] = palR[palP] or 0
+                                                    canG[cp] = palG[palP] or 0
+                                                    canB[cp] = palB[palP] or 0
+                                                    canA[cp] = 255
+                                                end
+                                            end
+                                        end
+                                    else
+                                        pIdx += iw
+                                    end
+                                    if pIdx >= maxRead then break end
+                                end
+
+                                frameCount += 1
+                                local pngBytes = buildPngRGBA(outW, outH, scale, lsdW, canR, canG, canB, canA)
+                                local fPath = frameDir .. string.format("/f_%03d.png", frameCount)
+                                local okW = pcall(writefile, fPath, pngBytes)
+                                local okA, fAsset = false, nil
+                                if okW then okA, fAsset = pcall(assetFn, fPath) end
+                                if okA and type(fAsset) == "string" and fAsset ~= "" then
+                                    local dSec = math.max(0.02, ((delayCs and delayCs > 0) and delayCs or 8) / 100)
+                                    tinsert(frames, fAsset)
+                                    tinsert(delays, dSec)
+                                    tinsert(delayStrs, string.format("%.3f", dSec))
+                                else
+                                    break
+                                end
+
+                                if disposal == 2 then
+                                    local maxY = math.min(lsdH - 1, iy + ih - 1)
+                                    local maxX = math.min(lsdW - 1, ix + iw - 1)
+                                    for cy = iy, maxY do
+                                        local rowOff = cy * lsdW
+                                        for cx = ix, maxX do
+                                            local cp = rowOff + cx + 1
+                                            canR[cp], canG[cp], canB[cp], canA[cp] = 0, 0, 0, 0
+                                        end
+                                    end
+                                elseif disposal == 3 and prevR then
+                                    local maxY = math.min(lsdH - 1, iy + ih - 1)
+                                    local maxX = math.min(lsdW - 1, ix + iw - 1)
+                                    for cy = iy, maxY do
+                                        local rowOff = cy * lsdW
+                                        for cx = ix, maxX do
+                                            local cp = rowOff + cx + 1
+                                            canR[cp], canG[cp], canB[cp], canA[cp] = prevR[cp] or 0, prevG[cp] or 0, prevB[cp] or 0, prevA[cp] or 0
+                                        end
+                                    end
+                                end
+                            end
+
+                            disposal, hasTrans, delayCs, transIdx = 0, false, 8, 0
+                            if frameCount % 3 == 0 then task.wait() end
+                        else
+                            break
+                        end
+                    end
+
+                    if #frames >= 2 then
+                        pcall(writefile, frameDir .. "/meta.txt", table.concat(delayStrs, ","))
+                        chibiFrameCache[cacheKey] = { frames = frames, delays = delays }
+                        local cur = cfg().UI
+                        if cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
+                            pcall(UiBg.applyChibi)
+                        end
+                    end
+                end)
+                gifDecoding[cacheKey] = nil
+                if not okRun then return end
+            end)
+        end
+    end
+
+    local function findCachedChibiAsset(key)
+        if chibiFrameCache[key] then return chibiFrameCache[key] end
+        local assetFn = getCustomAssetFn()
+        if type(assetFn) == "function" and type(isfile) == "function" and type(readfile) == "function" then
+            local h = hashUrl(diskKeyFor(key))
+            local frameDir = CHIBI_FRAMES_DIR .. "/" .. h
+            local metaPath = frameDir .. "/meta.txt"
+            if isfile(metaPath) then
+                local okM, metaRaw = pcall(readfile, metaPath)
+                if okM and type(metaRaw) == "string" and metaRaw ~= "" then
+                    local frames, delays = {}, {}
+                    local fi = 0
+                    for numStr in metaRaw:gmatch("[^,]+") do
+                        fi += 1
+                        local fPath = frameDir .. string.format("/f_%03d.png", fi)
+                        if not isfile(fPath) then break end
+                        local okA, fAsset = pcall(assetFn, fPath)
+                        if not (okA and type(fAsset) == "string" and fAsset ~= "") then break end
+                        tinsert(frames, fAsset)
+                        tinsert(delays, math.max(0.02, tonumber(numStr) or 0.08))
+                    end
+                    if #frames >= 2 then
+                        local entry = { frames = frames, delays = delays }
+                        chibiFrameCache[key] = entry
+                        return entry
+                    end
+                end
+            end
+            local gifPath = BG_DIR .. "/" .. h .. ".gif"
+            if isfile(gifPath) then
+                local okG, gifRaw = pcall(readfile, gifPath)
+                if okG and type(gifRaw) == "string" and #gifRaw > 14 then
+                    decodeGifToFramesAsync(key, gifRaw)
+                end
+            end
+        end
+        return findCachedAsset(key)
+    end
+
+    local function populateChibiList(allowNet)
+        local seen = {}
+        for _, u in ipairs(chibiUrls) do seen[u] = true end
+        for _, u in ipairs(CHIBI_PRESETS) do
+            if not seen[u] then
+                seen[u] = true
+                tinsert(chibiUrls, u)
+            end
+        end
+        if not allowNet or #chibiUrls > #CHIBI_PRESETS + 4 then return #chibiUrls > 0 end
+        if chibiFetchFailedAt > 0 and clock() - chibiFetchFailedAt < 12 then return #chibiUrls > 0 end
+
+        local candidates = {}
+        local raw = fetchUrlBytes("https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+chibi+solo&limit=30&json=1", { ["Accept"] = "application/json" })
+        if raw then
+            local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, raw)
+            if ok and type(data) == "table" then
+                for _, post in ipairs(data) do
+                    if type(post) == "table" then
+                        local w = tonumber(post.width) or 0
+                        local h = tonumber(post.height) or 0
+                        local ratio = (w > 0 and h > 0) and (w / h) or 1
+                        if (w == 0 or (w >= 200 and h >= 200)) and ratio >= 0.60 and ratio <= 1.65 then
+                            local u = normalizeNetUrl(post.sample_url or post.file_url)
+                            if u and not seen[u] and not string.lower(u):match("%.mp4$") and not string.lower(u):match("%.webm$") then
+                                seen[u] = true
+                                local score = tonumber(post.score) or 0
+                                tinsert(candidates, { u = u, rank = (math.abs(1 - ratio) < 0.25 and 500 or 0) + math.min(score, 400) })
                             end
                         end
                     end
                 end
             end
-            if #candidates >= 8 then break end
         end
         table.sort(candidates, function(a, b) return a.rank > b.rank end)
         for _, c in ipairs(candidates) do tinsert(chibiUrls, c.u) end
-        if #chibiUrls == 0 then
-            populateErisList()
-            for i = 2, math.min(#erisUrls, 8) do
-                tinsert(chibiUrls, erisUrls[i])
-            end
-        end
-        if #chibiUrls == 0 then
-            chibiFetchFailedAt = clock()
-            return false
-        end
-        chibiFetchFailedAt = 0
-        return true
+        chibiFetchFailedAt = (#candidates == 0) and clock() or 0
+        return #chibiUrls > 0
     end
 
     local function downloadChibiAsync(cacheKey, isChibiPool, chibiIdx)
@@ -15145,7 +15614,7 @@ local UiBg = (function()
         task.spawn(function()
             local body, ext = nil, nil
             if isChibiPool then
-                populateChibiList()
+                populateChibiList(chibiIdx > #CHIBI_PRESETS)
                 local n = #chibiUrls
                 if n > 0 then
                     local tries = math.min(n, 4)
@@ -15182,6 +15651,9 @@ local UiBg = (function()
                 local curNorm = UiBg.normalizeChibiId(cur.ChibiId)
                 if cur.ChibiEris ~= false and curNorm == cacheKey then
                     pcall(UiBg.applyChibi)
+                end
+                if ext == ".gif" then
+                    decodeGifToFramesAsync(cacheKey, body)
                 end
             else
                 urlFailed[cacheKey] = clock()
@@ -15462,7 +15934,7 @@ local UiBg = (function()
         local asset = nil
         if source then
             if isUrl then
-                asset = findCachedAsset(source)
+                asset = findCachedChibiAsset(source)
                 if not asset then
                     local chibiNum = tonumber(source:match("^eris:chibi:(%d+)$"))
                     downloadChibiAsync(source, chibiNum ~= nil, chibiNum or 1)
@@ -15486,7 +15958,7 @@ local UiBg = (function()
         local U = cfg().UI
         local curNorm = UiBg.normalizeChibiId(U.ChibiId)
         local curIdx = tonumber(curNorm and curNorm:match("^eris:chibi:(%d+)$")) or 0
-        local maxCycle = math.max(#chibiUrls, 10)
+        local maxCycle = math.max(#chibiUrls, #CHIBI_PRESETS)
         local nextIdx = (curIdx % maxCycle) + 1
         local nextTok = "eris:chibi:" .. tostring(nextIdx)
         U.ChibiEris = true
@@ -15628,11 +16100,13 @@ local UiBg = (function()
         table.clear(keyDims)
         table.clear(urlPending)
         table.clear(urlFailed)
+        table.clear(chibiFrameCache)
+        table.clear(gifDecoding)
         safeDestroy(bgAnimConn); bgAnimConn = nil
         safeDestroy(bgSizeConn); bgSizeConn = nil
         if bgLayer then pcall(function() bgLayer:Destroy() end) bgLayer = nil end
         bgImg, bgWash, bgWashGrad = nil, nil, nil
-        lastShownAsset, lastTargetTransp, lastSourceKey = nil, nil, nil
+        lastShownAsset, lastTargetTransp, lastSourceKey, chibiLastShownAsset = nil, nil, nil, nil
         mainFrameRef, screenGuiRef = nil, nil
     end
     return UiBg
@@ -16918,15 +17392,15 @@ do
             if UiBg and UiBg.applyChibi then UiBg.applyChibi() end
         end)
     withDep(ui, "UiChibiOn", true, function(d)
-        addInput(d, "UiChibiId", "Картинка/GIF Чиби (URL/ID)", { "UI", "ChibiId" }, "eris:chibi, https://... или ID",
-            "По умолчанию eris:chibi (автоподбор артов Чиби Эрис), либо вставьте свою ссылку на PNG/JPG/GIF или Roblox ID.",
+        addInput(d, "UiChibiId", "Гифка/Арт Чиби (URL/ID)", { "UI", "ChibiId" }, "eris:chibi, https://...gif или ID",
+            "По умолчанию eris:chibi (готовые анимированные GIF и чиби-арты Эрис с покадровой анимацией), либо любая прямая ссылка на .gif/.png/.jpg или Roblox ID.",
             function()
                 if not isSyncingUI and UiBg and UiBg.clearChibiFailures then UiBg.clearChibiFailures() end
                 if UiBg and UiBg.applyChibi then UiBg.applyChibi() end
             end)
         d:AddButton({
-            Text = "Следующая поза Чиби Эрис",
-            Tooltip = "Переключает маскота на следующий арт Чиби Эрис.",
+            Text = "Следующая гифка / арт Чиби",
+            Tooltip = "Переключает маскота на следующую анимированную гифку или чиби-арт Эрис.",
             Func = function()
                 if UiBg and UiBg.nextChibi then UiBg.nextChibi() end
             end,
