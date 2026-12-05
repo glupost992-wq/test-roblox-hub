@@ -552,6 +552,57 @@ local Profile = {
         AntiVoid = false,
         NoSlowdown = false,
     },
+    DaHood = {
+        ForceHit = false,
+        AutoClosest = false,
+        TargetPart = "Head",
+        FOV = 220,
+        ShootInterval = 0.08,
+        MaxDistance = 450,
+        WallCheck = false,
+        KOCheck = true,
+        FFCheck = true,
+        Prefire = false,
+        Tracer = false,
+        TracerColor = Color3.fromRGB(255, 70, 95),
+        LookAtTarget = false,
+        AutoStomp = false,
+        AutoGrab = false,
+        GrabCooldown = 0.8,
+        AutoReload = false,
+        AutoFood = false,
+        AutoFoodHP = 60,
+        AntiStomp = false,
+        DesyncEnabled = false,
+        DesyncMode = "Void",
+        DesyncToolCheck = false,
+        DesyncRig = false,
+        DesyncRigColor = Color3.fromRGB(90, 175, 255),
+        DesyncRigTrans = 0.5,
+        VoidTime = 0.4,
+        GroundTime = 0.13,
+        CustomX = 0,
+        CustomY = 0,
+        CustomZ = 0,
+        AutoVoidOnHit = false,
+        AutoVoidDuration = 2.0,
+        StrafeEnabled = false,
+        StrafeMode = "Orbit",
+        StrafeSpoof = true,
+        StrafeVis = false,
+        StrafeVisColor = Color3.fromRGB(255, 90, 120),
+        StrafeSpeed = 12,
+        StrafeDistance = 12,
+        StrafeHeight = 4,
+        KnifeEnabled = false,
+        KnifeHitbox = false,
+        KnifeHitboxVis = false,
+        KnifeAutoSwing = false,
+        KnifeGlue = false,
+        KnifePart = "HumanoidRootPart",
+        KnifeDistance = 3,
+        KnifeMaxConn = 120,
+    },
     Misc = { JoinLeave = false },
     UI = {
         Theme = "Crimson Eris",
@@ -7195,6 +7246,10 @@ local KB_DEFS = {
     { function() return cfg().Movement.ClickTPEnabled end, "Click TP", "KeyClickTP", "T" },
     { function() return cfg().Movement.SpiderEnabled end, "Spider (Стены)" },
     { function() return cfg().Movement.AntiVoid end, "Anti-Void" },
+    { function() return cfg().DaHood.ForceHit end, "DH ForceHit", "KeyDhForceHit", "H" },
+    { function() return cfg().DaHood.DesyncEnabled end, "DH Desync", "KeyDhDesync", "V" },
+    { function() return cfg().DaHood.StrafeEnabled end, "DH Strafe", "KeyDhStrafe", "J" },
+    { function() return cfg().DaHood.KnifeEnabled end, "DH KnifeBot", "KeyDhKnife", "K" },
     { function() return cfg().World.Fullbright end, "Fullbright" },
     { function() return cfg().Objects.Enabled end, "Object ESP" },
 }
@@ -9940,12 +9995,47 @@ local Aimbot = (function()
                 if silentState.dead or silentState.inHook or not silentState.active or rawRayDepth > 0 or (chkCaller and chkCaller()) then
                     return oldNC(self, ...)
                 end
+                local m = getNCM and getNCM() or ""
                 local isWs = rawequal(self, workspace)
                 local isCam = (not isWs) and silentState.cam ~= nil and rawequal(self, silentState.cam)
                 if not isWs and not isCam then
+                    if (m == "FireServer" or m == "fireServer") and typeof(self) == "Instance"
+                        and self.ClassName == "RemoteEvent" and self.Name == "MainEvent" then
+                        local evName, shootArgs = ...
+                        local A = Profile and Profile.Aimbot
+                        if evName == "Shoot" and type(shootArgs) == "table" and A then
+                            silentState.inHook = true
+                            local tPos, tPart = getSilentTargetPos(A, silentState.camPos)
+                            local okChance = tPos and passesHitChance(A) or false
+                            silentState.inHook = false
+                            if tPart and tPart.Parent and okChance then
+                                local aimPt = (A.SilentMagicBullet == true) and tPart.Position or (tPos or tPart.Position)
+                                local hits = shootArgs[1]
+                                if type(hits) == "table" then
+                                    for i = 1, 5 do
+                                        local entry = hits[i]
+                                        if type(entry) == "table" then
+                                            entry.Instance = tPart
+                                            entry.Position = aimPt
+                                            entry.Normal = aimPt
+                                        end
+                                    end
+                                end
+                                local partsTbl = shootArgs[2]
+                                if type(partsTbl) == "table" then
+                                    for i = 1, 5 do
+                                        local entry = partsTbl[i]
+                                        if type(entry) == "table" then
+                                            entry.thePart = tPart
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        if setNCM then setNCM(m) end
+                    end
                     return oldNC(self, ...)
                 end
-                local m = getNCM and getNCM() or ""
                 if isWs then
                     if m == "Raycast" or m == "raycast" then
                         local origin, dir, params = ...
@@ -11315,6 +11405,745 @@ local Movement = (function()
     }
 end)()
 
+local DaHood = (function()
+    local RepStorage = game:GetService("ReplicatedStorage")
+    local StarterGui = game:GetService("StarterGui")
+    local ZERO_VEC = v3(0, 0, 0)
+    local KNIFE_HB_SIZE = v3(50, 50, 50)
+    local FOOD_SET = {
+        ["[pizza]"] = true, ["[chicken]"] = true, ["[taco]"] = true,
+        ["[popcorn]"] = true, ["[hamburger]"] = true, ["[hotdog]"] = true, ["[lettuce]"] = true,
+    }
+
+    local setHiddenProp = (type(sethiddenproperty) == "function") and sethiddenproperty or nil
+    local kp = (type(keypress) == "function") and keypress or nil
+    local kr = (type(keyrelease) == "function") and keyrelease or nil
+    local repSig = (type(replicatesignal) == "function") and replicatesignal or nil
+
+    local mainEvRef = nil
+    local function getMainEvent()
+        if mainEvRef and mainEvRef.Parent then return mainEvRef end
+        local ev = RepStorage:FindFirstChild("MainEvent")
+        mainEvRef = (ev and ev:IsA("RemoteEvent")) and ev or nil
+        return mainEvRef
+    end
+
+    local function fireMain(...)
+        local ev = getMainEvent()
+        if ev then pcall(ev.FireServer, ev, ...) end
+    end
+
+    local dhRayParams = RaycastParams.new()
+    dhRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    dhRayParams.IgnoreWater = true
+    local dhRayIgnore = {}
+
+    local shootArgs = { {}, {}, ZERO_VEC, ZERO_VEC, 0 }
+    for i = 1, 5 do
+        shootArgs[1][i] = { Normal = ZERO_VEC, Instance = nil, Position = ZERO_VEC }
+        shootArgs[2][i] = { thePart = nil, theOffset = ZERO_VEC }
+    end
+
+    local lockedTarget = nil
+    local dhHbConn = nil
+    local setbackPart = nil
+    local spoofSavedCF, spoofRoot = nil, nil
+    local currentStrafeCF, desyncTargetCF = nil, nil
+    local strafeTime, voidTimer, voidPhase = 0, 0, false
+    local lastShotAt, lastStompAt, lastGrabAt, lastReloadAt, lastFoodAt = 0, 0, 0, 0, 0
+    local autoVoidUntil, lastSelfHealth = 0, nil
+    local lastAutoResetChar = nil
+    local ghostSlots = {}
+    local knifeOrig = setmetatable({}, { __mode = "k" })
+    local gluedRoot = nil
+    local tracerOut, tracerLine = nil, nil
+
+    local function isKO(char)
+        if not char then return false end
+        local be = char:FindFirstChild("BodyEffects")
+        local ko = (be and be:FindFirstChild("K.O")) or char:FindFirstChild("KO")
+        return (ko and ko:IsA("BoolValue") and ko.Value == true) or false
+    end
+
+    local function isSDeath(char)
+        if not char then return true end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return true end
+        local be = char:FindFirstChild("BodyEffects")
+        local sd = be and be:FindFirstChild("SDeath")
+        return (sd and sd:IsA("BoolValue") and sd.Value == true) or false
+    end
+
+    local function hasFF(char)
+        return char and char:FindFirstChildOfClass("ForceField") ~= nil or false
+    end
+
+    local function resolvePart(char, name)
+        if not char then return nil end
+        if name == "UpperTorso" then
+            return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+        elseif name == "LowerTorso" then
+            return char:FindFirstChild("LowerTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+        end
+        return char:FindFirstChild(name) or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+    end
+
+    local function isWallClear(origin, hitPos, myChar, targetChar)
+        tclear(dhRayIgnore)
+        if myChar then dhRayIgnore[1] = myChar end
+        if targetChar then dhRayIgnore[#dhRayIgnore + 1] = targetChar end
+        if setbackPart then dhRayIgnore[#dhRayIgnore + 1] = setbackPart end
+        local cam = workspace.CurrentCamera
+        if cam then dhRayIgnore[#dhRayIgnore + 1] = cam end
+        dhRayParams.FilterDescendantsInstances = dhRayIgnore
+        local res = rawRay(origin, hitPos - origin, dhRayParams)
+        if not res or not res.Instance then return true end
+        if res.Instance.CanCollide and not res.Instance:IsDescendantOf(Players) then
+            return false
+        end
+        return true
+    end
+
+    local function destroySetback(hum)
+        local cam = workspace.CurrentCamera
+        if cam and setbackPart and cam.CameraSubject == setbackPart then
+            if hum and hum.Parent then cam.CameraSubject = hum end
+        end
+        if setbackPart then
+            pcall(function() setbackPart:Destroy() end)
+            setbackPart = nil
+        end
+    end
+
+    local function getSetback(cf)
+        if not setbackPart or not setbackPart.Parent then
+            local p = Instance.new("Part")
+            p.Name = "Part"
+            p.Size = v3(1, 1, 1)
+            p.Transparency = 1
+            p.CanCollide = false
+            p.CanQuery = false
+            p.CanTouch = false
+            p.Anchored = true
+            p.Parent = workspace
+            setbackPart = p
+        end
+        setbackPart.CFrame = cfNew(cf.Position + v3(0, 1.5, 0))
+        return setbackPart
+    end
+
+    local function restoreSpoof(resetCam)
+        if spoofSavedCF and spoofRoot and spoofRoot.Parent then
+            pcall(function() spoofRoot.CFrame = spoofSavedCF end)
+        end
+        spoofSavedCF, spoofRoot = nil, nil
+        if resetCam then
+            local cam = workspace.CurrentCamera
+            local char = LP and LP.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if cam and setbackPart and cam.CameraSubject == setbackPart and hum then
+                cam.CameraSubject = hum
+            end
+        end
+    end
+
+    local function clearGhost(slot)
+        local g = ghostSlots[slot]
+        if not g then return end
+        if g.folder then pcall(function() g.folder:Destroy() end) end
+        ghostSlots[slot] = nil
+    end
+
+    local function syncGhost(slot, active, char, root, targetCF, col, trans)
+        if (not active) or (not char) or (not root) or (not targetCF) then
+            clearGhost(slot)
+            return
+        end
+        local cam = workspace.CurrentCamera
+        if not cam then clearGhost(slot) return end
+        local g = ghostSlots[slot]
+        if (not g) or (g.char ~= char) or (not g.folder) or (not g.folder.Parent) then
+            clearGhost(slot)
+            local folder = Instance.new("Folder")
+            folder.Name = "GlupostGhost"
+            folder.Parent = cam
+            local parts = {}
+            for _, ch in ipairs(char:GetChildren()) do
+                if ch:IsA("BasePart") and ch.Name ~= "HumanoidRootPart" then
+                    local vis = Instance.new("Part")
+                    vis.Name = ch.Name
+                    vis.Size = ch.Size
+                    vis.Anchored = true
+                    vis.CanCollide = false
+                    vis.CanQuery = false
+                    vis.CanTouch = false
+                    vis.CastShadow = false
+                    vis.Material = Enum.Material.Neon
+                    vis.Color = col
+                    vis.Transparency = trans
+                    vis.Parent = folder
+                    parts[ch] = { part = vis, offset = root.CFrame:Inverse() * ch.CFrame }
+                end
+            end
+            g = { folder = folder, char = char, parts = parts }
+            ghostSlots[slot] = g
+        end
+        for src, data in pairs(g.parts) do
+            if src.Parent and data.part and data.part.Parent then
+                data.part.CFrame = targetCF * data.offset
+                data.part.Color = col
+                data.part.Transparency = trans
+            else
+                if data.part then pcall(function() data.part:Destroy() end) end
+                g.parts[src] = nil
+            end
+        end
+    end
+
+    local function hideTracer()
+        if tracerLine then tracerLine.Visible = false end
+        if tracerOut then tracerOut.Visible = false end
+    end
+
+    local function drawTracer(cam, tPart, D)
+        if not (D.ForceHit and D.Tracer and tPart and tPart.Parent) then
+            hideTracer()
+            return
+        end
+        local sp, onScr = cam:WorldToViewportPoint(tPart.Position)
+        if not onScr or sp.Z <= 0 then
+            hideTracer()
+            return
+        end
+        if not tracerOut then
+            tracerOut = Drawing.new("Line")
+            tracerOut.Thickness = 3
+            tracerOut.Color = BLACK
+            tracerOut.ZIndex = 2
+            tracerOut.Visible = false
+        end
+        if not tracerLine then
+            tracerLine = Drawing.new("Line")
+            tracerLine.Thickness = 1.4
+            tracerLine.ZIndex = 3
+            tracerLine.Visible = false
+        end
+        local mp = UIS:GetMouseLocation()
+        local toPt = v2(sp.X, sp.Y)
+        tracerOut.From, tracerOut.To, tracerOut.Visible = mp, toPt, true
+        tracerLine.From, tracerLine.To, tracerLine.Color, tracerLine.Visible = mp, toPt, D.TracerColor or rgb(255, 70, 95), true
+    end
+
+    local function clearKnifeGlue()
+        if setHiddenProp and gluedRoot and gluedRoot.Parent then
+            pcall(setHiddenProp, gluedRoot, "PhysicsRepRootPart", nil)
+        end
+        gluedRoot = nil
+    end
+
+    local function restoreKnives()
+        for hb, orig in pairs(knifeOrig) do
+            if hb and hb.Parent then
+                pcall(function()
+                    hb.Size = orig.size
+                    hb.CanCollide = orig.collide
+                    hb.Transparency = orig.trans
+                    hb.Material = orig.mat
+                    hb.Color = orig.col
+                end)
+            end
+        end
+        tclear(knifeOrig)
+    end
+
+    local function findToolMatch(parent, fn)
+        if not parent then return nil end
+        for _, c in ipairs(parent:GetChildren()) do
+            if c:IsA("Tool") and fn(c) then return c end
+        end
+        return nil
+    end
+
+    local function isKnifeTool(t)
+        return string.lower(t.Name) == "[knife]"
+    end
+
+    local function isFoodTool(t)
+        local lo = string.lower(t.Name)
+        if FOOD_SET[lo] then return true end
+        return lo:find("pizza", 1, true) or lo:find("chicken", 1, true) or lo:find("taco", 1, true)
+            or lo:find("burger", 1, true) or lo:find("hotdog", 1, true) or lo:find("lettuce", 1, true)
+            or lo:find("popcorn", 1, true)
+    end
+
+    local function pickClosestToCursor(D, cam, maxFov)
+        if not cam then return nil end
+        local mp = UIS:GetMouseLocation()
+        local best, bestDist = nil, maxFov or (D.FOV or 220)
+        local myChar = LP and LP.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        local maxD = D.MaxDistance or 450
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP and plr.Character then
+                local ch = plr.Character
+                if not isSDeath(ch) and not (D.KOCheck and isKO(ch)) then
+                    local pt = resolvePart(ch, D.TargetPart or "Head")
+                    if pt then
+                        if not myRoot or (pt.Position - myRoot.Position).Magnitude <= maxD then
+                            local sp, vis = cam:WorldToViewportPoint(pt.Position)
+                            if vis and sp.Z > 0 then
+                                local d = (v2(sp.X, sp.Y) - mp).Magnitude
+                                if d < bestDist then
+                                    bestDist, best = d, plr
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+
+    local function pickKnifeTarget(D, myRoot)
+        local maxC = D.KnifeMaxConn or 120
+        local t = lockedTarget
+        if t and t.Parent == Players and t ~= LP and t.Character and not isSDeath(t.Character) then
+            local pt = resolvePart(t.Character, D.KnifePart or "HumanoidRootPart")
+            if pt and (maxC <= 0 or (pt.Position - myRoot.Position).Magnitude <= maxC) then
+                return t, pt
+            end
+        end
+        local bestPlr, bestPt, bestD = nil, nil, (maxC > 0 and maxC or 2500)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP and plr.Character and not isSDeath(plr.Character) and not (D.KOCheck and isKO(plr.Character)) then
+                local pt = resolvePart(plr.Character, D.KnifePart or "HumanoidRootPart")
+                if pt then
+                    local dist = (pt.Position - myRoot.Position).Magnitude
+                    if dist < bestD then
+                        bestD, bestPlr, bestPt = dist, plr, pt
+                    end
+                end
+            end
+        end
+        return bestPlr, bestPt
+    end
+
+    local function forceReset()
+        pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
+        local char = LP and LP.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if repSig and LP.Kill then
+            local ok = pcall(repSig, LP.Kill)
+            if ok then return end
+        end
+        if hum then
+            pcall(function()
+                hum:ChangeState(Enum.HumanoidStateType.Dead)
+                hum.Health = 0
+            end)
+        end
+    end
+
+    local function computeDesyncCF(D, root, dt, now, forceVoid)
+        local mode = forceVoid and "Void" or (D.DesyncMode or "Void")
+        local baseCF = root.CFrame
+        local pos = root.Position
+        if mode == "Void" then
+            return cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
+        elseif mode == "Spam Void" then
+            voidTimer += dt
+            local vt = clamp(D.VoidTime or 0.4, 0.05, 2)
+            local gt = clamp(D.GroundTime or 0.13, 0.05, 2)
+            local out = (voidTimer < vt)
+                and cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
+                or nil
+            if voidTimer >= vt + gt then voidTimer = 0 end
+            return out
+        elseif mode == "Chaos" then
+            local t = now * 999
+            return cfNew(pos + v3(sin(t) * 9e8, abs(cos(t * 1.3)) * 9e8, sin(t * 0.7) * 9e8))
+        elseif mode == "Epilepsy" then
+            local flip = floor(now * 60) % 2 == 0
+            return flip and cfNew(pos + v3(9e8, 9e8, 9e8)) or cfNew(pos + v3(-9e8, -9e8, -9e8))
+        elseif mode == "Underground" then
+            return cfNew(pos - v3(0, 6, 0)) * cfAng(math.pi * 0.5, 0, 0)
+        elseif mode == "Custom" then
+            return baseCF + v3(D.CustomX or 0, D.CustomY or 0, D.CustomZ or 0)
+        end
+        return nil
+    end
+
+    local function onHeartbeat(dt)
+        if isUnloaded then return end
+        local D = cfg().DaHood
+        local char = LP and LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hum or not root or hum.Health <= 0 then
+            clearKnifeGlue()
+            currentStrafeCF, desyncTargetCF = nil, nil
+            return
+        end
+
+        local now = clock()
+        local menuOpen = (Library and Library._window and Library._window._visible) == true
+
+        -- Knife Glue
+        if D.KnifeEnabled and D.KnifeGlue and setHiddenProp then
+            local _, kPt = pickKnifeTarget(D, root)
+            if kPt then
+                pcall(setHiddenProp, root, "PhysicsRepRootPart", kPt)
+                gluedRoot = root
+            else
+                clearKnifeGlue()
+            end
+        elseif gluedRoot then
+            clearKnifeGlue()
+        end
+
+        -- LookAtTarget
+        local busyTP = false
+        local stompTarget = lockedTarget
+        local targetChar = stompTarget and stompTarget.Parent == Players and stompTarget.Character or nil
+
+        -- AutoStomp / AutoGrab momentary spoof TP
+        if D.AutoStomp and targetChar and isKO(targetChar) and not isSDeath(targetChar) and now - lastStompAt >= 0.10 then
+            local torso = targetChar:FindFirstChild("UpperTorso") or targetChar:FindFirstChild("Torso") or targetChar:FindFirstChild("HumanoidRootPart")
+            if torso then
+                lastStompAt = now
+                busyTP = true
+                local realCF = root.CFrame
+                local cam = workspace.CurrentCamera
+                if cam then cam.CameraSubject = getSetback(realCF) end
+                root.CFrame = cfNew(torso.Position + v3(0, 3, 0))
+                spoofSavedCF, spoofRoot = realCF, root
+                fireMain("Stomp")
+            end
+        elseif D.AutoGrab and targetChar and isKO(targetChar) and not isSDeath(targetChar) and now - lastGrabAt >= clamp(D.GrabCooldown or 0.8, 0.1, 5) then
+            local tRoot = targetChar:FindFirstChild("HumanoidRootPart")
+            if tRoot then
+                lastGrabAt = now
+                busyTP = true
+                local realCF = root.CFrame
+                local cam = workspace.CurrentCamera
+                if cam then cam.CameraSubject = getSetback(realCF) end
+                root.CFrame = cfNew(tRoot.Position + v3(0, 3, 0))
+                spoofSavedCF, spoofRoot = realCF, root
+                fireMain("Grabbing")
+            end
+        end
+
+        if busyTP then
+            currentStrafeCF, desyncTargetCF = nil, nil
+            return
+        end
+
+        if D.LookAtTarget and targetChar and not isSDeath(targetChar) then
+            local lpPt = resolvePart(targetChar, D.TargetPart or "Head")
+            if lpPt then
+                local flat = v3(lpPt.Position.X - root.Position.X, 0, lpPt.Position.Z - root.Position.Z)
+                if flat.Magnitude > 1e-3 then
+                    root.CFrame = cfNew(root.Position, root.Position + flat.Unit)
+                end
+                local head = char:FindFirstChild("Head")
+                local neck = (head and head:FindFirstChild("Neck"))
+                    or (char:FindFirstChild("UpperTorso") and char.UpperTorso:FindFirstChild("Neck"))
+                    or (char:FindFirstChild("Torso") and char.Torso:FindFirstChild("Neck"))
+                if head and neck then
+                    local dir = lpPt.Position - head.Position
+                    if dir.Magnitude > 1e-3 then
+                        local u = dir.Unit
+                        neck.C0 = cfNew(neck.C0.Position) * cfAng(-math.asin(clamp(u.Y, -1, 1)), math.atan2(-u.X, -u.Z), 0)
+                    end
+                end
+            end
+        end
+
+        -- Target Strafe
+        local strafeCF = nil
+        if D.StrafeEnabled and not menuOpen and targetChar and not isSDeath(targetChar) then
+            local tRoot = targetChar:FindFirstChild("HumanoidRootPart")
+            if tRoot then
+                strafeTime += dt
+                local tPos = tRoot.Position
+                local mode = D.StrafeMode or "Orbit"
+                if mode == "Orbit" then
+                    local spd = D.StrafeSpeed or 12
+                    local dst = D.StrafeDistance or 12
+                    local h = D.StrafeHeight or 4
+                    strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * spd) * dst, h, sin(strafeTime * spd) * dst), tPos)
+                elseif mode == "Random" then
+                    local t = strafeTime * 20
+                    local off = v3(math.noise(t, 0, 0) * 15, D.StrafeHeight or 4, math.noise(0, 0, t) * 15)
+                    strafeCF = CFrame.lookAt(tPos + off, tPos)
+                elseif mode == "Void Shoot" then
+                    voidTimer += dt
+                    if (now - lastShotAt) < 0.14 then
+                        if voidTimer >= 0.13 then voidPhase = not voidPhase; voidTimer = 0 end
+                        strafeCF = voidPhase and cfNew(tPos + v3(0, 1000, 0)) or CFrame.lookAt(tPos + v3(0, 3, 3), tPos)
+                    else
+                        strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * 10) * 10, D.StrafeHeight or 4, sin(strafeTime * 10) * 10), tPos)
+                    end
+                end
+            end
+        end
+        currentStrafeCF = strafeCF
+
+        -- Desync
+        local autoVoidActive = D.AutoVoidOnHit and (now < autoVoidUntil)
+        local desyncWant = (D.DesyncEnabled or autoVoidActive) and (not menuOpen)
+        if desyncWant and D.DesyncToolCheck and not autoVoidActive and char:FindFirstChildWhichIsA("Tool") then
+            desyncWant = false
+        end
+        local dCF = desyncWant and computeDesyncCF(D, root, dt, now, autoVoidActive and not D.DesyncEnabled) or nil
+        desyncTargetCF = dCF
+
+        if strafeCF then
+            if D.StrafeSpoof then
+                local realCF = root.CFrame
+                local cam = workspace.CurrentCamera
+                if cam then cam.CameraSubject = getSetback(realCF) end
+                root.CFrame = dCF or strafeCF
+                spoofSavedCF, spoofRoot = realCF, root
+            else
+                root.CFrame = strafeCF
+                if dCF then
+                    local realCF = root.CFrame
+                    local cam = workspace.CurrentCamera
+                    if cam then cam.CameraSubject = getSetback(realCF) end
+                    root.CFrame = dCF
+                    spoofSavedCF, spoofRoot = realCF, root
+                end
+            end
+        elseif dCF then
+            local realCF = root.CFrame
+            local cam = workspace.CurrentCamera
+            if cam then cam.CameraSubject = getSetback(realCF) end
+            root.CFrame = dCF
+            spoofSavedCF, spoofRoot = realCF, root
+        end
+    end
+
+    local function syncHb(want)
+        if want and not dhHbConn then
+            dhHbConn = RunService.Heartbeat:Connect(onHeartbeat)
+        elseif not want and dhHbConn then
+            safeDestroy(dhHbConn)
+            dhHbConn = nil
+        end
+    end
+
+    local function update(dt)
+        if isUnloaded then return end
+        local D = cfg().DaHood
+        local cam = workspace.CurrentCamera
+        local char = LP and LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+
+        -- Restore any spoofed CFrame from last Heartbeat cleanly without yielding
+        restoreSpoof(not (D.DesyncEnabled or D.StrafeEnabled))
+
+        local now = clock()
+        local menuOpen = (Library and Library._window and Library._window._visible) == true
+
+        -- AutoVoidOnHit health monitor
+        if hum and hum.Health > 0 then
+            if D.AutoVoidOnHit and lastSelfHealth ~= nil and hum.Health < lastSelfHealth then
+                autoVoidUntil = now + clamp(D.AutoVoidDuration or 2.0, 0.2, 8.0)
+            end
+            lastSelfHealth = hum.Health
+        else
+            lastSelfHealth = nil
+        end
+
+        -- AntiStomp (reset when KO'd so enemies can't stomp)
+        if D.AntiStomp and char and hum and hum.Health > 0 and isKO(char) and lastAutoResetChar ~= char then
+            lastAutoResetChar = char
+            forceReset()
+        elseif char and not isKO(char) then
+            lastAutoResetChar = nil
+        end
+
+        -- AutoFood
+        if D.AutoFood and char and hum and hum.Health > 0 and hum.Health <= clamp(D.AutoFoodHP or 60, 10, 95) and now - lastFoodAt >= 0.35 then
+            local food = findToolMatch(char, isFoodTool)
+            if not food then
+                local bp = LP:FindFirstChildOfClass("Backpack")
+                food = findToolMatch(bp, isFoodTool)
+                if food then pcall(function() hum:EquipTool(food) end) end
+            end
+            if food and food.Parent == char then
+                lastFoodAt = now
+                pcall(function() food:Activate() end)
+            end
+        end
+
+        -- AutoReload (no VIM - uses lazy keypress/keyrelease 0x52)
+        if D.AutoReload and char and hum and hum.Health > 0 and (not menuOpen) and not UIS:GetFocusedTextBox() and kp and (now - lastReloadAt) >= 0.9 then
+            local tool = char:FindFirstChildOfClass("Tool")
+            local sc = tool and tool:FindFirstChild("Script")
+            local ammo = sc and sc:FindFirstChild("Ammo")
+            if ammo and ammo:IsA("IntValue") and ammo.Value == 0 then
+                lastReloadAt = now
+                pcall(kp, 0x52)
+                if kr then task.delay(0.03, function() pcall(kr, 0x52) end) end
+            end
+        end
+
+        -- Target validation & AutoClosest
+        if lockedTarget and (lockedTarget.Parent ~= Players or lockedTarget == LP) then
+            lockedTarget = nil
+        end
+        if D.ForceHit and D.AutoClosest and cam and not menuOpen then
+            local cl = pickClosestToCursor(D, cam, D.FOV or 220)
+            if cl then lockedTarget = cl end
+        end
+
+        -- KnifeBot
+        if D.KnifeEnabled and char and hum and hum.Health > 0 then
+            local knife = findToolMatch(char, isKnifeTool) or findToolMatch(LP:FindFirstChildOfClass("Backpack"), isKnifeTool)
+            local handle = knife and knife:FindFirstChild("Handle")
+            local hb = handle and handle:FindFirstChild("HITBOX_PART")
+            if hb and hb:IsA("BasePart") then
+                if not knifeOrig[hb] then
+                    knifeOrig[hb] = { size = hb.Size, collide = hb.CanCollide, trans = hb.Transparency, mat = hb.Material, col = hb.Color }
+                end
+                if D.KnifeHitbox then
+                    hb.Size = KNIFE_HB_SIZE
+                    hb.CanCollide = false
+                else
+                    hb.Size = knifeOrig[hb].size
+                    hb.CanCollide = knifeOrig[hb].collide
+                end
+                if D.KnifeHitboxVis then
+                    hb.Transparency = 0.6
+                    hb.Material = Enum.Material.ForceField
+                    hb.Color = rgb(0, 175, 255)
+                else
+                    hb.Transparency = knifeOrig[hb].trans
+                    hb.Material = knifeOrig[hb].mat
+                    hb.Color = knifeOrig[hb].col
+                end
+            end
+            if D.KnifeAutoSwing and root and not menuOpen then
+                if knife and knife.Parent ~= char then pcall(function() hum:EquipTool(knife) end) end
+                local _, kPt = pickKnifeTarget(D, root)
+                if kPt then
+                    local dir = root.Position - kPt.Position
+                    dir = (dir.Magnitude > 0.1) and dir.Unit or v3(0, 0, 1)
+                    local dist = clamp(D.KnifeDistance or 3, 1, 15)
+                    root.CFrame = CFrame.lookAt(kPt.Position + dir * dist, kPt.Position)
+                    root.AssemblyLinearVelocity = ZERO_VEC
+                    if knife and knife.Parent == char then pcall(function() knife:Activate() end) end
+                end
+            end
+        elseif next(knifeOrig) ~= nil then
+            restoreKnives()
+        end
+
+        -- Ghost Visualizers
+        syncGhost("desync", (D.DesyncEnabled or now < autoVoidUntil) and D.DesyncRig, char, root, desyncTargetCF, D.DesyncRigColor or rgb(90, 175, 255), D.DesyncRigTrans or 0.5)
+        syncGhost("strafe", D.StrafeEnabled and D.StrafeVis, char, root, currentStrafeCF, D.StrafeVisColor or rgb(255, 90, 120), 0.35)
+
+        local wantHb = (D.DesyncEnabled or (D.AutoVoidOnHit and now < autoVoidUntil) or D.StrafeEnabled
+            or D.LookAtTarget or D.AutoStomp or D.AutoGrab or (D.KnifeEnabled and D.KnifeGlue))
+            and (hum ~= nil and hum.Health > 0)
+        syncHb(wantHb)
+        if not D.DesyncEnabled and not D.StrafeEnabled and now >= autoVoidUntil and setbackPart then
+            destroySetback(hum)
+        end
+
+        -- ForceHit Auto-Fire
+        local tChar = lockedTarget and lockedTarget.Character or nil
+        local tPart = tChar and resolvePart(tChar, D.TargetPart or "Head") or nil
+        if D.ForceHit and cam and tPart and root and not menuOpen then
+            drawTracer(cam, tPart, D)
+            local koOk = not (D.KOCheck and isKO(tChar))
+            local ffOk = not (D.FFCheck and not D.Prefire and hasFF(tChar))
+            local pPos = (D.StrafeEnabled and currentStrafeCF) and currentStrafeCF.Position or root.Position
+            local distOk = (pPos - tPart.Position).Magnitude <= (D.MaxDistance or 450)
+            local wallOk = (not D.WallCheck) or isWallClear(pPos, tPart.Position, char, tChar)
+            if not isSDeath(tChar) and koOk and ffOk and distOk and wallOk then
+                local iv = clamp(D.ShootInterval or 0.08, 0.02, 0.5)
+                if (now - lastShotAt) >= iv then
+                    local hitPos = tPart.Position
+                    for i = 1, 5 do
+                        shootArgs[1][i].Normal = hitPos
+                        shootArgs[1][i].Instance = tPart
+                        shootArgs[1][i].Position = hitPos
+                        shootArgs[2][i].thePart = tPart
+                    end
+                    shootArgs[3] = pPos
+                    shootArgs[4] = pPos
+                    shootArgs[5] = workspace:GetServerTimeNow()
+                    fireMain("Shoot", shootArgs)
+                    lastShotAt = now
+                end
+            end
+        else
+            hideTracer()
+        end
+    end
+
+    local function toggleLock()
+        local D = cfg().DaHood
+        if not D.ForceHit then return end
+        if lockedTarget then
+            lockedTarget = nil
+            hideTracer()
+            pcall(function() Library:Notify({ Title = "Da Hood ForceHit", Description = "Цель сброшена", Time = 1.5 }) end)
+        else
+            local cam = workspace.CurrentCamera
+            local tgt = pickClosestToCursor(D, cam, max(D.FOV or 220, 260))
+            if tgt then
+                lockedTarget = tgt
+                pcall(function() Library:Notify({ Title = "Da Hood ForceHit", Description = "Захвачен: " .. tgt.Name, Time = 1.8 }) end)
+            end
+        end
+    end
+
+    local function setTargetByName(name)
+        if not name or name == "" or name == "Авто / По бинду (H)" then
+            lockedTarget = nil
+            return
+        end
+        local plr = Players:FindFirstChild(name)
+        if plr and plr ~= LP then
+            lockedTarget = plr
+            pcall(function() Library:Notify({ Title = "Da Hood ForceHit", Description = "Цель: " .. plr.Name, Time = 1.5 }) end)
+        end
+    end
+
+    local function cleanup()
+        syncHb(false)
+        restoreSpoof(true)
+        local char = LP and LP.Character
+        destroySetback(char and char:FindFirstChildOfClass("Humanoid"))
+        clearGhost("desync")
+        clearGhost("strafe")
+        clearKnifeGlue()
+        restoreKnives()
+        hideTracer()
+        if tracerLine then safeDestroy(tracerLine); tracerLine = nil end
+        if tracerOut then safeDestroy(tracerOut); tracerOut = nil end
+        lockedTarget = nil
+        currentStrafeCF, desyncTargetCF = nil, nil
+        autoVoidUntil, lastSelfHealth = 0, nil
+    end
+
+    return {
+        update = update,
+        toggleLock = toggleLock,
+        setTargetByName = setTargetByName,
+        forceReset = forceReset,
+        cleanup = cleanup,
+        getTarget = function() return lockedTarget end,
+    }
+end)()
+
 local trackFPS
 do
     local fpsSum, fpsCount = 0, 0
@@ -11997,6 +12826,10 @@ Library, SaveManager = (function()
             part(6.2, 1.0, 2.2, 6.2, 1, 22)
             part(3.8, 6.0, 6.4, 2.0, 1)
             part(5.6, 6.8, 2.2, 6.2, 1, 22)
+        elseif kind == "skull" then
+            ring(2, 1, 10, 9, 4, 1.3)
+            part(4.2, 4.2, 2.0, 2.2, 99); part(7.8, 4.2, 2.0, 2.2, 99)
+            part(4.5, 9.5, 1.4, 3.2, 1); part(6.3, 9.5, 1.4, 3.2, 1); part(8.1, 9.5, 1.4, 3.2, 1)
         else
             part(1, 3.2, 12, 1.6, 1); part(8, 1.8, 2.8, 4.2, 1)
             part(1, 9.2, 12, 1.6, 1); part(3, 7.8, 2.8, 4.2, 1)
@@ -16513,7 +17346,7 @@ Library, SaveManager = (function()
             end
         end })
         cb:AddButton({ Text = "Обновить список", Tooltip = "Перечитывает папку конфигов.", Func = refreshList })
-        sm:SetIgnoreIndexes({ "ConfigName", "ConfigList", "MenuKey", "HelpTopic", "HelpSearch" })
+        sm:SetIgnoreIndexes({ "ConfigName", "ConfigList", "MenuKey", "HelpTopic", "HelpSearch", "DhTargetPlayer" })
     end
 
     return lib, sm
@@ -16529,6 +17362,7 @@ local Tabs = {
     ESP       = Window:AddTab("ВХ (ESP)", "eye"),
     Aimbot    = Window:AddTab("Аимбот", "crosshair"),
     Movement  = Window:AddTab("Мувмент", "bolt"),
+    DaHood    = Window:AddTab("Da Hood HvH", "skull"),
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
     Overlay   = Window:AddTab("HUD и Прицел", "layers"),
     Awareness = Window:AddTab("Угрозы", "radar"),
@@ -19378,11 +20212,179 @@ do
 end
 
 do
+    CUR_TAB, CUR_GROUP = "Da Hood HvH", "Force Hit (Da Hood)"
+    local fh = Tabs.DaHood:AddLeftGroupbox("Force Hit (Da Hood)")
+    addToggle(fh, "DhForceHitOn", "Включить Force Hit", { "DaHood", "ForceHit" },
+        "Отправляет попадания через Da Hood MainEvent («Shoot») по захваченной цели. Также Silent Aim во вкладке Аимбот теперь поддерживает MainEvent Da Hood.")
+    fh:AddLabel("Клавиша захвата цели"):AddKeyPicker("KeyDhForceHit", {
+        Default = "H", Mode = "Toggle", NoUI = true, Text = "DH ForceHit",
+    })
+    regSearch("Клавиша захвата цели ForceHit (KeyDhForceHit)", "Фиксирует или сбрасывает цель под курсором (по умолчанию H)")
+    withDep(fh, "DhForceHitOn", true, function(d)
+        addToggle(d, "DhAutoClosest", "Авто-захват ближайшей", { "DaHood", "AutoClosest" },
+            "Автоматически выбирает и обновляет цель ближе всего к курсору в радиусе FOV.")
+        d:AddDropdown("DhTargetPlayer", {
+            Text = "Цель вручную",
+            Values = { "Авто / По бинду (H)" },
+            Default = "Авто / По бинду (H)",
+            Tooltip = "Позволяет зафиксировать конкретного игрока на сервере.",
+            Callback = function(v) DaHood.setTargetByName(v) end,
+        })
+        regSearch("Цель вручную (ForceHit)", "Выбор конкретного игрока для ForceHit / Strafe / Stomp")
+        addDropdown(d, "DhPart", "Кость попадания", { "DaHood", "TargetPart" },
+            { "Head", "UpperTorso", "HumanoidRootPart", "LowerTorso" },
+            "Часть тела цели для ForceHit и LookAt.")
+        addSlider(d, "DhFOV", "FOV захвата (px)", { "DaHood", "FOV" }, 40, 600, 0,
+            "Радиус вокруг курсора для захвата цели.")
+        addSlider(d, "DhShootInt", "Интервал выстрела (с)", { "DaHood", "ShootInterval" }, 0.03, 0.35, 2,
+            "Пауза между выстрелами ForceHit.")
+        addSlider(d, "DhMaxDist", "Макс. дистанция", { "DaHood", "MaxDistance" }, 50, 1500, 0,
+            "Максимальная дальность работы ForceHit.")
+        addToggle(d, "DhWallChk", "Проверка стен", { "DaHood", "WallCheck" },
+            "Отключите для прострела сквозь стены через ForceHit.")
+        addToggle(d, "DhKOChk", "Не бить в K.O", { "DaHood", "KOCheck" },
+            "Останавливает огонь по нокнутым (K.O) или мёртвым игрокам.")
+        addToggle(d, "DhFFChk", "Проверка ForceField", { "DaHood", "FFCheck" },
+            "Не стреляет по игрокам под щитом спавна.")
+        addToggle(d, "DhPrefire", "Prefire (игнор FF)", { "DaHood", "Prefire" },
+            "Стреляет даже при активном ForceField.")
+        addToggle(d, "DhTracer", "Трейсер к цели", { "DaHood", "Tracer" },
+            "Линия от курсора к захваченной цели.")
+        withDep(d, "DhTracer", true, function(td)
+            addColorPicker(td, "DhTracerCol", "Цвет трейсера", { "DaHood", "TracerColor" })
+        end)
+    end)
+
+    CUR_GROUP = "Помощь в бою (HvH)"
+    local cb = Tabs.DaHood:AddLeftGroupbox("Помощь в бою (HvH)")
+    addToggle(cb, "DhLookAt", "Смотреть на цель (LookAt)", { "DaHood", "LookAtTarget" },
+        "Поворачивает персонажа и голову прямо на захваченную цель.")
+    addToggle(cb, "DhAutoStomp", "Авто-добивание (Auto Stomp)", { "DaHood", "AutoStomp" },
+        "Мгновенно добивает (Stomp) захваченную цель, как только она падает в K.O.")
+    addToggle(cb, "DhAutoGrab", "Авто-подбор (Auto Grab)", { "DaHood", "AutoGrab" },
+        "Автоматически подбирает (Grabbing) нокнутую захваченную цель.")
+    withDep(cb, "DhAutoGrab", true, function(d)
+        addSlider(d, "DhGrabCD", "Кулдаун подбора (с)", { "DaHood", "GrabCooldown" }, 0.2, 3.0, 1,
+            "Интервал между попытками подбора.")
+    end)
+    addToggle(cb, "DhAutoReload", "Авто-перезарядка (0 патр.)", { "DaHood", "AutoReload" },
+        "Автоматически нажимает R, когда в Da Hood-оружии заканчиваются патроны.")
+    addToggle(cb, "DhAutoFood", "Авто-еда при низком HP", { "DaHood", "AutoFood" },
+        "Экипирует и использует еду (Pizza/Chicken/Taco/Burger и др.) при падении здоровья.")
+    withDep(cb, "DhAutoFood", true, function(d)
+        addSlider(d, "DhFoodHP", "Порог HP для еды", { "DaHood", "AutoFoodHP" }, 15, 95, 0,
+            "При каком уровне здоровья автоматически есть.")
+    end)
+    addToggle(cb, "DhAntiStomp", "Анти-стомп (Reset при K.O)", { "DaHood", "AntiStomp" },
+        "Мгновенно сбрасывает персонажа при падении в K.O, чтобы враги не смогли вас добить/отхилиться.")
+    cb:AddButton({
+        Text = "Мгновенный ресет (Force Reset)",
+        Tooltip = "Моментально перезапускает персонажа без ожидания задержки меню.",
+        Func = function() DaHood.forceReset() end,
+    })
+    regSearch("Мгновенный ресет (Force Reset)", "Быстрый сброс персонажа в Da Hood")
+
+    CUR_GROUP = "Desync (Anti-Aim)"
+    local ds = Tabs.DaHood:AddRightGroupbox("Desync (Anti-Aim)")
+    addToggle(ds, "DhDesyncOn", "Включить Desync (Anti-Aim)", { "DaHood", "DesyncEnabled" },
+        "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере, сбивая вражеские читы. Бинд — V.")
+    ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyDhDesync", {
+        Default = "V", Mode = "Toggle", NoUI = true, Text = "DH Desync",
+    })
+    regSearch("Клавиша Desync (KeyDhDesync)", "Быстрое переключение Anti-Aim (по умолчанию V)")
+    withDep(ds, "DhDesyncOn", true, function(d)
+        addDropdown(d, "DhDesyncMode", "Режим Desync", { "DaHood", "DesyncMode" },
+            { "Void", "Spam Void", "Chaos", "Epilepsy", "Underground", "Custom" },
+            "Void — увод хитбокса в пустоту; Spam Void — импульсный цикл; Chaos/Epilepsy — хаотичный сдвиг; Underground — под пол; Custom — точные оси.")
+        withDep(d, "DhDesyncMode", "Spam Void", function(sd)
+            addSlider(sd, "DhVoidTime", "Время в Void (с)", { "DaHood", "VoidTime" }, 0.05, 2.0, 2, "Длительность фазы в пустоте.")
+            addSlider(sd, "DhGroundTime", "Время на земле (с)", { "DaHood", "GroundTime" }, 0.05, 2.0, 2, "Длительность возврата на место.")
+        end)
+        withDep(d, "DhDesyncMode", "Custom", function(cd)
+            addSlider(cd, "DhCustX", "Смещение X", { "DaHood", "CustomX" }, -25, 25, 1, "Сдвиг по оси X.")
+            addSlider(cd, "DhCustY", "Смещение Y", { "DaHood", "CustomY" }, -25, 25, 1, "Сдвиг по оси Y.")
+            addSlider(cd, "DhCustZ", "Смещение Z", { "DaHood", "CustomZ" }, -25, 25, 1, "Сдвиг по оси Z.")
+        end)
+        addToggle(d, "DhDesyncToolChk", "Пауза с оружием в руках", { "DaHood", "DesyncToolCheck" },
+            "Временно отключает Desync, пока в руках предмет.")
+        addToggle(d, "DhDesyncRig", "Подсветка фейк-модели (Rig)", { "DaHood", "DesyncRig" },
+            "Показывает неоновую копию вашего серверного положения.")
+        withDep(d, "DhDesyncRig", true, function(rd)
+            addColorPicker(rd, "DhDesyncRigCol", "Цвет Rig", { "DaHood", "DesyncRigColor" })
+            addSlider(rd, "DhDesyncRigTr", "Прозрачность Rig", { "DaHood", "DesyncRigTrans" }, 0, 0.95, 2, "Прозрачность визуала Desync.")
+        end)
+    end)
+    addToggle(ds, "DhAutoVoidHit", "Авто-Void при уроне", { "DaHood", "AutoVoidOnHit" },
+        "Автоматически уводит хитбокс в Void на несколько секунд при получении урона.")
+    withDep(ds, "DhAutoVoidHit", true, function(d)
+        addSlider(d, "DhAutoVoidDur", "Длительность Void (с)", { "DaHood", "AutoVoidDuration" }, 0.3, 6.0, 1,
+            "Сколько секунд держать защиту после попадания по вам.")
+    end)
+
+    CUR_GROUP = "Target Strafe (Орбита)"
+    local st = Tabs.DaHood:AddRightGroupbox("Target Strafe (Орбита)")
+    addToggle(st, "DhStrafeOn", "Включить Target Strafe", { "DaHood", "StrafeEnabled" },
+        "Движение/орбита вокруг захваченной цели с обходом попаданий. Бинд — J.")
+    st:AddLabel("Клавиша Strafe"):AddKeyPicker("KeyDhStrafe", {
+        Default = "J", Mode = "Toggle", NoUI = true, Text = "DH Strafe",
+    })
+    regSearch("Клавиша Target Strafe (KeyDhStrafe)", "Вкл/выкл орбиты вокруг цели (по умолчанию J)")
+    withDep(st, "DhStrafeOn", true, function(d)
+        addDropdown(d, "DhStrafeMode", "Режим стрейфа", { "DaHood", "StrafeMode" },
+            { "Orbit", "Random", "Void Shoot" },
+            "Orbit — вращение по кругу; Random — хаотичный шум вокруг врага; Void Shoot — прыжок в пустоту при стрельбе.")
+        addToggle(d, "DhStrafeSpoof", "Спуф камеры (Spoof Strafe)", { "DaHood", "StrafeSpoof" },
+            "Ваша камера остаётся на месте, пока сервер видит ваш персонаж летающим вокруг цели.")
+        addToggle(d, "DhStrafeVis", "Визуал позиции стрейфа", { "DaHood", "StrafeVis" },
+            "Показывает призрак там, где находится серверный хитбокс.")
+        withDep(d, "DhStrafeVis", true, function(vd)
+            addColorPicker(vd, "DhStrafeVisCol", "Цвет стрейфа", { "DaHood", "StrafeVisColor" })
+        end)
+        addSlider(d, "DhStrafeSpd", "Скорость вращения", { "DaHood", "StrafeSpeed" }, 1, 30, 1, "Скорость орбиты вокруг цели.")
+        addSlider(d, "DhStrafeDist", "Радиус орбиты", { "DaHood", "StrafeDistance" }, 2, 30, 1, "Дистанция до цели в стадах.")
+        addSlider(d, "DhStrafeH", "Высота (Offset Y)", { "DaHood", "StrafeHeight" }, -10, 20, 1, "Смещение по высоте относительно цели.")
+    end)
+
+    CUR_GROUP = "KnifeBot (Ближний бой)"
+    local kn = Tabs.DaHood:AddRightGroupbox("KnifeBot (Ближний бой)")
+    addToggle(kn, "DhKnifeOn", "Включить KnifeBot", { "DaHood", "KnifeEnabled" },
+        "Набор функций для [Knife] в Da Hood: расширение хитбокса, авто-удар и приклейка. Бинд — K.")
+    kn:AddLabel("Клавиша KnifeBot"):AddKeyPicker("KeyDhKnife", {
+        Default = "K", Mode = "Toggle", NoUI = true, Text = "DH KnifeBot",
+    })
+    regSearch("Клавиша KnifeBot (KeyDhKnife)", "Вкл/выкл KnifeBot (по умолчанию K)")
+    withDep(kn, "DhKnifeOn", true, function(d)
+        addToggle(d, "DhKnifeHB", "Хитбокс ножа (50x50)", { "DaHood", "KnifeHitbox" },
+            "Увеличивает HITBOX_PART у [Knife] до 50x50x50.")
+        addToggle(d, "DhKnifeVis", "Подсветка хитбокса ножа", { "DaHood", "KnifeHitboxVis" },
+            "Делает увеличенный хитбокс видимым (ForceField).")
+        addToggle(d, "DhKnifeSwing", "Авто-удар и TP за спину", { "DaHood", "KnifeAutoSwing" },
+            "Берёт нож, телепортируется к цели на заданную дистанцию и атакует.")
+        addToggle(d, "DhKnifeGlue", "Приклейка (Glue)", { "DaHood", "KnifeGlue" },
+            "Привязывает PhysicsRepRootPart к части тела цели в радиусе.")
+        addDropdown(d, "DhKnifePart", "Часть тела (Knife)", { "DaHood", "KnifePart" },
+            { "HumanoidRootPart", "UpperTorso", "Head", "LowerTorso" },
+            "К какой части тела крепиться/бить ножом.")
+        addSlider(d, "DhKnifeDist", "Дистанция ножа", { "DaHood", "KnifeDistance" }, 1, 15, 1, "Дистанция TP при авто-ударе.")
+        addSlider(d, "DhKnifeMaxC", "Макс. радиус поиска", { "DaHood", "KnifeMaxConn" }, 0, 400, 0, "Максимальная дистанция поиска/приклейки (0 = без лимита).")
+    end)
+
+    local initList = { "Авто / По бинду (H)" }
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP then tinsert(initList, plr.Name) end
+    end
+    if Options.DhTargetPlayer and Options.DhTargetPlayer.SetValues then
+        pcall(function() Options.DhTargetPlayer:SetValues(initList) end)
+    end
+end
+
+do
     local HELP_ORDER = {
         "Общее и быстрый старт",
         "ВХ (ESP) и проверка видимости",
         "Аимбот (Aimbot и Humanization)",
         "Мувмент и CS BunnyHop",
+        "Da Hood HvH",
         "Персонаж и FX (Sandevistan / Стекло)",
         "Оверлей, TargetHUD и Хитмаркер",
         "Угрозы и звук (Proximity / Взгляд / Шаги)",
@@ -19422,6 +20424,14 @@ do
             "• SpeedHack и TP SpeedHack: режим WalkSpeed или Velocity (обходит сброс WalkSpeed), TP SpeedHack с защитой от застревания в стенах и Анти-замедление.",
             "• Доп. мувмент: Рывок / Dash (бинд C), Click TP к курсору (T или Ctrl+ЛКМ), Spider (лазанье по стенам) и Anti-Void (возврат при падении в бездну).",
             "• CS BunnyHop (без искусственного ускорения): НЕ меняет WalkSpeed и не толкает вперёд — прыжки на 1-й кадр приземления, FPS-независимые автострейфы A/D, плавный синус-зигзаг, Edge Jump с уступа и умное отпускание W.",
+        }, "\n"),
+        ["Da Hood HvH"] = table.concat({
+            "• Force Hit (бинд H): захватывает цель под курсором (или по авто-захвату / списку игроков) и отправляет попадания через Da Hood MainEvent («Shoot») с проверками стен, K.O и ForceField.",
+            "• Silent Aim + MainEvent: встроенный Silent Aim из вкладки «Аимбот» дополнительно перехватывает FireServer («Shoot») на MainEvent.",
+            "• Desync / Anti-Aim (бинд V): режимы Void, Spam Void, Chaos, Epilepsy, Underground и Custom с визуализацией фейк-модели + Авто-Void при получении урона.",
+            "• Target Strafe (бинд J): орбита, Random и Void Shoot со спуфом камеры (Spoof Strafe).",
+            "• KnifeBot (бинд K): расширение HITBOX_PART ножа 50x50, авто-удар за спину и приклейка PhysicsRepRootPart.",
+            "• Бой и выживание: LookAt, Auto Stomp, Auto Grab, Auto Reload (без VIM), Auto Food, Anti-Stomp и Force Reset.",
         }, "\n"),
         ["Персонаж и FX (Sandevistan / Стекло)"] = table.concat({
             "• Чамсы на себя (Liquid Glass): настраиваемое жидкое стекло с бликом и 18 пресетами (включая Super Saiyan, Gojo Infinity, Domain, Ultra Instinct).",
@@ -19551,6 +20561,10 @@ do
         local M = root.Movement
         M.FlyEnabled, M.SpeedEnabled, M.TPSpeedEnabled, M.NoClip, M.InfJump, M.JumpEnabled, M.GravityEnabled, M.BhopEnabled = false, false, false, false, false, false, false, false
         M.DashEnabled, M.ClickTPEnabled, M.SpiderEnabled, M.AntiVoid, M.NoSlowdown = false, false, false, false, false
+        local D = root.DaHood
+        D.ForceHit, D.AutoClosest, D.Tracer, D.LookAtTarget, D.AutoStomp, D.AutoGrab = false, false, false, false, false, false
+        D.AutoReload, D.AutoFood, D.AntiStomp, D.DesyncEnabled, D.DesyncRig, D.AutoVoidOnHit = false, false, false, false, false, false
+        D.StrafeEnabled, D.StrafeVis, D.KnifeEnabled, D.KnifeHitbox, D.KnifeHitboxVis, D.KnifeAutoSwing, D.KnifeGlue = false, false, false, false, false, false, false
         V.LowHP, V.KillFlash, root.Misc.JoinLeave = false, false, false
         for _, sec in ipairs(DISABLE_SECTIONS) do root[sec].Enabled = false end
         hudState.drag = nil
@@ -19560,6 +20574,7 @@ do
         ThirdPerson.restore()
         Aimbot.cleanup()
         Movement.cleanup()
+        DaHood.cleanup()
         WorldMod.restore()
         restoreTags()
         Aware.cleanup()
@@ -20076,6 +21091,57 @@ do
     if type(p.Movement.SpiderSpeed) ~= "number" then p.Movement.SpiderSpeed = 32 end
     if p.Movement.AntiVoid == nil then p.Movement.AntiVoid = false end
     if p.Movement.NoSlowdown == nil then p.Movement.NoSlowdown = false end
+    if type(p.DaHood) ~= "table" then p.DaHood = {} end
+    local pd = p.DaHood
+    if pd.ForceHit == nil then pd.ForceHit = false end
+    if pd.AutoClosest == nil then pd.AutoClosest = false end
+    if not pd.TargetPart or pd.TargetPart == "" then pd.TargetPart = "Head" end
+    if type(pd.FOV) ~= "number" then pd.FOV = 220 end
+    if type(pd.ShootInterval) ~= "number" then pd.ShootInterval = 0.08 end
+    if type(pd.MaxDistance) ~= "number" then pd.MaxDistance = 450 end
+    if pd.WallCheck == nil then pd.WallCheck = false end
+    if pd.KOCheck == nil then pd.KOCheck = true end
+    if pd.FFCheck == nil then pd.FFCheck = true end
+    if pd.Prefire == nil then pd.Prefire = false end
+    if pd.Tracer == nil then pd.Tracer = false end
+    if typeof(pd.TracerColor) ~= "Color3" then pd.TracerColor = rgb(255, 70, 95) end
+    if pd.LookAtTarget == nil then pd.LookAtTarget = false end
+    if pd.AutoStomp == nil then pd.AutoStomp = false end
+    if pd.AutoGrab == nil then pd.AutoGrab = false end
+    if type(pd.GrabCooldown) ~= "number" then pd.GrabCooldown = 0.8 end
+    if pd.AutoReload == nil then pd.AutoReload = false end
+    if pd.AutoFood == nil then pd.AutoFood = false end
+    if type(pd.AutoFoodHP) ~= "number" then pd.AutoFoodHP = 60 end
+    if pd.AntiStomp == nil then pd.AntiStomp = false end
+    if pd.DesyncEnabled == nil then pd.DesyncEnabled = false end
+    if not pd.DesyncMode or pd.DesyncMode == "" then pd.DesyncMode = "Void" end
+    if pd.DesyncToolCheck == nil then pd.DesyncToolCheck = false end
+    if pd.DesyncRig == nil then pd.DesyncRig = false end
+    if typeof(pd.DesyncRigColor) ~= "Color3" then pd.DesyncRigColor = rgb(90, 175, 255) end
+    if type(pd.DesyncRigTrans) ~= "number" then pd.DesyncRigTrans = 0.5 end
+    if type(pd.VoidTime) ~= "number" then pd.VoidTime = 0.4 end
+    if type(pd.GroundTime) ~= "number" then pd.GroundTime = 0.13 end
+    if type(pd.CustomX) ~= "number" then pd.CustomX = 0 end
+    if type(pd.CustomY) ~= "number" then pd.CustomY = 0 end
+    if type(pd.CustomZ) ~= "number" then pd.CustomZ = 0 end
+    if pd.AutoVoidOnHit == nil then pd.AutoVoidOnHit = false end
+    if type(pd.AutoVoidDuration) ~= "number" then pd.AutoVoidDuration = 2.0 end
+    if pd.StrafeEnabled == nil then pd.StrafeEnabled = false end
+    if not pd.StrafeMode or pd.StrafeMode == "" then pd.StrafeMode = "Orbit" end
+    if pd.StrafeSpoof == nil then pd.StrafeSpoof = true end
+    if pd.StrafeVis == nil then pd.StrafeVis = false end
+    if typeof(pd.StrafeVisColor) ~= "Color3" then pd.StrafeVisColor = rgb(255, 90, 120) end
+    if type(pd.StrafeSpeed) ~= "number" then pd.StrafeSpeed = 12 end
+    if type(pd.StrafeDistance) ~= "number" then pd.StrafeDistance = 12 end
+    if type(pd.StrafeHeight) ~= "number" then pd.StrafeHeight = 4 end
+    if pd.KnifeEnabled == nil then pd.KnifeEnabled = false end
+    if pd.KnifeHitbox == nil then pd.KnifeHitbox = false end
+    if pd.KnifeHitboxVis == nil then pd.KnifeHitboxVis = false end
+    if pd.KnifeAutoSwing == nil then pd.KnifeAutoSwing = false end
+    if pd.KnifeGlue == nil then pd.KnifeGlue = false end
+    if not pd.KnifePart or pd.KnifePart == "" then pd.KnifePart = "HumanoidRootPart" end
+    if type(pd.KnifeDistance) ~= "number" then pd.KnifeDistance = 3 end
+    if type(pd.KnifeMaxConn) ~= "number" then pd.KnifeMaxConn = 120 end
 end
 end
 
@@ -20111,6 +21177,7 @@ local function cleanup()
     Aware.cleanup()
     Aimbot.cleanup()
     Movement.cleanup()
+    DaHood.cleanup()
     ThirdPerson.restore()
     WorldMod.restore()
     if UiBg and UiBg.destroy then UiBg.destroy() end
@@ -20137,6 +21204,11 @@ for _, p in ipairs(Players:GetPlayers()) do setupPlayer(p) end
 
 playerAddedConn = Players.PlayerAdded:Connect(function(plr)
     setupPlayer(plr)
+    if Options and Options.DhTargetPlayer and Options.DhTargetPlayer.SetValues then
+        local lst = { "Авто / По бинду (H)" }
+        for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then tinsert(lst, p.Name) end end
+        pcall(function() Options.DhTargetPlayer:SetValues(lst) end)
+    end
     if cfg().Misc.JoinLeave then notify("Зашёл", plr.DisplayName .. " (@" .. plr.Name .. ")") end
 end)
 
@@ -20145,6 +21217,16 @@ playerRemovingConn = Players.PlayerRemoving:Connect(function(plr)
     if connections[plr] then for _, c in pairs(connections[plr]) do safeDestroy(c) end connections[plr] = nil end
     if playersData[plr] then destroyAll(playersData[plr]) playersData[plr] = nil end
     renderData[plr] = nil
+    if Options and Options.DhTargetPlayer and Options.DhTargetPlayer.SetValues then
+        local lst = { "Авто / По бинду (H)" }
+        for _, p in ipairs(Players:GetPlayers()) do if p ~= LP and p ~= plr then tinsert(lst, p.Name) end end
+        pcall(function()
+            Options.DhTargetPlayer:SetValues(lst)
+            if Options.DhTargetPlayer.Value == plr.Name then
+                Options.DhTargetPlayer:SetValue("Авто / По бинду (H)")
+            end
+        end)
+    end
 end)
 
 local function matchesBind(input, optIdx, fallback)
@@ -20207,6 +21289,20 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
         safeSet("MovNoClipOn", m.NoClip)
     elseif matchesBind(input, "KeyDash", "C") then
         Movement.triggerDash()
+    elseif cfg().DaHood.ForceHit and matchesBind(input, "KeyDhForceHit", "H") then
+        DaHood.toggleLock()
+    elseif matchesBind(input, "KeyDhDesync", "V") then
+        local dh = cfg().DaHood
+        dh.DesyncEnabled = not dh.DesyncEnabled
+        safeSet("DhDesyncOn", dh.DesyncEnabled)
+    elseif matchesBind(input, "KeyDhStrafe", "J") then
+        local dh = cfg().DaHood
+        dh.StrafeEnabled = not dh.StrafeEnabled
+        safeSet("DhStrafeOn", dh.StrafeEnabled)
+    elseif matchesBind(input, "KeyDhKnife", "K") then
+        local dh = cfg().DaHood
+        dh.KnifeEnabled = not dh.KnifeEnabled
+        safeSet("DhKnifeOn", dh.KnifeEnabled)
     elseif cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "По клавише (T)" and matchesBind(input, "KeyClickTP", "T") then
         Movement.triggerClickTP()
     elseif input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "Ctrl + ЛКМ"
@@ -20281,6 +21377,7 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
     run("movement", Movement.update, dt)
     run("third person", ThirdPerson.update)
     run("aimbot", Aimbot.update, dt)
+    run("da hood", DaHood.update, dt)
     run("self chams", Fx.updateSelfChams)
     run("local effects", Fx.updateLocalEffects, dt)
     run("proximity alert", Aware.updateProximityAlert)
@@ -20309,6 +21406,10 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
             if Tabs.Movement and Tabs.Movement.SetActiveDot then
                 local m = p.Movement
                 Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown)
+            end
+            if Tabs.DaHood and Tabs.DaHood.SetActiveDot then
+                local d = p.DaHood
+                Tabs.DaHood:SetActiveDot(d.ForceHit or d.DesyncEnabled or d.AutoVoidOnHit or d.StrafeEnabled or d.KnifeEnabled or d.AutoStomp or d.AutoGrab or d.AutoReload or d.AutoFood or d.AntiStomp or d.LookAtTarget)
             end
             if Tabs.SelfFX and Tabs.SelfFX.SetActiveDot then
                 Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.Afterimage.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled or p.PlayerAura.Enabled or p.Satellites.Enabled or p.JumpRings.Enabled or p.AnimeWings.Enabled)
