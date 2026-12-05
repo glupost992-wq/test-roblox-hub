@@ -10246,26 +10246,18 @@ local Movement = (function()
     movRayParams.IgnoreWater = true
     local movRayIgnore = {}
 
-    local vim = (function()
-        local ok, s = pcall(function() return game:GetService("VirtualInputManager") end)
-        return ok and s or nil
-    end)()
-    local mmr = (function()
-        if type(mousemoverel) == "function" then return mousemoverel end
-        local g = getgenv_()
-        if g and type(g.mousemoverel) == "function" then return g.mousemoverel end
-        return nil
-    end)()
-    local kpFn = (function()
-        if type(keypress) == "function" then return keypress end
-        local g = getgenv_()
-        return g and type(g.keypress) == "function" and g.keypress or nil
-    end)()
-    local krFn = (function()
-        if type(keyrelease) == "function" then return keyrelease end
-        local g = getgenv_()
-        return g and type(g.keyrelease) == "function" and g.keyrelease or nil
-    end)()
+    local mmrChecked, mmrFn = false, nil
+    local function getMmr()
+        if mmrChecked then return mmrFn end
+        mmrChecked = true
+        if type(mousemoverel) == "function" then
+            mmrFn = mousemoverel
+        else
+            local g = getgenv_()
+            if g and type(g.mousemoverel) == "function" then mmrFn = g.mousemoverel end
+        end
+        return mmrFn
+    end
 
     local origWalkSpeed, speedHum = nil, nil
     local origJumpPower, origJumpHeight, jumpHum = nil, nil, nil
@@ -10273,6 +10265,7 @@ local Movement = (function()
     local origPlatformStand, flyHum = nil, nil
     local flyCurVel = ZERO_VEC
     local noclipChar, noclipParts, noclipOrig, noclipDescConn = nil, {}, {}, nil
+    local stepConn = nil
 
     local physSpace, physW = false, false
     local simSendingKey = false
@@ -10280,7 +10273,6 @@ local Movement = (function()
     local simHeldA, simHeldD = false, false
     local simWReleased = false
 
-    local bhopHum, bhopStateConn = nil, nil
     local wasGrounded = false
     local groundedAt = 0
     local hopDelay = 0
@@ -10295,62 +10287,79 @@ local Movement = (function()
     local dashDir = ZERO_VEC
     local lastSafeCF = nil
 
-    local function sendKey(kc, vkCode, down)
-        simSendingKey = true
-        if vim and vim.SendKeyEvent then
-            pcall(vim.SendKeyEvent, vim, down, kc, false, game)
-        elseif down and kpFn then
-            pcall(kpFn, vkCode)
-        elseif (not down) and krFn then
-            pcall(krFn, vkCode)
-        end
-        simSendingKey = false
+    local function getKeyFns()
+        local g = getgenv_()
+        local kp = (type(keypress) == "function" and keypress) or (g and type(g.keypress) == "function" and g.keypress) or nil
+        local kr = (type(keyrelease) == "function" and keyrelease) or (g and type(g.keyrelease) == "function" and g.keyrelease) or nil
+        return kp, kr
     end
 
-    local function setStrafeKey(dir)
-        if dir == -1 then
-            if simHeldD then
-                sendKey(Enum.KeyCode.D, 0x44, false)
-                simHeldD = false
+    local function sendVk(vkCode, down)
+        local kp, kr = getKeyFns()
+        if not (kp and kr) then return false end
+        simSendingKey = true
+        pcall(down and kp or kr, vkCode)
+        simSendingKey = false
+        return true
+    end
+
+    local function setStrafeKey(dir, hum)
+        local kp, kr = getKeyFns()
+        if kp and kr then
+            if dir == -1 then
+                if simHeldD then
+                    simSendingKey = true; pcall(kr, 0x44); simSendingKey = false
+                    simHeldD = false
+                end
+                if not simHeldA then
+                    simSendingKey = true; pcall(kp, 0x41); simSendingKey = false
+                    simHeldA = true
+                end
+            elseif dir == 1 then
+                if simHeldA then
+                    simSendingKey = true; pcall(kr, 0x41); simSendingKey = false
+                    simHeldA = false
+                end
+                if not simHeldD then
+                    simSendingKey = true; pcall(kp, 0x44); simSendingKey = false
+                    simHeldD = true
+                end
+            else
+                if simHeldA then
+                    simSendingKey = true; pcall(kr, 0x41); simSendingKey = false
+                    simHeldA = false
+                end
+                if simHeldD then
+                    simSendingKey = true; pcall(kr, 0x44); simSendingKey = false
+                    simHeldD = false
+                end
             end
-            if not simHeldA then
-                sendKey(Enum.KeyCode.A, 0x41, true)
-                simHeldA = true
-            end
-        elseif dir == 1 then
-            if simHeldA then
-                sendKey(Enum.KeyCode.A, 0x41, false)
-                simHeldA = false
-            end
-            if not simHeldD then
-                sendKey(Enum.KeyCode.D, 0x44, true)
-                simHeldD = true
-            end
+        elseif hum and hum.Parent and dir ~= 0 then
+            pcall(hum.Move, hum, v3(dir, 0, 0), true)
         else
-            if simHeldA then
-                sendKey(Enum.KeyCode.A, 0x41, false)
-                simHeldA = false
-            end
-            if simHeldD then
-                sendKey(Enum.KeyCode.D, 0x44, false)
-                simHeldD = false
-            end
+            simHeldA, simHeldD = false, false
         end
     end
 
     local function setBhopWReleased(release)
         if release then
             if not simWReleased and physW then
-                simWIgnore = true
-                sendKey(Enum.KeyCode.W, 0x57, false)
-                simWReleased = true
-                simWIgnore = false
+                local kp, kr = getKeyFns()
+                if kp and kr then
+                    simWIgnore = true
+                    simSendingKey = true; pcall(kr, 0x57); simSendingKey = false
+                    simWReleased = true
+                    simWIgnore = false
+                end
             end
         elseif simWReleased then
             if physW and not UIS:GetFocusedTextBox() then
-                simWIgnore = true
-                sendKey(Enum.KeyCode.W, 0x57, true)
-                simWIgnore = false
+                local kp, _ = getKeyFns()
+                if kp then
+                    simWIgnore = true
+                    simSendingKey = true; pcall(kp, 0x57); simSendingKey = false
+                    simWIgnore = false
+                end
             end
             simWReleased = false
         end
@@ -10400,6 +10409,35 @@ local Movement = (function()
             else
                 noclipOrig[p] = nil
                 tremove(noclipParts, i)
+            end
+        end
+    end
+
+    local function syncStepConn(needStep)
+        if needStep and not stepConn then
+            stepConn = RunService.Stepped:Connect(function()
+                if isUnloaded then return end
+                local M = cfg().Movement
+                if not M then return end
+                local char = LP and LP.Character
+                if M.FlyEnabled and M.FlyMode == "CFrame (Обход)" and char then
+                    local hrp = char:FindFirstChild("HumanoidRootPart")
+                    if hrp and hrp.Parent then
+                        hrp.AssemblyLinearVelocity = ZERO_VEC
+                        hrp.AssemblyAngularVelocity = ZERO_VEC
+                    end
+                end
+                if M.NoClip or (M.FlyEnabled and M.FlyNoClip) then
+                    if char then applyNoClipStep(char) end
+                elseif noclipChar or next(noclipOrig) ~= nil then
+                    restoreNoClip()
+                end
+            end)
+        elseif not needStep and stepConn then
+            safeDestroy(stepConn)
+            stepConn = nil
+            if noclipChar or next(noclipOrig) ~= nil then
+                restoreNoClip()
             end
         end
     end
@@ -10455,25 +10493,6 @@ local Movement = (function()
         return 0
     end
 
-    local function bindBhopHumanoid(hum)
-        if bhopHum == hum then return end
-        if bhopStateConn then safeDestroy(bhopStateConn); bhopStateConn = nil end
-        bhopHum = hum
-        wasGrounded = false
-        if hum and hum.Parent then
-            bhopStateConn = hum.StateChanged:Connect(function(_, newState)
-                if newState == Enum.HumanoidStateType.Landed then
-                    local M = cfg().Movement
-                    if M and M.BhopEnabled and not M.FlyEnabled then
-                        wasGrounded = true
-                        groundedAt = clock()
-                        hopDelay = rollHopDelay(M.BhopTiming)
-                    end
-                end
-            end)
-        end
-    end
-
     local function wrapAngle(a)
         while a > PI do a -= TWO_PI end
         while a < -PI do a += TWO_PI end
@@ -10526,13 +10545,19 @@ local Movement = (function()
         end
         if M.BhopTapSpace then
             simSpaceIgnore = true
-            sendKey(Enum.KeyCode.Space, 0x20, true)
-            task.delay(0.025, function()
-                sendKey(Enum.KeyCode.Space, 0x20, false)
-                task.delay(0.02, function()
-                    simSpaceIgnore = false
+            if sendVk(0x20, true) then
+                task.delay(0.025, function()
+                    sendVk(0x20, false)
+                    task.delay(0.02, function()
+                        simSpaceIgnore = false
+                        if not UIS:IsKeyDown(Enum.KeyCode.Space) then
+                            physSpace = false
+                        end
+                    end)
                 end)
-            end)
+            else
+                simSpaceIgnore = false
+            end
         end
     end
 
@@ -10580,63 +10605,51 @@ local Movement = (function()
         end
     end
 
-    local inBegConn = UIS.InputBegan:Connect(function(inp)
+    local function onInputBegan(inp)
         if isUnloaded or simSendingKey then return end
-        if not simSpaceIgnore and inp.KeyCode == Enum.KeyCode.Space and not UIS:GetFocusedTextBox() then
+        local kc = inp.KeyCode
+        if not simSpaceIgnore and kc == Enum.KeyCode.Space then
             physSpace = true
-        end
-        if not simWIgnore and inp.KeyCode == Enum.KeyCode.W and not UIS:GetFocusedTextBox() then
+            local M = cfg().Movement
+            if M and M.InfJump and not M.FlyEnabled then
+                local char = LP and LP.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                end
+            end
+        elseif not simWIgnore and kc == Enum.KeyCode.W then
             physW = true
         end
-    end)
+    end
 
-    local inEndConn = UIS.InputEnded:Connect(function(inp)
+    local function onInputEnded(inp)
         if isUnloaded or simSendingKey then return end
-        if not simSpaceIgnore and inp.KeyCode == Enum.KeyCode.Space then
+        local kc = inp.KeyCode
+        if not simSpaceIgnore and kc == Enum.KeyCode.Space then
             physSpace = false
-        end
-        if not simWIgnore and inp.KeyCode == Enum.KeyCode.W then
+        elseif not simWIgnore and kc == Enum.KeyCode.W then
             physW = false
             simWReleased = false
         end
-    end)
-
-    local jumpReqConn = UIS.JumpRequest:Connect(function()
-        if isUnloaded or UIS:GetFocusedTextBox() then return end
-        local M = cfg().Movement
-        if not (M and M.InfJump) or M.FlyEnabled then return end
-        local char = LP and LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health > 0 then
-            hum:ChangeState(Enum.HumanoidStateType.Jumping)
-        end
-    end)
-
-    local stepConn = RunService.Stepped:Connect(function()
-        if isUnloaded then return end
-        local M = cfg().Movement
-        if not M then return end
-        local char = LP and LP.Character
-        if M.FlyEnabled and M.FlyMode == "CFrame (Обход)" and char then
-            local hrp = char:FindFirstChild("HumanoidRootPart")
-            if hrp and hrp.Parent then
-                hrp.AssemblyLinearVelocity = ZERO_VEC
-                hrp.AssemblyAngularVelocity = ZERO_VEC
-            end
-        end
-        local wantNC = M.NoClip or (M.FlyEnabled and M.FlyNoClip)
-        if wantNC then
-            if char then
-                applyNoClipStep(char)
-            end
-        elseif noclipChar or next(noclipOrig) ~= nil then
-            restoreNoClip()
-        end
-    end)
+    end
 
     local function update(dt)
         local M = cfg().Movement
         if not M then return end
+
+        local now = clock()
+        local anyActive = M.FlyEnabled or M.SpeedEnabled or M.TPSpeedEnabled or M.NoClip
+            or M.JumpEnabled or M.GravityEnabled or M.BhopEnabled
+            or M.SpiderEnabled or M.AntiVoid or M.NoSlowdown or (now <= dashUntil)
+        local hasPending = (origGravity ~= nil) or (origWalkSpeed ~= nil) or (origJumpPower ~= nil)
+            or (origJumpHeight ~= nil) or (flyHum ~= nil) or (noclipChar ~= nil)
+            or simHeldA or simHeldD or simWReleased or (stepConn ~= nil)
+        if not anyActive and not hasPending then
+            return
+        end
+
+        syncStepConn(M.NoClip or (M.FlyEnabled and (M.FlyNoClip or M.FlyMode == "CFrame (Обход)")))
 
         local char = LP and LP.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -10660,7 +10673,7 @@ local Movement = (function()
             restoreFly(nil, nil)
             restoreSpeed(nil)
             restoreJump(nil)
-            setStrafeKey(0)
+            setStrafeKey(0, nil)
             setBhopWReleased(false)
             lastCamYaw, yawAccum = nil, 0
             wasGrounded = false
@@ -10668,15 +10681,17 @@ local Movement = (function()
         end
 
         local curVel = hrp.AssemblyLinearVelocity
-        local voidLimit = (workspace.FallenPartsDestroyHeight or -500) + 32
-        if hum.FloorMaterial ~= Enum.Material.Air and curVel.Y > -6 and hrp.Position.Y > voidLimit + 25 then
-            lastSafeCF = hrp.CFrame
-        end
-        if M.AntiVoid and hrp.Position.Y < voidLimit and lastSafeCF then
-            hrp.AssemblyLinearVelocity = ZERO_VEC
-            hrp.AssemblyAngularVelocity = ZERO_VEC
-            hrp.CFrame = lastSafeCF + v3(0, 3, 0)
-            return
+        if M.AntiVoid then
+            local voidLimit = (workspace.FallenPartsDestroyHeight or -500) + 32
+            if hum.FloorMaterial ~= Enum.Material.Air and curVel.Y > -6 and hrp.Position.Y > voidLimit + 25 then
+                lastSafeCF = hrp.CFrame
+            end
+            if hrp.Position.Y < voidLimit and lastSafeCF then
+                hrp.AssemblyLinearVelocity = ZERO_VEC
+                hrp.AssemblyAngularVelocity = ZERO_VEC
+                hrp.CFrame = lastSafeCF + v3(0, 3, 0)
+                return
+            end
         end
 
         if speedHum and speedHum ~= hum then restoreSpeed(speedHum) end
@@ -10827,7 +10842,6 @@ local Movement = (function()
         end
 
         -- Pure CS-Clone BunnyHop (NO artificial WalkSpeed / velocity / CFrame boost)
-        bindBhopHumanoid(hum)
         local spaceHeld = physSpace or ((not simSpaceIgnore) and not typing and UIS:IsKeyDown(Enum.KeyCode.Space))
         local bhopActive = M.BhopEnabled and (not M.FlyEnabled) and (not typing) and (not menuOpen)
             and ((not M.BhopRequireSpace) or spaceHeld)
@@ -10838,22 +10852,22 @@ local Movement = (function()
                 or st == Enum.HumanoidStateType.Running
                 or st == Enum.HumanoidStateType.Landed
                 or st == Enum.HumanoidStateType.RunningNoPhysics
-            local now = clock()
+            local nowHop = clock()
 
             if grounded then
-                setStrafeKey(0)
+                setStrafeKey(0, hum)
                 setBhopWReleased(false)
                 yawAccum = 0
                 if not wasGrounded then
                     wasGrounded = true
-                    groundedAt = now
+                    groundedAt = nowHop
                     hopDelay = rollHopDelay(M.BhopTiming)
                 end
-                if now - groundedAt >= hopDelay and now - lastHopAt >= 0.085 then
+                if nowHop - groundedAt >= hopDelay and nowHop - lastHopAt >= 0.085 then
                     triggerBhopJump(hum, M)
                 end
             else
-                if wasGrounded and M.BhopEdgeJump and curVel.Y <= 0.5 and (now - lastHopAt) > 0.16 then
+                if wasGrounded and M.BhopEdgeJump and curVel.Y <= 0.5 and (nowHop - lastHopAt) > 0.16 then
                     wasGrounded = false
                     triggerBhopJump(hum, M)
                 end
@@ -10874,13 +10888,13 @@ local Movement = (function()
                             local rateThresh = clamp(M.BhopStrafeSens or 0.008, 0.001, 0.05) * 60
                             local yawRate = abs(dyaw) / stepDt
                             if dyaw > 0 and (yawRate > rateThresh or yawAccum > rateThresh * 0.012) then
-                                setStrafeKey(-1)
-                                strafeHoldUntil = now + 0.045
+                                setStrafeKey(-1, hum)
+                                strafeHoldUntil = nowHop + 0.045
                             elseif dyaw < 0 and (yawRate > rateThresh or yawAccum < -rateThresh * 0.012) then
-                                setStrafeKey(1)
-                                strafeHoldUntil = now + 0.045
-                            elseif now > strafeHoldUntil then
-                                setStrafeKey(0)
+                                setStrafeKey(1, hum)
+                                strafeHoldUntil = nowHop + 0.045
+                            elseif nowHop > strafeHoldUntil then
+                                setStrafeKey(0, hum)
                             end
                         end
                         lastCamYaw = yaw
@@ -10891,11 +10905,12 @@ local Movement = (function()
                         zigzagPhase = (zigzagPhase + stepDt * freq * TWO_PI) % TWO_PI
                         local wave = sin(zigzagPhase)
                         local side = wave >= 0 and 1 or -1
-                        setStrafeKey(side)
+                        setStrafeKey(side, hum)
                         setBhopWReleased(M.BhopReleaseW)
                         if Aimbot.getTarget() == nil then
                             local turnAmt = clamp(M.BhopZigzagTurn or 1.6, 0.2, 5.0)
                             local curve = -wave * 1.35
+                            local mmr = getMmr()
                             if mmr and UIS.MouseBehavior ~= Enum.MouseBehavior.Default then
                                 local dx = curve * turnAmt * 185 * stepDt
                                 if abs(dx) >= 0.4 then
@@ -10909,30 +10924,31 @@ local Movement = (function()
                         end
                     else
                         lastCamYaw, yawAccum = nil, 0
-                        setStrafeKey(0)
+                        setStrafeKey(0, hum)
                         setBhopWReleased(false)
                     end
                 else
                     lastCamYaw, yawAccum = nil, 0
-                    setStrafeKey(0)
+                    setStrafeKey(0, hum)
                     setBhopWReleased(false)
                 end
             end
         else
             wasGrounded = false
             lastCamYaw, yawAccum = nil, 0
-            setStrafeKey(0)
+            setStrafeKey(0, hum)
             setBhopWReleased(false)
         end
     end
 
     local function cleanup()
-        setStrafeKey(0)
+        setStrafeKey(0, nil)
         setBhopWReleased(false)
         physSpace, physW = false, false
         simSpaceIgnore, simWIgnore = false, false
         dashUntil = 0
         lastSafeCF = nil
+        if stepConn then safeDestroy(stepConn); stepConn = nil end
         restoreNoClip()
         restoreGravity()
         local char = LP and LP.Character
@@ -10941,16 +10957,16 @@ local Movement = (function()
         restoreFly(hum, hrp)
         restoreSpeed(hum)
         restoreJump(hum)
-        if bhopStateConn then safeDestroy(bhopStateConn); bhopStateConn = nil end
-        bhopHum = nil
-        if isUnloaded or cleaned then
-            for _, c in ipairs({ inBegConn, inEndConn, jumpReqConn, stepConn }) do
-                safeDestroy(c)
-            end
-        end
     end
 
-    return { update = update, cleanup = cleanup, triggerDash = triggerDash, triggerClickTP = triggerClickTP }
+    return {
+        update = update,
+        cleanup = cleanup,
+        triggerDash = triggerDash,
+        triggerClickTP = triggerClickTP,
+        onInputBegan = onInputBegan,
+        onInputEnded = onInputEnded,
+    }
 end)()
 
 local trackFPS
@@ -19764,6 +19780,7 @@ end
 
 inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
     if isUnloaded or UIS:GetFocusedTextBox() or (Library and Library._listeningKey) then return end
+    Movement.onInputBegan(input)
     if cfg().Aimbot.Enabled and cfg().Aimbot.KeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) then
         if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeyAim", "LeftShift") then
             Aimbot.toggleState()
@@ -19850,6 +19867,7 @@ inputChangedConn = UIS.InputChanged:Connect(function(input, gp)
 end)
 
 inputEndedConn = UIS.InputEnded:Connect(function(input)
+    Movement.onInputEnded(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
         hudState.drag = nil
     end
