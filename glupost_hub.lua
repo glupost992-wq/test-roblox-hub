@@ -503,6 +503,30 @@ local Profile = {
         Size = 1.15, FlapSpeed = 1.4, Transparency = 0.18, HideFirstPerson = true,
         Color = Color3.fromRGB(115, 210, 255),
     },
+    Movement = {
+        FlyEnabled = false,
+        FlyMode = "Физика (Velocity)",
+        FlySpeed = 52,
+        FlyNoClip = true,
+        SpeedEnabled = false,
+        SpeedValue = 32,
+        TPSpeedEnabled = false,
+        TPSpeedValue = 36,
+        NoClip = false,
+        InfJump = false,
+        JumpEnabled = false,
+        JumpPower = 75,
+        GravityEnabled = false,
+        Gravity = 196.2,
+        BhopEnabled = false,
+        BhopRequireSpace = true,
+        BhopTiming = "Точный (Frame-Perfect)",
+        BhopStrafeMode = "По мыши (Mouse Turn)",
+        BhopStrafeSens = 0.008,
+        BhopZigzagFreq = 3.2,
+        BhopZigzagTurn = 1.6,
+        BhopTapSpace = false,
+    },
     Misc = { JoinLeave = false },
     UI = {
         Theme = "Crimson Eris",
@@ -7137,6 +7161,11 @@ local KB_DEFS = {
     { function() return cfg().AnimeWings.Enabled end, "Крылья / Хвосты" },
     { function() return cfg().ParticleTrail.Enabled end, "Ленты (Trail)" },
     { function() return cfg().Overlay.SpeedLines end, "Линии скорости" },
+    { function() return cfg().Movement.FlyEnabled end, "Полёт (Fly)", "KeyFly", "X" },
+    { function() return cfg().Movement.SpeedEnabled end, "SpeedHack" },
+    { function() return cfg().Movement.TPSpeedEnabled end, "TP SpeedHack" },
+    { function() return cfg().Movement.NoClip end, "NoClip", "KeyNoClip", "N" },
+    { function() return cfg().Movement.BhopEnabled end, "CS BunnyHop" },
     { function() return cfg().World.Fullbright end, "Fullbright" },
     { function() return cfg().Objects.Enabled end, "Object ESP" },
 }
@@ -10187,6 +10216,521 @@ local Aimbot = (function()
     }
 end)()
 
+local Movement = (function()
+    local ZERO_VEC = v3(0, 0, 0)
+    local UP_AXIS = v3(0, 1, 0)
+    local PI, TWO_PI = math.pi, math.pi * 2
+
+    local vim = (function()
+        local ok, s = pcall(function() return game:GetService("VirtualInputManager") end)
+        return ok and s or nil
+    end)()
+    local mmr = (function()
+        if type(mousemoverel) == "function" then return mousemoverel end
+        local g = getgenv_()
+        if g and type(g.mousemoverel) == "function" then return g.mousemoverel end
+        return nil
+    end)()
+    local kpFn = (function()
+        if type(keypress) == "function" then return keypress end
+        local g = getgenv_()
+        return g and type(g.keypress) == "function" and g.keypress or nil
+    end)()
+    local krFn = (function()
+        if type(keyrelease) == "function" then return keyrelease end
+        local g = getgenv_()
+        return g and type(g.keyrelease) == "function" and g.keyrelease or nil
+    end)()
+
+    local origWalkSpeed, speedHum = nil, nil
+    local origJumpPower, origJumpHeight, jumpHum = nil, nil, nil
+    local origGravity = nil
+    local origPlatformStand, flyHum = nil, nil
+    local noclipChar, noclipParts, noclipOrig, noclipDescConn = nil, {}, {}, nil
+
+    local physSpace = false
+    local simSendingKey = false
+    local simSpaceIgnore = false
+    local simHeldA, simHeldD = false, false
+
+    local bhopHum, bhopStateConn = nil, nil
+    local wasGrounded = false
+    local groundedAt = 0
+    local hopDelay = 0
+    local lastHopAt = 0
+    local lastCamYaw = nil
+    local zigzagTimer = 0
+    local zigzagSide = 1
+
+    local function sendKey(kc, vkCode, down)
+        simSendingKey = true
+        if vim and vim.SendKeyEvent then
+            pcall(vim.SendKeyEvent, vim, down, kc, false, game)
+        elseif down and kpFn then
+            pcall(kpFn, vkCode)
+        elseif (not down) and krFn then
+            pcall(krFn, vkCode)
+        end
+        simSendingKey = false
+    end
+
+    local function setStrafeKey(dir)
+        if dir == -1 then
+            if simHeldD then
+                sendKey(Enum.KeyCode.D, 0x44, false)
+                simHeldD = false
+            end
+            if not simHeldA then
+                sendKey(Enum.KeyCode.A, 0x41, true)
+                simHeldA = true
+            end
+        elseif dir == 1 then
+            if simHeldA then
+                sendKey(Enum.KeyCode.A, 0x41, false)
+                simHeldA = false
+            end
+            if not simHeldD then
+                sendKey(Enum.KeyCode.D, 0x44, true)
+                simHeldD = true
+            end
+        else
+            if simHeldA then
+                sendKey(Enum.KeyCode.A, 0x41, false)
+                simHeldA = false
+            end
+            if simHeldD then
+                sendKey(Enum.KeyCode.D, 0x44, false)
+                simHeldD = false
+            end
+        end
+    end
+
+    local function rebuildNoClipCache(char)
+        if noclipDescConn then safeDestroy(noclipDescConn); noclipDescConn = nil end
+        tclear(noclipParts)
+        noclipChar = char
+        if not char then return end
+        for _, inst in ipairs(char:GetDescendants()) do
+            if inst:IsA("BasePart") then
+                tinsert(noclipParts, inst)
+            end
+        end
+        noclipDescConn = char.DescendantAdded:Connect(function(inst)
+            if inst:IsA("BasePart") then
+                tinsert(noclipParts, inst)
+            end
+        end)
+    end
+
+    local function restoreNoClip()
+        for part, orig in pairs(noclipOrig) do
+            if part and part.Parent then
+                pcall(function() part.CanCollide = orig end)
+            end
+        end
+        tclear(noclipOrig)
+        if noclipDescConn then safeDestroy(noclipDescConn); noclipDescConn = nil end
+        tclear(noclipParts)
+        noclipChar = nil
+    end
+
+    local function applyNoClipStep(char)
+        if not char then return end
+        if noclipChar ~= char then rebuildNoClipCache(char) end
+        for i = #noclipParts, 1, -1 do
+            local p = noclipParts[i]
+            if p and p.Parent then
+                if noclipOrig[p] == nil then
+                    noclipOrig[p] = p.CanCollide
+                end
+                if p.CanCollide then
+                    p.CanCollide = false
+                end
+            else
+                noclipOrig[p] = nil
+                tremove(noclipParts, i)
+            end
+        end
+    end
+
+    local function restoreFly(hum, hrp)
+        local targetHum = hum or flyHum
+        if targetHum and targetHum.Parent and origPlatformStand ~= nil then
+            pcall(function() targetHum.PlatformStand = origPlatformStand end)
+        end
+        if hrp and hrp.Parent and flyHum then
+            pcall(function()
+                hrp.AssemblyLinearVelocity = ZERO_VEC
+                hrp.AssemblyAngularVelocity = ZERO_VEC
+            end)
+        end
+        origPlatformStand, flyHum = nil, nil
+    end
+
+    local function restoreSpeed(hum)
+        local targetHum = hum or speedHum
+        if targetHum and targetHum.Parent and origWalkSpeed ~= nil then
+            pcall(function() targetHum.WalkSpeed = origWalkSpeed end)
+        end
+        origWalkSpeed, speedHum = nil, nil
+    end
+
+    local function restoreJump(hum)
+        local targetHum = hum or jumpHum
+        if targetHum and targetHum.Parent then
+            pcall(function()
+                if origJumpPower ~= nil then targetHum.JumpPower = origJumpPower end
+                if origJumpHeight ~= nil then targetHum.JumpHeight = origJumpHeight end
+            end)
+        end
+        origJumpPower, origJumpHeight, jumpHum = nil, nil, nil
+    end
+
+    local function restoreGravity()
+        if origGravity ~= nil then
+            pcall(function() workspace.Gravity = origGravity end)
+            origGravity = nil
+        end
+    end
+
+    local function rollHopDelay(timing)
+        if timing == "Легит (90%)" then
+            if math.random() <= 0.90 then return 0 end
+            return 0.014 + math.random() * 0.024
+        elseif timing == "Случайный (80%)" then
+            if math.random() <= 0.80 then return 0 end
+            return 0.008 + math.random() * 0.048
+        end
+        return 0
+    end
+
+    local function bindBhopHumanoid(hum)
+        if bhopHum == hum then return end
+        if bhopStateConn then safeDestroy(bhopStateConn); bhopStateConn = nil end
+        bhopHum = hum
+        wasGrounded = false
+        if hum and hum.Parent then
+            bhopStateConn = hum.StateChanged:Connect(function(_, newState)
+                if newState == Enum.HumanoidStateType.Landed then
+                    local M = cfg().Movement
+                    if M and M.BhopEnabled and not M.FlyEnabled then
+                        wasGrounded = true
+                        groundedAt = clock()
+                        hopDelay = rollHopDelay(M.BhopTiming)
+                    end
+                end
+            end)
+        end
+    end
+
+    local function wrapAngle(a)
+        while a > PI do a -= TWO_PI end
+        while a < -PI do a += TWO_PI end
+        return a
+    end
+
+    local function camMoveDir(cam, includeY, typing)
+        if typing then return ZERO_VEC end
+        local look = cam and cam.CFrame.LookVector or v3(0, 0, -1)
+        local right = cam and cam.CFrame.RightVector or v3(1, 0, 0)
+        if not includeY then
+            local fx, fz = look.X, look.Z
+            local fl = sqrt(fx * fx + fz * fz)
+            look = fl > 1e-4 and v3(fx / fl, 0, fz / fl) or v3(0, 0, -1)
+            local rx, rz = right.X, right.Z
+            local rl = sqrt(rx * rx + rz * rz)
+            right = rl > 1e-4 and v3(rx / rl, 0, rz / rl) or v3(1, 0, 0)
+        end
+        local dir = ZERO_VEC
+        if UIS:IsKeyDown(Enum.KeyCode.W) then dir += look end
+        if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= look end
+        if UIS:IsKeyDown(Enum.KeyCode.D) then dir += right end
+        if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= right end
+        if includeY then
+            if UIS:IsKeyDown(Enum.KeyCode.Space) or UIS:IsKeyDown(Enum.KeyCode.E) then dir += UP_AXIS end
+            if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.Q) then dir -= UP_AXIS end
+        end
+        local mag = dir.Magnitude
+        return mag > 1e-4 and (dir / mag) or ZERO_VEC
+    end
+
+    local function triggerBhopJump(hum, M)
+        lastHopAt = clock()
+        hum.Jump = true
+        if M.BhopTapSpace then
+            simSpaceIgnore = true
+            sendKey(Enum.KeyCode.Space, 0x20, true)
+            task.delay(0.025, function()
+                sendKey(Enum.KeyCode.Space, 0x20, false)
+                task.delay(0.02, function()
+                    simSpaceIgnore = false
+                end)
+            end)
+        end
+    end
+
+    local inBegConn = UIS.InputBegan:Connect(function(inp)
+        if isUnloaded or simSendingKey or simSpaceIgnore then return end
+        if inp.KeyCode == Enum.KeyCode.Space and not UIS:GetFocusedTextBox() then
+            physSpace = true
+        end
+    end)
+
+    local inEndConn = UIS.InputEnded:Connect(function(inp)
+        if isUnloaded or simSendingKey or simSpaceIgnore then return end
+        if inp.KeyCode == Enum.KeyCode.Space then
+            physSpace = false
+        end
+    end)
+
+    local jumpReqConn = UIS.JumpRequest:Connect(function()
+        if isUnloaded or UIS:GetFocusedTextBox() then return end
+        local M = cfg().Movement
+        if not (M and M.InfJump) or M.FlyEnabled then return end
+        local char = LP and LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end)
+
+    local stepConn = RunService.Stepped:Connect(function()
+        if isUnloaded then return end
+        local M = cfg().Movement
+        local wantNC = M and (M.NoClip or (M.FlyEnabled and M.FlyNoClip))
+        if wantNC then
+            local char = LP and LP.Character
+            if char then
+                applyNoClipStep(char)
+            end
+        elseif noclipChar or next(noclipOrig) ~= nil then
+            restoreNoClip()
+        end
+    end)
+
+    local function update(dt)
+        local M = cfg().Movement
+        if not M then return end
+
+        local char = LP and LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local cam = workspace.CurrentCamera
+        local typing = UIS:GetFocusedTextBox() ~= nil
+        local menuOpen = Library and Library._window and Library._window._visible
+
+        if M.GravityEnabled then
+            if origGravity == nil then origGravity = workspace.Gravity end
+            local targetG = clamp(M.Gravity or 196.2, 0, 500)
+            if abs(workspace.Gravity - targetG) > 0.05 then
+                workspace.Gravity = targetG
+            end
+        elseif origGravity ~= nil then
+            restoreGravity()
+        end
+
+        if not (hum and hum.Parent and hrp and hrp.Parent and hum.Health > 0) then
+            restoreFly(nil, nil)
+            restoreSpeed(nil)
+            restoreJump(nil)
+            setStrafeKey(0)
+            lastCamYaw = nil
+            wasGrounded = false
+            return
+        end
+
+        if speedHum and speedHum ~= hum then restoreSpeed(speedHum) end
+        if M.SpeedEnabled then
+            if speedHum ~= hum or origWalkSpeed == nil then
+                speedHum = hum
+                origWalkSpeed = hum.WalkSpeed
+            end
+            local ws = clamp(M.SpeedValue or 32, 4, 250)
+            if abs(hum.WalkSpeed - ws) > 0.05 then
+                hum.WalkSpeed = ws
+            end
+        elseif origWalkSpeed ~= nil then
+            restoreSpeed(hum)
+        end
+
+        if jumpHum and jumpHum ~= hum then restoreJump(jumpHum) end
+        if M.JumpEnabled then
+            if jumpHum ~= hum or origJumpPower == nil then
+                jumpHum = hum
+                origJumpPower = hum.JumpPower
+                origJumpHeight = hum.JumpHeight
+            end
+            local jp = clamp(M.JumpPower or 75, 20, 350)
+            if hum.UseJumpPower ~= false then
+                if abs(hum.JumpPower - jp) > 0.1 then
+                    hum.JumpPower = jp
+                end
+            else
+                local g = max(workspace.Gravity or 196.2, 10)
+                local targetH = clamp((jp * jp) / (2 * g), 1, 250)
+                if abs(hum.JumpHeight - targetH) > 0.05 then
+                    hum.JumpHeight = targetH
+                end
+            end
+        elseif origJumpPower ~= nil or origJumpHeight ~= nil then
+            restoreJump(hum)
+        end
+
+        if flyHum and flyHum ~= hum then restoreFly(flyHum, nil) end
+        if M.FlyEnabled then
+            if flyHum ~= hum or origPlatformStand == nil then
+                flyHum = hum
+                origPlatformStand = hum.PlatformStand
+            end
+            if not hum.PlatformStand then hum.PlatformStand = true end
+            local dir = camMoveDir(cam, true, typing or menuOpen)
+            local spd = clamp(M.FlySpeed or 52, 8, 300)
+            if M.FlyMode == "CFrame (Обход)" then
+                hrp.AssemblyLinearVelocity = ZERO_VEC
+                hrp.AssemblyAngularVelocity = ZERO_VEC
+                if dir.Magnitude > 0.01 then
+                    hrp.CFrame = hrp.CFrame + dir * (spd * clamp(dt or 0.016, 0, 0.06))
+                end
+            else
+                hrp.AssemblyAngularVelocity = ZERO_VEC
+                if dir.Magnitude > 0.01 then
+                    hrp.AssemblyLinearVelocity = dir * spd
+                else
+                    hrp.AssemblyLinearVelocity = v3(0, 0.05, 0)
+                end
+            end
+        elseif flyHum ~= nil then
+            restoreFly(hum, hrp)
+        end
+
+        if M.TPSpeedEnabled and not M.FlyEnabled and not typing then
+            local md = hum.MoveDirection
+            local moveXZ = v3(md.X, 0, md.Z)
+            if moveXZ.Magnitude > 0.05 then
+                moveXZ = moveXZ / moveXZ.Magnitude
+            elseif not menuOpen then
+                moveXZ = camMoveDir(cam, false, false)
+            else
+                moveXZ = ZERO_VEC
+            end
+            if moveXZ.Magnitude > 0.05 then
+                local tpSpd = clamp(M.TPSpeedValue or 36, 4, 250)
+                hrp.CFrame = hrp.CFrame + moveXZ * (tpSpd * clamp(dt or 0.016, 0, 0.06))
+            end
+        end
+
+        -- Pure CS-Clone BunnyHop (NO artificial WalkSpeed / velocity / CFrame boost)
+        bindBhopHumanoid(hum)
+        local spaceHeld = physSpace or ((not simSpaceIgnore) and not typing and UIS:IsKeyDown(Enum.KeyCode.Space))
+        local bhopActive = M.BhopEnabled and (not M.FlyEnabled) and (not typing) and (not menuOpen)
+            and ((not M.BhopRequireSpace) or spaceHeld)
+
+        if bhopActive then
+            local st = hum:GetState()
+            local grounded = (hum.FloorMaterial ~= Enum.Material.Air)
+                or st == Enum.HumanoidStateType.Running
+                or st == Enum.HumanoidStateType.Landed
+                or st == Enum.HumanoidStateType.RunningNoPhysics
+            local now = clock()
+
+            if grounded then
+                setStrafeKey(0)
+                if not wasGrounded then
+                    wasGrounded = true
+                    groundedAt = now
+                    hopDelay = rollHopDelay(M.BhopTiming)
+                end
+                if now - groundedAt >= hopDelay and now - lastHopAt >= 0.075 then
+                    triggerBhopJump(hum, M)
+                end
+            else
+                wasGrounded = false
+                local inAir = (hum.FloorMaterial == Enum.Material.Air)
+                    and st ~= Enum.HumanoidStateType.Climbing
+                    and st ~= Enum.HumanoidStateType.Swimming
+                    and st ~= Enum.HumanoidStateType.Seated
+
+                if inAir and cam then
+                    local mode = M.BhopStrafeMode
+                    if mode == "По мыши (Mouse Turn)" then
+                        local look = cam.CFrame.LookVector
+                        local yaw = math.atan2(-look.X, -look.Z)
+                        if lastCamYaw ~= nil then
+                            local dyaw = wrapAngle(yaw - lastCamYaw)
+                            local thresh = clamp(M.BhopStrafeSens or 0.008, 0.001, 0.05)
+                            if dyaw > thresh then
+                                setStrafeKey(-1)
+                            elseif dyaw < -thresh then
+                                setStrafeKey(1)
+                            elseif abs(dyaw) < thresh * 0.35 then
+                                setStrafeKey(0)
+                            end
+                        end
+                        lastCamYaw = yaw
+                    elseif mode == "Авто-зигзаг (A/D + камера)" then
+                        lastCamYaw = nil
+                        local freq = clamp(M.BhopZigzagFreq or 3.2, 1.0, 8.0)
+                        zigzagTimer += clamp(dt or 0.016, 0, 0.06)
+                        local halfPeriod = 0.5 / freq
+                        if zigzagTimer >= halfPeriod then
+                            zigzagTimer %= halfPeriod
+                            zigzagSide = -zigzagSide
+                        end
+                        setStrafeKey(zigzagSide)
+                        if Aimbot.getTarget() == nil then
+                            local turnAmt = clamp(M.BhopZigzagTurn or 1.6, 0.2, 5.0)
+                            local stepDt = clamp(dt or 0.016, 0, 0.05)
+                            if mmr and UIS.MouseBehavior ~= Enum.MouseBehavior.Default then
+                                local dx = (-zigzagSide) * turnAmt * 180 * stepDt
+                                if abs(dx) >= 0.5 then
+                                    pcall(mmr, dx, 0)
+                                end
+                            else
+                                local cf = cam.CFrame
+                                local ang = (-zigzagSide) * turnAmt * 1.15 * stepDt
+                                cam.CFrame = cfNew(cf.Position) * cfAng(0, ang, 0) * (cf - cf.Position)
+                            end
+                        end
+                    else
+                        lastCamYaw = nil
+                        setStrafeKey(0)
+                    end
+                else
+                    lastCamYaw = nil
+                    setStrafeKey(0)
+                end
+            end
+        else
+            wasGrounded = false
+            lastCamYaw = nil
+            setStrafeKey(0)
+        end
+    end
+
+    local function cleanup()
+        setStrafeKey(0)
+        physSpace = false
+        simSpaceIgnore = false
+        restoreNoClip()
+        restoreGravity()
+        local char = LP and LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        restoreFly(hum, hrp)
+        restoreSpeed(hum)
+        restoreJump(hum)
+        if bhopStateConn then safeDestroy(bhopStateConn); bhopStateConn = nil end
+        bhopHum = nil
+        if isUnloaded or cleaned then
+            for _, c in ipairs({ inBegConn, inEndConn, jumpReqConn, stepConn }) do
+                safeDestroy(c)
+            end
+        end
+    end
+
+    return { update = update, cleanup = cleanup }
+end)()
+
 local trackFPS
 do
     local fpsSum, fpsCount = 0, 0
@@ -10865,6 +11409,10 @@ Library, SaveManager = (function()
         elseif kind == "info" then
             ring(1, 1, 12, 12, 99, 1.3)
             part(6, 3.5, 2, 2, 99); part(6, 6.5, 2, 4.5, 1)
+        elseif kind == "bolt" then
+            part(6.2, 1.0, 2.2, 6.2, 1, 22)
+            part(3.8, 6.0, 6.4, 2.0, 1)
+            part(5.6, 6.8, 2.2, 6.2, 1, 22)
         else
             part(1, 3.2, 12, 1.6, 1); part(8, 1.8, 2.8, 4.2, 1)
             part(1, 9.2, 12, 1.6, 1); part(3, 7.8, 2.8, 4.2, 1)
@@ -14974,8 +15522,8 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 6 or order == 8 then
-                local secTxt = (order == 1 and "ВИЗУАЛЫ И БОЙ") or (order == 6 and "МИР И ПОИСК") or "СИСТЕМА"
+            if order == 1 or order == 7 or order == 9 then
+                local secTxt = (order == 1 and "ВИЗУАЛЫ И БОЙ") or (order == 7 and "МИР И ПОИСК") or "СИСТЕМА"
                 regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 18),
                     BackgroundTransparency = 1,
@@ -15396,6 +15944,7 @@ Toggles = Library.Toggles
 local Tabs = {
     ESP       = Window:AddTab("ВХ (ESP)", "eye"),
     Aimbot    = Window:AddTab("Аимбот", "crosshair"),
+    Movement  = Window:AddTab("Мувмент", "bolt"),
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
     Overlay   = Window:AddTab("HUD и Прицел", "layers"),
     Awareness = Window:AddTab("Угрозы", "radar"),
@@ -18085,10 +18634,96 @@ do
 end
 
 do
+    CUR_TAB, CUR_GROUP = "Мувмент", "Полёт и Ноуклип"
+    local fl = Tabs.Movement:AddLeftGroupbox("Полёт и Ноуклип")
+    addToggle(fl, "MovFlyOn", "Включить полёт (Fly)", { "Movement", "FlyEnabled" },
+        "Свободный полёт в сторону камеры (WASD + Space/E вверх + Ctrl/Q вниз). Горячая клавиша — X.")
+    fl:AddLabel("Клавиша полёта"):AddKeyPicker("KeyFly", {
+        Default = "X", Mode = "Toggle", NoUI = true, Text = "Полёт (Fly)",
+    })
+    regSearch("Клавиша полёта (KeyFly)", "Быстрое переключение полёта (по умолчанию X)")
+    withDep(fl, "MovFlyOn", true, function(d)
+        addDropdown(d, "MovFlyMode", "Режим полёта", { "Movement", "FlyMode" },
+            { "Физика (Velocity)", "CFrame (Обход)" },
+            "Физика — плавный полёт через скорость тела; CFrame — телепортация кадрами (обходит многие античиты скорости).")
+        addSlider(d, "MovFlySpeed", "Скорость полёта", { "Movement", "FlySpeed" }, 8, 250, 0,
+            "Скорость передвижения в полёте (стад/сек).")
+        addToggle(d, "MovFlyNoClip", "Ноуклип при полёте", { "Movement", "FlyNoClip" },
+            "Отключает коллизию персонажа во время полёта, чтобы свободно проходить сквозь стены.")
+    end)
+    addToggle(fl, "MovNoClipOn", "NoClip (Сквозь стены)", { "Movement", "NoClip" },
+        "Позволяет проходить сквозь стены и объекты при обычной ходьбе. Горячая клавиша — N.")
+    fl:AddLabel("Клавиша NoClip"):AddKeyPicker("KeyNoClip", {
+        Default = "N", Mode = "Toggle", NoUI = true, Text = "NoClip",
+    })
+    regSearch("Клавиша NoClip (KeyNoClip)", "Быстрое переключение NoClip (по умолчанию N)")
+
+    CUR_GROUP = "Скорость (SpeedHack)"
+    local sp = Tabs.Movement:AddLeftGroupbox("Скорость (SpeedHack)")
+    addToggle(sp, "MovSpeedOn", "Спидхак (WalkSpeed)", { "Movement", "SpeedEnabled" },
+        "Увеличивает базовую скорость бега персонажа (Humanoid.WalkSpeed).")
+    withDep(sp, "MovSpeedOn", true, function(d)
+        addSlider(d, "MovSpeedVal", "Скорость бега", { "Movement", "SpeedValue" }, 4, 200, 0,
+            "Значение WalkSpeed (стандарт в Roblox — 16).")
+    end)
+    addToggle(sp, "MovTPSpeedOn", "TP SpeedHack (CFrame)", { "Movement", "TPSpeedEnabled" },
+        "Ускоряет движение микрошагами CFrame по направлению бега — работает даже если игра блокирует WalkSpeed.")
+    withDep(sp, "MovTPSpeedOn", true, function(d)
+        addSlider(d, "MovTPSpeedVal", "Скорость TP (стад/с)", { "Movement", "TPSpeedValue" }, 4, 200, 0,
+            "Дополнительная скорость микро-телепорта в стадах/сек.")
+    end)
+
+    CUR_GROUP = "CS BunnyHop (Без ускорения)"
+    local bh = Tabs.Movement:AddRightGroupbox("CS BunnyHop (Без ускорения)")
+    addToggle(bh, "MovBhopOn", "Включить CS BunnyHop", { "Movement", "BhopEnabled" },
+        "Автопрыжки точно в тайминг приземления + чистые автострейфы (A/D) для CS-клонов. НЕ добавляет искусственного ускорения.")
+    withDep(bh, "MovBhopOn", true, function(d)
+        addToggle(d, "MovBhopReqSpace", "Только при зажатом Space", { "Movement", "BhopRequireSpace" },
+            "Прыгает и автострейфит только пока зажат Пробел (отпустите Space — мгновенно остановится).")
+        addDropdown(d, "MovBhopTiming", "Тайминг прыжка", { "Movement", "BhopTiming" },
+            { "Точный (Frame-Perfect)", "Легит (90%)", "Случайный (80%)" },
+            "Frame-Perfect — прыжок в первый кадр касания земли; Легит/Случайный добавляют естественную погрешность.")
+        addDropdown(d, "MovBhopStrafe", "Авто-стрейфы в воздухе", { "Movement", "BhopStrafeMode" },
+            { "По мыши (Mouse Turn)", "Авто-зигзаг (A/D + камера)", "Выкл (Только прыжки)" },
+            "По мыши — зажимает A при повороте мыши влево и D при повороте вправо; Авто-зигзаг — сам чередует A/D с плавным доворотом камеры.")
+        withDep(d, "MovBhopStrafe", "По мыши (Mouse Turn)", function(sd)
+            addSlider(sd, "MovBhopSens", "Порог мыши (рад/кадр)", { "Movement", "BhopStrafeSens" }, 0.002, 0.035, 3,
+                "Чувствительность определения поворота мыши для переключения A/D в воздухе.")
+        end)
+        withDep(d, "MovBhopStrafe", "Авто-зигзаг (A/D + камера)", function(zd)
+            addSlider(zd, "MovBhopFreq", "Частота зигзага (Hz)", { "Movement", "BhopZigzagFreq" }, 1.2, 7.0, 1,
+                "Как часто автострейф меняет сторону A / D в секунду.")
+            addSlider(zd, "MovBhopTurn", "Поворот камеры", { "Movement", "BhopZigzagTurn" }, 0.2, 4.0, 2,
+                "Амплитуда плавного доворота камеры под каждый стрейф (отключается во время захвата Аимботом).")
+        end)
+        addToggle(d, "MovBhopTapSpace", "Имитация клавиши Space", { "Movement", "BhopTapSpace" },
+            "Включите для CS-клонов, которые перехватывают нажатие Пробела напрямую вместо стандартного Humanoid.Jump.")
+    end)
+
+    CUR_GROUP = "Прыжки и гравитация"
+    local jp = Tabs.Movement:AddRightGroupbox("Прыжки и гравитация")
+    addToggle(jp, "MovInfJumpOn", "Бесконечный прыжок (Inf Jump)", { "Movement", "InfJump" },
+        "Позволяет бесконечно прыгать в воздухе при нажатии Пробела.")
+    addToggle(jp, "MovJumpOn", "Сильный прыжок (High Jump)", { "Movement", "JumpEnabled" },
+        "Изменяет высоту/силу прыжка (работает с JumpPower и JumpHeight).")
+    withDep(jp, "MovJumpOn", true, function(d)
+        addSlider(d, "MovJumpPower", "Сила прыжка", { "Movement", "JumpPower" }, 25, 300, 0,
+            "Целевое значение силы прыжка (стандарт в Roblox — 50).")
+    end)
+    addToggle(jp, "MovGravOn", "Кастомная гравитация", { "Movement", "GravityEnabled" },
+        "Позволяет уменьшить гравитацию (эффект луны) или увеличить её.")
+    withDep(jp, "MovGravOn", true, function(d)
+        addSlider(d, "MovGravVal", "Гравитация (Gravity)", { "Movement", "Gravity" }, 5, 450, 1,
+            "Уровень гравитации мира (стандарт в Roblox — 196.2).")
+    end)
+end
+
+do
     local HELP_ORDER = {
         "Общее и быстрый старт",
         "ВХ (ESP) и проверка видимости",
         "Аимбот (Aimbot и Humanization)",
+        "Мувмент и CS BunnyHop",
         "Персонаж и FX (Sandevistan / Стекло)",
         "Оверлей, TargetHUD и Хитмаркер",
         "Угрозы и звук (Proximity / Взгляд / Шаги)",
@@ -18122,6 +18757,12 @@ do
             "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
             "• Предикт и Баллистика: Авто-режим сам адаптируется под текущий пинг, скорость/ускорение цели и баллистику; Ручной режим даёт точное значение в секундах (0.000–0.400), множитель Y, учёт дистанции, скорость пули, Drop Comp и резолвер с визуальной точкой предикта.",
             "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, кость, клавиша/авторежим, шанс попадания и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а также авто-лок в 1-м лице и умная фиксация курсора.",
+        }, "\n"),
+        ["Мувмент и CS BunnyHop"] = table.concat({
+            "• Полёт (Fly, бинд X): 2 режима — Физика (плавная скорость) и CFrame (микрошаги в обход проверок WalkSpeed), плюс встроенный NoClip при полёте.",
+            "• SpeedHack и TP SpeedHack: обычный спидхак (WalkSpeed) и TP SpeedHack (CFrame-шаги в направлении движения, работающие даже при заблокированном WalkSpeed).",
+            "• NoClip (бинд N), Бесконечный прыжок, Сильный прыжок и Гравитация с автоматическим восстановлением исходных значений при выключении.",
+            "• CS BunnyHop (без искусственного ускорения): НЕ меняет WalkSpeed и не толкает вперёд — просто ловит идеальный тайминг прыжка при приземлении и делает чистые автострейфы A/D (по движению мыши или авто-зигзагом).",
         }, "\n"),
         ["Персонаж и FX (Sandevistan / Стекло)"] = table.concat({
             "• Чамсы на себя (Liquid Glass): настраиваемое жидкое стекло с бликом и 18 пресетами (включая Super Saiyan, Gojo Infinity, Domain, Ultra Instinct).",
@@ -18166,6 +18807,7 @@ do
             "• F3 — включить / выключить скелет",
             "• F4 — включить / выключить мини-радар",
             "• F5 — включить / выключить вид от 3-го лица",
+            "• X / N — полёт (Fly) / NoClip (меняются во вкладке «Мувмент»)",
             "• Вверху этой вкладки есть «Поиск по меню», а в «Настройки UI» — кнопка сброса автозагрузки (Autoload).",
         }, "\n"),
         ["Советы по FPS"] = table.concat({
@@ -18241,6 +18883,10 @@ do
         O.Watermark, O.Keybinds, O.TargetHUD, O.Speedometer, O.SpeedLines, O.DragHUD = false, false, false, false, false, false
         W.Preset, W.SkyPreset, W.Weather = "None", "Auto", "None"
         W.Shaders, W.TimeEnabled, W.FOVEnabled, W.SpeedFOV, W.NoFog, W.AmbientEnabled, W.Grading, W.BloomEnabled = false, false, false, false, false, false, false, false
+        W.Fullbright, W.NoShadows, W.NoEffects, W.ExposureEnabled = false, false, false, false
+        root.Aimbot.SilentAim = false
+        local M = root.Movement
+        M.FlyEnabled, M.SpeedEnabled, M.TPSpeedEnabled, M.NoClip, M.InfJump, M.JumpEnabled, M.GravityEnabled, M.BhopEnabled = false, false, false, false, false, false, false, false
         V.LowHP, V.KillFlash, root.Misc.JoinLeave = false, false, false
         for _, sec in ipairs(DISABLE_SECTIONS) do root[sec].Enabled = false end
         hudState.drag = nil
@@ -18249,6 +18895,7 @@ do
         Fx.clearLocalEffects()
         ThirdPerson.restore()
         Aimbot.cleanup()
+        Movement.cleanup()
         WorldMod.restore()
         restoreTags()
         Aware.cleanup()
@@ -18717,6 +19364,29 @@ do
     if p.World.NoEffects == nil then p.World.NoEffects = false end
     if p.World.ExposureEnabled == nil then p.World.ExposureEnabled = false end
     if type(p.World.Exposure) ~= "number" then p.World.Exposure = 0.30 end
+    if type(p.Movement) ~= "table" then p.Movement = {} end
+    if p.Movement.FlyEnabled == nil then p.Movement.FlyEnabled = false end
+    if not p.Movement.FlyMode or p.Movement.FlyMode == "" then p.Movement.FlyMode = "Физика (Velocity)" end
+    if type(p.Movement.FlySpeed) ~= "number" then p.Movement.FlySpeed = 52 end
+    if p.Movement.FlyNoClip == nil then p.Movement.FlyNoClip = true end
+    if p.Movement.SpeedEnabled == nil then p.Movement.SpeedEnabled = false end
+    if type(p.Movement.SpeedValue) ~= "number" then p.Movement.SpeedValue = 32 end
+    if p.Movement.TPSpeedEnabled == nil then p.Movement.TPSpeedEnabled = false end
+    if type(p.Movement.TPSpeedValue) ~= "number" then p.Movement.TPSpeedValue = 36 end
+    if p.Movement.NoClip == nil then p.Movement.NoClip = false end
+    if p.Movement.InfJump == nil then p.Movement.InfJump = false end
+    if p.Movement.JumpEnabled == nil then p.Movement.JumpEnabled = false end
+    if type(p.Movement.JumpPower) ~= "number" then p.Movement.JumpPower = 75 end
+    if p.Movement.GravityEnabled == nil then p.Movement.GravityEnabled = false end
+    if type(p.Movement.Gravity) ~= "number" then p.Movement.Gravity = 196.2 end
+    if p.Movement.BhopEnabled == nil then p.Movement.BhopEnabled = false end
+    if p.Movement.BhopRequireSpace == nil then p.Movement.BhopRequireSpace = true end
+    if not p.Movement.BhopTiming or p.Movement.BhopTiming == "" then p.Movement.BhopTiming = "Точный (Frame-Perfect)" end
+    if not p.Movement.BhopStrafeMode or p.Movement.BhopStrafeMode == "" then p.Movement.BhopStrafeMode = "По мыши (Mouse Turn)" end
+    if type(p.Movement.BhopStrafeSens) ~= "number" then p.Movement.BhopStrafeSens = 0.008 end
+    if type(p.Movement.BhopZigzagFreq) ~= "number" then p.Movement.BhopZigzagFreq = 3.2 end
+    if type(p.Movement.BhopZigzagTurn) ~= "number" then p.Movement.BhopZigzagTurn = 1.6 end
+    if p.Movement.BhopTapSpace == nil then p.Movement.BhopTapSpace = false end
 end
 end
 
@@ -18751,6 +19421,7 @@ local function cleanup()
 
     Aware.cleanup()
     Aimbot.cleanup()
+    Movement.cleanup()
     ThirdPerson.restore()
     WorldMod.restore()
     if UiBg and UiBg.destroy then UiBg.destroy() end
@@ -18836,6 +19507,14 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
         cfg().Radar.Enabled = not cfg().Radar.Enabled safeSet("RadarOn", cfg().Radar.Enabled)
     elseif matchesBind(input, "KeyTP", "F5") then
         cfg().ThirdPerson.Enabled = not cfg().ThirdPerson.Enabled safeSet("TpOn", cfg().ThirdPerson.Enabled)
+    elseif matchesBind(input, "KeyFly", "X") then
+        local m = cfg().Movement
+        m.FlyEnabled = not m.FlyEnabled
+        safeSet("MovFlyOn", m.FlyEnabled)
+    elseif matchesBind(input, "KeyNoClip", "N") then
+        local m = cfg().Movement
+        m.NoClip = not m.NoClip
+        safeSet("MovNoClipOn", m.NoClip)
     end
 end)
 
@@ -18901,6 +19580,7 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
     GuiOcclude.beginFrame()
 
     run("world", WorldMod.update, dt)
+    run("movement", Movement.update, dt)
     run("third person", ThirdPerson.update)
     run("aimbot", Aimbot.update, dt)
     run("self chams", Fx.updateSelfChams)
@@ -18928,6 +19608,10 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
             local p = cfg()
             if Tabs.ESP and Tabs.ESP.SetActiveDot then Tabs.ESP:SetActiveDot(p.ESP.Enabled) end
             if Tabs.Aimbot and Tabs.Aimbot.SetActiveDot then Tabs.Aimbot:SetActiveDot(p.Aimbot.Enabled or p.Aimbot.SilentAim) end
+            if Tabs.Movement and Tabs.Movement.SetActiveDot then
+                local m = p.Movement
+                Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled)
+            end
             if Tabs.SelfFX and Tabs.SelfFX.SetActiveDot then
                 Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.Afterimage.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled or p.PlayerAura.Enabled or p.Satellites.Enabled or p.JumpRings.Enabled or p.AnimeWings.Enabled)
             end
