@@ -321,9 +321,18 @@ local Profile = {
         TeamCheck = true,
         WallCheck = true,
         SilentAim = false,
+        SilentKeyMode = "Всегда (Always)",
+        SilentFOV = 180,
+        SilentShowFOV = true,
+        SilentFOVColor = Color3.fromRGB(105, 235, 255),
+        SilentTargetPart = "Как в Аимботе",
+        SilentTeamCheck = true,
+        SilentWallCheck = true,
         SilentMethod = "Авто (Все)",
         SilentHitChance = 100,
         SilentAlways = true,
+        SilentAutoFire = false,
+        SilentFireRate = 0.10,
         AutoFire = false,
         FireRate = 0.10,
 
@@ -411,6 +420,10 @@ local Profile = {
         FOVEnabled = false, FOV = 90,
         SpeedFOV = false, SpeedFOVMax = 15, SpeedFOVSens = 1.0,
         NoFog = false,
+        Fullbright = false, FullbrightLevel = 2.0,
+        NoShadows = false,
+        NoEffects = false,
+        ExposureEnabled = false, Exposure = 0.30,
         AmbientEnabled = false,
         Ambient = Color3.fromRGB(100, 110, 135),
         OutdoorAmbient = Color3.fromRGB(130, 140, 165),
@@ -846,9 +859,10 @@ end
 local visIgnore = {}
 
 local rawRayDepth = 0
+local origWsRaycast = workspace and workspace.Raycast
 local function rawRay(origin, dir, params)
     rawRayDepth += 1
-    local ok, res = pcall(workspace.Raycast, workspace, origin, dir, params)
+    local ok, res = pcall(origWsRaycast or workspace.Raycast, workspace, origin, dir, params)
     rawRayDepth -= 1
     return ok and res or nil
 end
@@ -7102,6 +7116,7 @@ end
 local KB_DEFS = {
     { function() return cfg().ESP.Enabled end, "ВХ (ESP)", "KeyESP", "F1" },
     { function() return cfg().Aimbot.Enabled end, "Аимбот", "KeyAim", "LeftShift" },
+    { function() return cfg().Aimbot.SilentAim end, "Silent Aim" },
     { function() return cfg().ESP.Skeleton end, "Скелет", "KeySkel", "F3" },
     { function() return cfg().ESP.Chams end, "Чамсы врагов" },
     { function() return cfg().Afterimage.Enabled end, "Sandevistan" },
@@ -7122,6 +7137,7 @@ local KB_DEFS = {
     { function() return cfg().AnimeWings.Enabled end, "Крылья / Хвосты" },
     { function() return cfg().ParticleTrail.Enabled end, "Ленты (Trail)" },
     { function() return cfg().Overlay.SpeedLines end, "Линии скорости" },
+    { function() return cfg().World.Fullbright end, "Fullbright" },
     { function() return cfg().Objects.Enabled end, "Object ESP" },
 }
 local function updateKeybindsHUD()
@@ -7789,7 +7805,7 @@ local function restoreTags()
 end
 
 local WorldMod = (function()
-local worldOrig = { atm = {} }
+local worldOrig = { atm = {}, postFx = {} }
 local gradeFx, bloomFx, shaderBloomFx, sunRaysFx = nil, nil, nil, nil
 local customSky, customAtm, customClouds = nil, nil, nil
 local weatherPart, weatherEmitter, weatherEmitter2, weatherModeCur = nil, nil, nil, nil
@@ -8074,7 +8090,7 @@ local SHADER_DEFS = {
 }
 
 local lastSkyRef, lastSkyAtmRef, lastCloudsRef, lastSkyMode, lastSkyClouds, lastSkyNoFog = nil, nil, nil, nil, nil, nil
-local lastAtmScan, wasFovEnabled = 0, false
+local lastAtmScan, lastFxScan, wasFovEnabled = 0, 0, false
 
 local function restoreSky()
     if worldOrig.skyRef and worldOrig.skyProps and worldOrig.skyRef.Parent then
@@ -8292,7 +8308,6 @@ local function restoreShaders()
         if worldOrig.shaderSpec ~= nil then Lighting.EnvironmentSpecularScale = worldOrig.shaderSpec end
         if worldOrig.shaderDiff ~= nil then Lighting.EnvironmentDiffuseScale = worldOrig.shaderDiff end
         if worldOrig.shaderSoft ~= nil then Lighting.ShadowSoftness = worldOrig.shaderSoft end
-        if worldOrig.shaderGlob ~= nil then Lighting.GlobalShadows = worldOrig.shaderGlob end
         local terrain = workspace.Terrain
         if terrain then
             if worldOrig.waterRefl ~= nil then terrain.WaterReflectance = worldOrig.waterRefl end
@@ -8300,7 +8315,7 @@ local function restoreShaders()
             if worldOrig.waterWave ~= nil then terrain.WaterWaveSize = worldOrig.waterWave end
         end
     end)
-    worldOrig.shaderSpec, worldOrig.shaderDiff, worldOrig.shaderSoft, worldOrig.shaderGlob = nil, nil, nil, nil
+    worldOrig.shaderSpec, worldOrig.shaderDiff, worldOrig.shaderSoft = nil, nil, nil
     worldOrig.waterRefl, worldOrig.waterTr, worldOrig.waterWave = nil, nil, nil
     if sunRaysFx then sunRaysFx.Enabled = false end
     if shaderBloomFx then shaderBloomFx.Enabled = false end
@@ -8321,14 +8336,12 @@ local function updateShaders(W, cam)
         worldOrig.shaderSpec = Lighting.EnvironmentSpecularScale
         worldOrig.shaderDiff = Lighting.EnvironmentDiffuseScale
         worldOrig.shaderSoft = Lighting.ShadowSoftness
-        worldOrig.shaderGlob = Lighting.GlobalShadows
     end
     local targetSpec = clamp(def.spec * (0.45 + 0.55 * inten), 0, 1)
     local targetDiff = clamp(def.diff * (0.55 + 0.45 * inten), 0, 1)
     if abs(Lighting.EnvironmentSpecularScale - targetSpec) > 0.01 then Lighting.EnvironmentSpecularScale = targetSpec end
     if abs(Lighting.EnvironmentDiffuseScale - targetDiff) > 0.01 then Lighting.EnvironmentDiffuseScale = targetDiff end
     if abs(Lighting.ShadowSoftness - def.soft) > 0.01 then Lighting.ShadowSoftness = def.soft end
-    if not Lighting.GlobalShadows then Lighting.GlobalShadows = true end
 
     local terrain = workspace.Terrain
     if terrain then
@@ -8416,26 +8429,51 @@ local function update(dt)
     local W = cfg().World
     local cam = workspace.CurrentCamera
     local preset = WORLD_PRESETS[W.Preset]
+    local fbOn = (W.Fullbright == true)
+    local fbLvl = clamp(W.FullbrightLevel or 2.0, 1.0, 4.0)
 
     if preset then
-        if worldOrig.brightness == nil then
-            worldOrig.brightness = Lighting.Brightness
-            worldOrig.exposure = Lighting.ExposureCompensation
+        if worldOrig.shiftTop == nil then
             worldOrig.shiftTop = worldOrig.skyShiftTop or Lighting.ColorShift_Top
         end
-        if Lighting.Brightness ~= preset.Brightness then Lighting.Brightness = preset.Brightness end
-        if Lighting.ExposureCompensation ~= preset.Exposure then Lighting.ExposureCompensation = preset.Exposure end
         if Lighting.ColorShift_Top ~= preset.ColorShiftTop then Lighting.ColorShift_Top = preset.ColorShiftTop end
+    elseif worldOrig.shiftTop ~= nil then
+        Lighting.ColorShift_Top = worldOrig.shiftTop
+        worldOrig.shiftTop = nil
+    end
+
+    if fbOn or preset then
+        if worldOrig.brightness == nil then worldOrig.brightness = Lighting.Brightness end
+        local targetBr = fbOn and fbLvl or preset.Brightness
+        if abs(Lighting.Brightness - targetBr) > 0.01 then Lighting.Brightness = targetBr end
     elseif worldOrig.brightness ~= nil then
         Lighting.Brightness = worldOrig.brightness
+        worldOrig.brightness = nil
+    end
+
+    if W.ExposureEnabled or fbOn or preset then
+        if worldOrig.exposure == nil then worldOrig.exposure = Lighting.ExposureCompensation end
+        local targetExp = W.ExposureEnabled and clamp(W.Exposure or 0.30, -2.0, 2.5)
+            or (fbOn and clamp((fbLvl - 1.0) * 0.25, 0, 0.9) or preset.Exposure)
+        if abs(Lighting.ExposureCompensation - targetExp) > 0.01 then Lighting.ExposureCompensation = targetExp end
+    elseif worldOrig.exposure ~= nil then
         Lighting.ExposureCompensation = worldOrig.exposure
-        Lighting.ColorShift_Top = worldOrig.shiftTop
-        worldOrig.brightness, worldOrig.exposure, worldOrig.shiftTop = nil, nil, nil
+        worldOrig.exposure = nil
+    end
+
+    if W.NoShadows or fbOn or W.Shaders then
+        if worldOrig.globalShadows == nil then worldOrig.globalShadows = Lighting.GlobalShadows end
+        local wantShadows = (not W.NoShadows) and (not fbOn) and (W.Shaders == true)
+        if Lighting.GlobalShadows ~= wantShadows then Lighting.GlobalShadows = wantShadows end
+    elseif worldOrig.globalShadows ~= nil then
+        Lighting.GlobalShadows = worldOrig.globalShadows
+        worldOrig.globalShadows = nil
     end
 
     local skyMode = W.SkyPreset == "Auto" and W.Preset or W.SkyPreset
-    if skyMode and skyMode ~= "None" and SKY_DEFS[skyMode] then
-        applySkyPreset(skyMode, W.SkyClouds ~= false, W.NoFog == true, preset ~= nil, W.TimeEnabled == true)
+    local hasSkyPreset = (skyMode and skyMode ~= "None" and SKY_DEFS[skyMode]) ~= nil
+    if hasSkyPreset then
+        applySkyPreset(skyMode, W.SkyClouds ~= false, W.NoFog == true, preset ~= nil, (W.TimeEnabled == true) or fbOn)
     elseif worldOrig.skyProps or worldOrig.skyAtmProps or worldOrig.cloudsProps or worldOrig.skyTime ~= nil or worldOrig.skyShiftTop ~= nil or customSky or customAtm or customClouds then
         restoreSky()
     end
@@ -8449,6 +8487,9 @@ local function update(dt)
     if W.TimeEnabled then
         if worldOrig.time == nil then worldOrig.time = worldOrig.skyTime or Lighting.ClockTime end
         if abs(Lighting.ClockTime - W.Time) > 0.005 then Lighting.ClockTime = W.Time end
+    elseif fbOn and not hasSkyPreset then
+        if worldOrig.time == nil then worldOrig.time = worldOrig.skyTime or Lighting.ClockTime end
+        if abs(Lighting.ClockTime - 14) > 0.05 then Lighting.ClockTime = 14 end
     elseif worldOrig.time ~= nil then
         Lighting.ClockTime = worldOrig.time
         worldOrig.time = nil
@@ -8560,15 +8601,60 @@ local function update(dt)
         table.clear(worldOrig.atm)
     end
 
-    if W.AmbientEnabled then
+    if W.AmbientEnabled or fbOn then
         if worldOrig.ambient == nil then worldOrig.ambient = Lighting.Ambient end
         if worldOrig.outdoor == nil then worldOrig.outdoor = Lighting.OutdoorAmbient end
-        if Lighting.Ambient ~= W.Ambient then Lighting.Ambient = W.Ambient end
-        if Lighting.OutdoorAmbient ~= W.OutdoorAmbient then Lighting.OutdoorAmbient = W.OutdoorAmbient end
+        local ambCol, outCol
+        if W.AmbientEnabled then
+            ambCol, outCol = W.Ambient, W.OutdoorAmbient
+        else
+            local c = clamp(floor(175 + (fbLvl - 1.0) * 26 + 0.5), 175, 255)
+            ambCol = rgb(c, c, c)
+            outCol = ambCol
+        end
+        if Lighting.Ambient ~= ambCol then Lighting.Ambient = ambCol end
+        if Lighting.OutdoorAmbient ~= outCol then Lighting.OutdoorAmbient = outCol end
     elseif worldOrig.ambient ~= nil then
         Lighting.Ambient = worldOrig.ambient
         Lighting.OutdoorAmbient = worldOrig.outdoor
         worldOrig.ambient, worldOrig.outdoor = nil, nil
+    end
+
+    if W.NoEffects then
+        local nowFx = clock()
+        if nowFx - lastFxScan >= 0.5 then
+            lastFxScan = nowFx
+            local function scanFxContainer(container)
+                if not container then return end
+                for _, child in ipairs(container:GetChildren()) do
+                    if child ~= gradeFx and child ~= bloomFx and child ~= shaderBloomFx and child ~= sunRaysFx then
+                        if child:IsA("BlurEffect") or child:IsA("DepthOfFieldEffect") or child:IsA("SunRaysEffect")
+                            or child:IsA("BloomEffect") or child:IsA("ColorCorrectionEffect") then
+                            if worldOrig.postFx[child] == nil then
+                                worldOrig.postFx[child] = child.Enabled
+                            end
+                        end
+                    end
+                end
+            end
+            scanFxContainer(Lighting)
+            scanFxContainer(cam)
+        end
+        for fx in pairs(worldOrig.postFx) do
+            if fx and fx.Parent then
+                if fx.Enabled then fx.Enabled = false end
+            else
+                worldOrig.postFx[fx] = nil
+            end
+        end
+    elseif next(worldOrig.postFx) ~= nil then
+        for fx, wasOn in pairs(worldOrig.postFx) do
+            if fx and fx.Parent then
+                pcall(function() fx.Enabled = wasOn end)
+            end
+        end
+        table.clear(worldOrig.postFx)
+        lastFxScan = 0
     end
 
     if W.Grading then
@@ -8585,7 +8671,7 @@ local function update(dt)
         gradeFx.Enabled = false
     end
 
-    if W.BloomEnabled then
+    if W.BloomEnabled and not W.NoEffects then
         if not bloomFx or not bloomFx.Parent then
             bloomFx = Instance.new("BloomEffect")
             bloomFx.Name = HttpSvc:GenerateGUID(false)
@@ -8605,11 +8691,10 @@ end
 local function restore()
     pcall(function()
         if worldOrig.time ~= nil then Lighting.ClockTime = worldOrig.time end
-        if worldOrig.brightness ~= nil then
-            Lighting.Brightness = worldOrig.brightness
-            Lighting.ExposureCompensation = worldOrig.exposure
-            Lighting.ColorShift_Top = worldOrig.shiftTop
-        end
+        if worldOrig.brightness ~= nil then Lighting.Brightness = worldOrig.brightness end
+        if worldOrig.exposure ~= nil then Lighting.ExposureCompensation = worldOrig.exposure end
+        if worldOrig.shiftTop ~= nil then Lighting.ColorShift_Top = worldOrig.shiftTop end
+        if worldOrig.globalShadows ~= nil then Lighting.GlobalShadows = worldOrig.globalShadows end
         local cam = workspace.CurrentCamera
         if cam then
             if wasFovEnabled and worldOrig.fov ~= nil then
@@ -8629,12 +8714,17 @@ local function restore()
                 atm.Density, atm.Haze, atm.Glare = orig.d, orig.h, orig.g
             end
         end
+        for fx, wasOn in pairs(worldOrig.postFx) do
+            if fx and fx.Parent then
+                fx.Enabled = wasOn
+            end
+        end
     end)
     restoreShaders()
     restoreSky()
     clearWeather()
-    worldOrig = { atm = {} }
-    wasFovEnabled, lastAtmScan = false, 0
+    worldOrig = { atm = {}, postFx = {} }
+    wasFovEnabled, lastAtmScan, lastFxScan = false, 0, 0
     speedFovSmooth, appliedSpeedKick = 0, 0
     if gradeFx then safeDestroy(gradeFx) gradeFx = nil end
     if bloomFx then safeDestroy(bloomFx) bloomFx = nil end
@@ -8771,15 +8861,17 @@ local Aimbot = (function()
     local AIM_BIND_NAME = "GlupostAimActuation"
 
     local aimTarget = nil
-    local fovCircle, targetCircle, tracerLine, predDot, predLine = nil, nil, nil, nil, nil
+    local fovCircle, silentFovCircle, targetCircle, tracerLine, predDot, predLine = nil, nil, nil, nil, nil, nil
     local aimStartTime = 0
     local lastPause = 0
     local driftPhase = 0
     local jitterTime = 0
     local lastFire = 0
+    local lastSilentFire = 0
     local lagUntil = 0
     local nextLagCheck = 0
     local toggleActive = false
+    local silentToggleActive = false
 
     local cursorLocked = false
     local prevMouseBehavior = nil
@@ -8789,9 +8881,12 @@ local Aimbot = (function()
 
     local cachedKeyStr = nil
     local cachedKeyCode = nil
+    local cachedSilentKeyStr = nil
+    local cachedSilentKeyCode = nil
     local remX, remY = 0, 0
     local pendingAimState = nil
     local bindActive = false
+    local silentCfg = {}
     local silentState = {
         active = false,
         dead = false,
@@ -8936,13 +9031,21 @@ local Aimbot = (function()
     local function getFovCenter(cam, A)
         local vp = cam.ViewportSize
         local useMouse = shouldUseMouse(cam, A)
-        if (A.SilentAim or (useMouse and A.AimMode == "Мышь (mousemoverel)")) and UIS.MouseBehavior == Enum.MouseBehavior.Default then
+        if useMouse and A.AimMode == "Мышь (mousemoverel)" and UIS.MouseBehavior == Enum.MouseBehavior.Default then
             return UIS:GetMouseLocation()
         end
         return v2(vp.X * 0.5, vp.Y * 0.5)
     end
 
-    local function isKeyHeld(keyName)
+    local function getSilentFovCenter(cam)
+        if UIS.MouseBehavior == Enum.MouseBehavior.Default then
+            return UIS:GetMouseLocation()
+        end
+        local vp = cam.ViewportSize
+        return v2(vp.X * 0.5, vp.Y * 0.5)
+    end
+
+    local function isKeyHeld(keyName, isSilent)
         if keyName == "MB1" or keyName == "MouseButton1" then
             return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
         elseif keyName == "MB2" or keyName == "MouseButton2" then
@@ -8950,13 +9053,24 @@ local Aimbot = (function()
         elseif keyName == "MB3" or keyName == "MouseButton3" then
             return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton3)
         end
-        if cachedKeyStr ~= keyName then
-            cachedKeyStr = keyName
-            local okK, kc = pcall(function() return Enum.KeyCode[keyName] end)
-            cachedKeyCode = (okK and typeof(kc) == "EnumItem") and kc or nil
-        end
-        if cachedKeyCode then
-            return UIS:IsKeyDown(cachedKeyCode)
+        if isSilent then
+            if cachedSilentKeyStr ~= keyName then
+                cachedSilentKeyStr = keyName
+                local okK, kc = pcall(function() return Enum.KeyCode[keyName] end)
+                cachedSilentKeyCode = (okK and typeof(kc) == "EnumItem") and kc or nil
+            end
+            if cachedSilentKeyCode then
+                return UIS:IsKeyDown(cachedSilentKeyCode)
+            end
+        else
+            if cachedKeyStr ~= keyName then
+                cachedKeyStr = keyName
+                local okK, kc = pcall(function() return Enum.KeyCode[keyName] end)
+                cachedKeyCode = (okK and typeof(kc) == "EnumItem") and kc or nil
+            end
+            if cachedKeyCode then
+                return UIS:IsKeyDown(cachedKeyCode)
+            end
         end
         return false
     end
@@ -8969,7 +9083,19 @@ local Aimbot = (function()
         elseif A.KeyMode == "Переключение (Toggle)" then
             return toggleActive
         end
-        return isKeyHeld(keyName)
+        return isKeyHeld(keyName, false)
+    end
+
+    local function isSilentKeyActive(A)
+        local mode = A.SilentKeyMode or ((A.SilentAlways == false) and "Зажатие (Hold)" or "Всегда (Always)")
+        local o = Library and Library.Options and Library.Options.KeySilent
+        local keyName = (o and type(o.Value) == "string" and o.Value ~= "") and o.Value or "E"
+        if mode == "Всегда (Always)" or keyName == "None" then
+            return true
+        elseif mode == "Переключение (Toggle)" then
+            return silentToggleActive
+        end
+        return isKeyHeld(keyName, true)
     end
 
     local function isAimVisible(cam, char, part, A)
@@ -9079,8 +9205,8 @@ local Aimbot = (function()
         end
     end
 
-    local function closestToFov(cam, A)
-        local center = getFovCenter(cam, A)
+    local function closestToFov(cam, A, overrideCenter)
+        local center = overrideCenter or getFovCenter(cam, A)
         local camPos = cam.CFrame.Position
         local fovRad = clamp(A.FOV or 200, 10, 2000)
         local maxDist = clamp(A.MaxDistance or 1200, 10, 25000)
@@ -9109,6 +9235,16 @@ local Aimbot = (function()
             end
         end
         return best
+    end
+
+    local function pickSilentTarget(cam, A)
+        silentCfg.FOV = A.SilentFOV or 180
+        silentCfg.MaxDistance = A.MaxDistance or 1200
+        local sp = A.SilentTargetPart
+        silentCfg.TargetPart = (sp and sp ~= "Как в Аимботе" and sp ~= "") and sp or A.TargetPart
+        silentCfg.TeamCheck = (A.SilentTeamCheck ~= false)
+        silentCfg.WallCheck = (A.SilentWallCheck ~= false)
+        return closestToFov(cam, silentCfg, getSilentFovCenter(cam))
     end
 
     local function humanizedDirection(camDir, desired, dt, A)
@@ -9273,30 +9409,45 @@ local Aimbot = (function()
 
     local function hideVisuals()
         if fovCircle then fovCircle.Visible = false end
+        if silentFovCircle then silentFovCircle.Visible = false end
         if targetCircle then targetCircle.Visible = false end
         if tracerLine then tracerLine.Visible = false end
         if predDot then predDot.Visible = false end
         if predLine then predLine.Visible = false end
     end
 
-    local function drawVisuals(cam, A)
-        if not A.Enabled then
+    local function drawVisuals(cam, A, visTarget)
+        if not A.Enabled and not A.SilentAim then
             hideVisuals()
             return
         end
         local vp = cam.ViewportSize
         local center = getFovCenter(cam, A)
+        local sCenter = getSilentFovCenter(cam)
 
-        if A.ShowFOV then
+        if A.Enabled and A.ShowFOV then
             if not fovCircle then fovCircle = Drawing.new("Circle") end
             GuiOcclude.setCircle(fovCircle, center, clamp(A.FOV or 200, 10, 2000), 64, false, A.FOVColor, 0.62, 1.5)
         elseif fovCircle then
             fovCircle.Visible = false
         end
 
+        if A.SilentAim and A.SilentShowFOV ~= false then
+            if not silentFovCircle then silentFovCircle = Drawing.new("Circle") end
+            local sCol = A.SilentFOVColor or rgb(105, 235, 255)
+            GuiOcclude.setCircle(silentFovCircle, sCenter, clamp(A.SilentFOV or 180, 10, 2000), 64, false, sCol, 0.68, 1.5)
+        elseif silentFovCircle then
+            silentFovCircle.Visible = false
+        end
+
+        local drawTgt = visTarget
+        if not isPartValid(drawTgt) then
+            drawTgt = isPartValid(aimTarget) and aimTarget or (isPartValid(silentState.target) and silentState.target or nil)
+        end
+
         local targetOn, scr, rawPos = false, nil, nil
-        if isPartValid(aimTarget) then
-            rawPos = partPos(aimTarget)
+        if isPartValid(drawTgt) then
+            rawPos = partPos(drawTgt)
             if A.ShowTarget or A.DrawTracer or A.ShowPredictDot then
                 local sp, on = cam:WorldToViewportPoint(rawPos)
                 if on and sp.Z > 0 then
@@ -9315,7 +9466,7 @@ local Aimbot = (function()
 
         if A.DrawTracer and targetOn then
             if not tracerLine then tracerLine = Drawing.new("Line") end
-            local tStart = A.SilentAim and center or v2(vp.X * 0.5, vp.Y)
+            local tStart = (A.SilentAim and not A.Enabled) and sCenter or v2(vp.X * 0.5, vp.Y)
             GuiOcclude.setLine(tracerLine, tStart, scr, A.TracerColor, 1.2, 0.55)
         elseif tracerLine then
             tracerLine.Visible = false
@@ -9323,7 +9474,7 @@ local Aimbot = (function()
 
         local predShown = false
         if A.ShowPredictDot and rawPos and A.PredictMode ~= "Выкл (Off)" then
-            local predPos = computePredictedPos(aimTarget, cam.CFrame.Position, A, rawPos)
+            local predPos = computePredictedPos(drawTgt, cam.CFrame.Position, A, rawPos)
             if predPos and (predPos - rawPos).Magnitude > 0.16 then
                 local psp, pon = cam:WorldToViewportPoint(predPos)
                 if pon and psp.Z > 0 then
@@ -9358,6 +9509,11 @@ local Aimbot = (function()
         local getRM = getrawmetatable or (g and g.getrawmetatable)
         local setRO = setreadonly or (g and g.setreadonly)
 
+        local origWsRaycast = workspace and workspace.Raycast
+        local origFindRay = workspace and workspace.FindPartOnRay
+        local origFindRayIgnore = workspace and workspace.FindPartOnRayWithIgnoreList
+        local origFindRayWhite = workspace and workspace.FindPartOnRayWithWhitelist
+
         local function refreshMouse()
             if silentState.mouse == nil and LP then
                 local okM, m = pcall(function() return LP:GetMouse() end)
@@ -9386,14 +9542,15 @@ local Aimbot = (function()
         local function isAimRayValid(origin, dir)
             if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return false end
             local mag = dir.Magnitude
-            if mag < 15 then return false end
+            if mag < 0.05 then return false end
             local uDir = dir / mag
             local look = silentState.camLook
-            if uDir.Y < -0.96 and look.Y > -0.75 then return false end
-            if uDir:Dot(look) < -0.25 then return false end
-            if (origin - silentState.camPos).Magnitude <= 85 then return true end
+            local dotLook = uDir.X * look.X + uDir.Y * look.Y + uDir.Z * look.Z
+            if uDir.Y < -0.96 and look.Y > -0.65 and mag <= 14 then return false end
+            if dotLook < -0.55 and mag <= 35 and (origin - silentState.camPos).Magnitude <= 35 then return false end
+            if (origin - silentState.camPos).Magnitude <= 140 then return true end
             local rp = silentState.myRootPos
-            if rp and (origin - rp).Magnitude <= 55 then return true end
+            if rp and (origin - rp).Magnitude <= 100 then return true end
             return false
         end
 
@@ -9406,82 +9563,128 @@ local Aimbot = (function()
             return false
         end
 
+        local wsRaycastProxy = newCC(function(ws, origin, dir, params, ...)
+            if not silentState.dead and not silentState.inHook and silentState.active and rawRayDepth == 0
+                and rawequal(ws, workspace) and not (chkCaller and chkCaller()) then
+                local A = Profile and Profile.Aimbot
+                if A and methodAllows(A, "ray") and isAimRayValid(origin, dir) then
+                    silentState.inHook = true
+                    local tPos = getSilentTargetPos(A)
+                    local okChance = tPos and passesHitChance(A) or false
+                    silentState.inHook = false
+                    if tPos and okChance then
+                        local d = tPos - origin
+                        local targetDist = d.Magnitude
+                        local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(dir, silentState.camLook)
+                        local newDir = u * max(dir.Magnitude, targetDist + 2)
+                        return origWsRaycast(ws, origin, newDir, params, ...)
+                    end
+                end
+            end
+            return origWsRaycast(ws, origin, dir, params, ...)
+        end)
+
+        local function makeFindRayProxy(origFn)
+            return newCC(function(ws, ray, ...)
+                if not silentState.dead and not silentState.inHook and silentState.active and rawRayDepth == 0
+                    and rawequal(ws, workspace) and typeof(ray) == "Ray" and not (chkCaller and chkCaller()) then
+                    local A = Profile and Profile.Aimbot
+                    if A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
+                        silentState.inHook = true
+                        local tPos = getSilentTargetPos(A)
+                        local okChance = tPos and passesHitChance(A) or false
+                        silentState.inHook = false
+                        if tPos and okChance then
+                            local d = tPos - ray.Origin
+                            local targetDist = d.Magnitude
+                            local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
+                            local newRay = Ray.new(ray.Origin, u * max(ray.Direction.Magnitude, targetDist + 2))
+                            return origFn(ws, newRay, ...)
+                        end
+                    end
+                end
+                return origFn(ws, ray, ...)
+            end)
+        end
+        local wsFindRayProxy = origFindRay and makeFindRayProxy(origFindRay) or nil
+        local wsFindRayIgnoreProxy = origFindRayIgnore and makeFindRayProxy(origFindRayIgnore) or nil
+        local wsFindRayWhiteProxy = origFindRayWhite and makeFindRayProxy(origFindRayWhite) or nil
+
         local function makeNamecallWrapper(getOld)
             return newCC(function(self, ...)
                 local oldNC = getOld()
                 if silentState.dead or silentState.inHook or not silentState.active or rawRayDepth > 0 or (chkCaller and chkCaller()) then
                     return oldNC(self, ...)
                 end
+                local isWs = rawequal(self, workspace)
+                local isCam = (not isWs) and silentState.cam ~= nil and rawequal(self, silentState.cam)
+                if not isWs and not isCam then
+                    return oldNC(self, ...)
+                end
                 local m = getNCM and getNCM() or ""
-                if self == workspace then
+                if isWs then
                     if m == "Raycast" or m == "raycast" then
                         local origin, dir, params = ...
-                        silentState.inHook = true
-                        local ok, newDir = pcall(function()
-                            local A = cfg().Aimbot
-                            if not methodAllows(A, "ray") then return nil end
-                            if not isAimRayValid(origin, dir) then return nil end
+                        local A = Profile and Profile.Aimbot
+                        if A and methodAllows(A, "ray") and isAimRayValid(origin, dir) then
+                            silentState.inHook = true
                             local tPos = getSilentTargetPos(A)
-                            if not tPos or not passesHitChance(A) then return nil end
-                            local d = tPos - origin
-                            local targetDist = d.Magnitude
-                            local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(dir, silentState.camLook)
-                            return u * max(dir.Magnitude, targetDist + 2)
-                        end)
-                        silentState.inHook = false
-                        if setNCM then pcall(setNCM, m) end
-                        if ok and newDir then
-                            if select("#", ...) >= 3 then
-                                return oldNC(self, origin, newDir, params)
-                            else
-                                return oldNC(self, origin, newDir)
+                            local okChance = tPos and passesHitChance(A) or false
+                            silentState.inHook = false
+                            if setNCM then setNCM(m) end
+                            if tPos and okChance then
+                                local d = tPos - origin
+                                local targetDist = d.Magnitude
+                                local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(dir, silentState.camLook)
+                                local newDir = u * max(dir.Magnitude, targetDist + 2)
+                                if select("#", ...) >= 3 then
+                                    return oldNC(self, origin, newDir, params)
+                                else
+                                    return oldNC(self, origin, newDir)
+                                end
                             end
                         end
                     elseif m == "FindPartOnRay" or m == "FindPartOnRayWithIgnoreList" or m == "FindPartOnRayWithWhitelist"
                         or m == "findPartOnRay" or m == "findPartOnRayWithIgnoreList" or m == "findPartOnRayWithWhitelist" then
                         local ray = ...
-                        silentState.inHook = true
-                        local ok, newRay = pcall(function()
-                            if typeof(ray) ~= "Ray" then return nil end
-                            local A = cfg().Aimbot
-                            if not methodAllows(A, "ray") then return nil end
-                            if not isAimRayValid(ray.Origin, ray.Direction) then return nil end
+                        local A = Profile and Profile.Aimbot
+                        if typeof(ray) == "Ray" and A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
+                            silentState.inHook = true
                             local tPos = getSilentTargetPos(A)
-                            if not tPos or not passesHitChance(A) then return nil end
-                            local d = tPos - ray.Origin
-                            local targetDist = d.Magnitude
-                            local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
-                            return Ray.new(ray.Origin, u * max(ray.Direction.Magnitude, targetDist + 2))
-                        end)
-                        silentState.inHook = false
-                        if setNCM then pcall(setNCM, m) end
-                        if ok and newRay then
-                            local nArgs = select("#", ...)
-                            local a2, a3, a4 = select(2, ...)
-                            if nArgs >= 4 then
-                                return oldNC(self, newRay, a2, a3, a4)
-                            elseif nArgs == 3 then
-                                return oldNC(self, newRay, a2, a3)
-                            elseif nArgs == 2 then
-                                return oldNC(self, newRay, a2)
-                            else
-                                return oldNC(self, newRay)
+                            local okChance = tPos and passesHitChance(A) or false
+                            silentState.inHook = false
+                            if setNCM then setNCM(m) end
+                            if tPos and okChance then
+                                local d = tPos - ray.Origin
+                                local targetDist = d.Magnitude
+                                local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
+                                local newRay = Ray.new(ray.Origin, u * max(ray.Direction.Magnitude, targetDist + 2))
+                                local nArgs = select("#", ...)
+                                local a2, a3, a4 = select(2, ...)
+                                if nArgs >= 4 then
+                                    return oldNC(self, newRay, a2, a3, a4)
+                                elseif nArgs == 3 then
+                                    return oldNC(self, newRay, a2, a3)
+                                elseif nArgs == 2 then
+                                    return oldNC(self, newRay, a2)
+                                else
+                                    return oldNC(self, newRay)
+                                end
                             end
                         end
                     end
-                elseif self == silentState.cam and (m == "ViewportPointToRay" or m == "ScreenPointToRay" or m == "viewportPointToRay" or m == "screenPointToRay") then
-                    silentState.inHook = true
-                    local okCheck, tPos = pcall(function()
-                        local A = cfg().Aimbot
-                        if not methodAllows(A, "cam") then return nil end
+                elseif isCam and (m == "ViewportPointToRay" or m == "ScreenPointToRay" or m == "viewportPointToRay" or m == "screenPointToRay") then
+                    local A = Profile and Profile.Aimbot
+                    local tPos = nil
+                    if A and methodAllows(A, "cam") then
+                        silentState.inHook = true
                         local p = getSilentTargetPos(A)
-                        if not p or not passesHitChance(A) then return nil end
-                        return p
-                    end)
-                    silentState.inHook = false
-                    if setNCM then pcall(setNCM, m) end
+                        if p and passesHitChance(A) then tPos = p end
+                        silentState.inHook = false
+                    end
+                    if setNCM then setNCM(m) end
                     local origRay = oldNC(self, ...)
-                    if okCheck and tPos and typeof(origRay) == "Ray" then
+                    if tPos and typeof(origRay) == "Ray" then
                         return Ray.new(origRay.Origin, safeUnit(tPos - origRay.Origin, origRay.Direction))
                     end
                     return origRay
@@ -9496,26 +9699,40 @@ local Aimbot = (function()
                 if silentState.dead or silentState.inHook or not silentState.active or rawRayDepth > 0 or (chkCaller and chkCaller()) then
                     return oldIdx(self, key)
                 end
-                if self == silentState.mouse and (key == "Hit" or key == "Target" or key == "UnitRay" or key == "hit" or key == "target" or key == "unitRay") then
-                    silentState.inHook = true
-                    local ok, hasVal, val = pcall(function()
-                        local A = cfg().Aimbot
-                        if not methodAllows(A, "mouse") then return false, nil end
-                        local tPos, tPart = getSilentTargetPos(A)
-                        if not tPos or not passesHitChance(A) then return false, nil end
-                        if key == "Target" or key == "target" then
-                            return true, tPart
-                        elseif key == "Hit" or key == "hit" then
-                            local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
-                            return true, cfNew(tPos, tPos + dir)
-                        else
-                            local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
-                            return true, Ray.new(silentState.camPos, dir)
+                if silentState.mouse ~= nil and rawequal(self, silentState.mouse) then
+                    if key == "Hit" or key == "Target" or key == "UnitRay" or key == "Origin"
+                        or key == "hit" or key == "target" or key == "unitRay" or key == "origin" then
+                        local A = Profile and Profile.Aimbot
+                        if A and methodAllows(A, "mouse") then
+                            silentState.inHook = true
+                            local tPos, tPart = getSilentTargetPos(A)
+                            local okChance = tPos and passesHitChance(A) or false
+                            silentState.inHook = false
+                            if tPos and okChance then
+                                if key == "Target" or key == "target" then
+                                    return tPart
+                                elseif key == "Hit" or key == "hit" then
+                                    local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
+                                    return cfNew(tPos, tPos + dir)
+                                elseif key == "Origin" or key == "origin" then
+                                    local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
+                                    return cfNew(silentState.camPos, silentState.camPos + dir)
+                                else
+                                    local dir = safeUnit(tPos - silentState.camPos, silentState.camLook)
+                                    return Ray.new(silentState.camPos, dir)
+                                end
+                            end
                         end
-                    end)
-                    silentState.inHook = false
-                    if ok and hasVal then
-                        return val
+                    end
+                elseif rawequal(self, workspace) then
+                    if (key == "Raycast" or key == "raycast") and origWsRaycast then
+                        return wsRaycastProxy
+                    elseif (key == "FindPartOnRay" or key == "findPartOnRay") and wsFindRayProxy then
+                        return wsFindRayProxy
+                    elseif (key == "FindPartOnRayWithIgnoreList" or key == "findPartOnRayWithIgnoreList") and wsFindRayIgnoreProxy then
+                        return wsFindRayIgnoreProxy
+                    elseif (key == "FindPartOnRayWithWhitelist" or key == "findPartOnRayWithWhitelist") and wsFindRayWhiteProxy then
+                        return wsFindRayWhiteProxy
                     end
                 end
                 return oldIdx(self, key)
@@ -9635,7 +9852,7 @@ local Aimbot = (function()
         local cam = workspace.CurrentCamera
         if not cam or not st or not isPartValid(st.target) then return end
         local A = cfg().Aimbot
-        if not A.Enabled or A.SilentAim then return end
+        if not A.Enabled then return end
 
         local camCF = cam.CFrame
         local camPos = camCF.Position
@@ -9728,24 +9945,42 @@ local Aimbot = (function()
             return
         end
 
-        if (not A.Enabled) or (A.KeyMode ~= "Переключение (Toggle)") then
+        silentState.cam = cam
+        silentState.gravity = workspace.Gravity or 196.2
+
+        local aimEnabled = (A.Enabled == true)
+        local silentEnabled = (A.SilentAim == true)
+        local anyEnabled = aimEnabled or silentEnabled
+
+        if (not aimEnabled) or (A.KeyMode ~= "Переключение (Toggle)") then
             toggleActive = false
         end
+        local sKeyMode = A.SilentKeyMode or ((A.SilentAlways == false) and "Зажатие (Hold)" or "Всегда (Always)")
+        if (not silentEnabled) or (sKeyMode ~= "Переключение (Toggle)") then
+            silentToggleActive = false
+        end
+
         local menuOpen = (Library and Library._window and Library._window._visible) == true
         local myChar = (LP and getChar(LP)) or (LP and LP.Character)
         local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-        local selfDead = (myHum ~= nil and myHum.Health <= 0)
-        local blocked = (not A.Enabled) or menuOpen or selfDead or (UIS:GetFocusedTextBox() ~= nil) or ((Library and Library._listeningKey) == true)
+        local selfDead = (myHum ~= nil and myHum.MaxHealth > 0 and myHum.Health <= 0)
+        local blocked = (not anyEnabled) or menuOpen or selfDead or (UIS:GetFocusedTextBox() ~= nil) or ((Library and Library._listeningKey) == true)
 
-        if A.Enabled and not menuOpen then
+        if anyEnabled and not menuOpen then
             refreshModuleChars()
         end
 
-        local wantSilent = (A.SilentAim == true)
-        local keyActive = isAimKeyActive(A)
-        local activeCheck = keyActive or (wantSilent and A.SilentAlways ~= false)
+        local aimActive = aimEnabled and (not blocked) and isAimKeyActive(A)
+        local silentActive = silentEnabled and (not blocked) and isSilentKeyActive(A)
 
-        if blocked or not activeCheck then
+        if silentEnabled and not blocked then
+            ensureSilentHooks(true)
+        else
+            silentState.active = false
+            silentState.target = nil
+        end
+
+        if (not aimActive) and (not silentActive) then
             aimTarget = nil
             silentState.active = false
             silentState.target = nil
@@ -9757,42 +9992,75 @@ local Aimbot = (function()
             remX, remY = 0, 0
             setCursorLocked(false, A)
             ensureBound(false)
-            drawVisuals(cam, A)
+            drawVisuals(cam, A, nil)
             return
         end
 
         local nowFrame = clock()
         pollPredPing(nowFrame)
 
-        if wantSilent then
-            ensureSilentHooks(true)
-            ensureBound(false)
-        else
-            silentState.active = false
-            silentState.target = nil
-            ensureBound(true)
-        end
-
         local camCF = cam.CFrame
-        silentState.cam = cam
         silentState.camPos = camCF.Position
         silentState.camLook = camCF.LookVector
-        silentState.gravity = workspace.Gravity or 196.2
         local myRt = myChar and getRootPart(myChar)
         silentState.myRootPos = isPartValid(myRt) and partPos(myRt) or nil
 
+        local trackedThisFrame = nil
+        if silentActive then
+            local newSilent = pickSilentTarget(cam, A)
+            if isPartValid(newSilent) then
+                silentState.target = newSilent
+                silentState.active = true
+                updatePredTrack(newSilent, partPos(newSilent), nowFrame, A)
+                trackedThisFrame = newSilent
+                if A.SilentAutoFire and (nowFrame - lastSilentFire) >= (A.SilentFireRate or 0.1) then
+                    local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+                    if tool then
+                        pcall(function() tool:Activate() end)
+                    else
+                        local m1 = getMouse1Click()
+                        if m1 then pcall(m1) end
+                    end
+                    lastSilentFire = nowFrame
+                end
+            else
+                silentState.active = false
+                silentState.target = nil
+            end
+        else
+            silentState.active = false
+            silentState.target = nil
+        end
+
+        if not aimActive then
+            aimTarget = nil
+            pendingAimState = nil
+            lastPause = 0
+            lagUntil = 0
+            remX, remY = 0, 0
+            setCursorLocked(false, A)
+            ensureBound(false)
+            if not trackedThisFrame then
+                predTrack.part = nil
+                predTrack.lastPos = nil
+            end
+            drawVisuals(cam, A, silentState.target)
+            return
+        end
+
+        ensureBound(true)
         local newTarget = closestToFov(cam, A)
         if not isPartValid(newTarget) then
             aimTarget = nil
-            silentState.active = false
-            silentState.target = nil
-            predTrack.part = nil
-            predTrack.lastPos = nil
             pendingAimState = nil
             lastPause = 0
             remX, remY = 0, 0
             setCursorLocked(false, A)
-            drawVisuals(cam, A)
+            if not trackedThisFrame then
+                predTrack.part = nil
+                predTrack.lastPos = nil
+            end
+            drawVisuals(cam, A, silentState.target)
             return
         end
 
@@ -9803,29 +10071,12 @@ local Aimbot = (function()
             remX, remY = 0, 0
         end
 
-        updatePredTrack(newTarget, partPos(newTarget), nowFrame, A)
-
-        if wantSilent then
-            silentState.target = newTarget
-            silentState.active = true
-            pendingAimState = nil
-            setCursorLocked(false, A)
-            drawVisuals(cam, A)
-            if A.AutoFire and (nowFrame - lastFire) >= (A.FireRate or 0.1) then
-                local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-                if tool then
-                    pcall(function() tool:Activate() end)
-                else
-                    local m1 = getMouse1Click()
-                    if m1 then pcall(m1) end
-                end
-                lastFire = nowFrame
-            end
-            return
+        if trackedThisFrame ~= newTarget then
+            updatePredTrack(newTarget, partPos(newTarget), nowFrame, A)
         end
 
         setCursorLocked(true, A)
-        drawVisuals(cam, A)
+        drawVisuals(cam, A, aimTarget)
 
         local now = nowFrame
         if (now - aimStartTime) * 1000 < (A.DelayMs or 0) then
@@ -9896,6 +10147,10 @@ local Aimbot = (function()
         toggleActive = not toggleActive
     end
 
+    local function toggleSilentState()
+        silentToggleActive = not silentToggleActive
+    end
+
     local function cleanup()
         aimTarget = nil
         silentState.active = false
@@ -9909,9 +10164,11 @@ local Aimbot = (function()
         lagUntil = 0
         remX, remY = 0, 0
         toggleActive = false
+        silentToggleActive = false
         ensureBound(false)
         setCursorLocked(false, cfg().Aimbot)
         safeDestroy(fovCircle); fovCircle = nil
+        safeDestroy(silentFovCircle); silentFovCircle = nil
         safeDestroy(targetCircle); targetCircle = nil
         safeDestroy(tracerLine); tracerLine = nil
         safeDestroy(predDot); predDot = nil
@@ -9924,8 +10181,9 @@ local Aimbot = (function()
     return {
         update = update,
         toggleState = toggleState,
+        toggleSilentState = toggleSilentState,
         cleanup = cleanup,
-        getTarget = function() return aimTarget end,
+        getTarget = function() return aimTarget or silentState.target end,
     }
 end)()
 
@@ -16788,9 +17046,9 @@ do
     CUR_TAB, CUR_GROUP = "Аимбот", "Основные настройки"
     local am = Tabs.Aimbot:AddLeftGroupbox("Основные настройки")
     addToggle(am, "AimOn", "Включить Аимбот", { "Aimbot", "Enabled" },
-        "Главный переключатель наведения на врагов в радиусе FOV.",
+        "Главный переключатель наведения камеры/мыши на врагов в радиусе FOV.",
         function(v)
-            if not v then Aimbot.cleanup() end
+            if not v and not cfg().Aimbot.SilentAim then Aimbot.cleanup() end
         end)
     addDropdown(am, "AimMode", "Метод наведения", { "Aimbot", "AimMode" },
         { "Авто (Auto)", "Мышь (mousemoverel)", "Камера (CFrame)" },
@@ -16813,22 +17071,51 @@ do
         "Не наводится на игроков вашей команды.")
     addToggle(am, "AimWallCheck", "Проверка стен", { "Aimbot", "WallCheck" },
         "Игнорирует врагов за стенами (пробивает стекло/листву, если включено в ВХ).")
-    addToggle(am, "AimSilent", "Silent Aim (сайлент аим)", { "Aimbot", "SilentAim" },
-        "Перенаправляет пули, лучи (Raycast/FindPartOnRay/Camera Ray) и клики мыши (Mouse.Hit/Target) прямо в цель без поворота камеры.")
-    withDep(am, "AimSilent", true, function(d)
-        addToggle(d, "AimSilentAlways", "Всегда активен (без клавиши)", { "Aimbot", "SilentAlways" },
-            "Если включено — Silent Aim работает при любом выстреле внутри круга FOV без зажатия клавиши аимбота.")
-        addDropdown(d, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
-            { "Авто (Все)", "Только Raycast", "Только Mouse (Hit/Target)", "Только Camera Ray" },
-            "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под нужную игру.")
-        addSlider(d, "AimSilentHit", "Шанс попадания (%)", { "Aimbot", "SilentHitChance" }, 10, 100, 0,
-            "Вероятность срабатывания Silent Aim на выстрел (100% — всегда точно в цель).")
-    end)
     addToggle(am, "AimAutoFire", "Авто-выстрел (Auto Fire)", { "Aimbot", "AutoFire" },
         "Автоматически активирует экипированное оружие (Tool:Activate), когда цель захвачена.")
     withDep(am, "AimAutoFire", true, function(d)
         addSlider(d, "AimFireRate", "Интервал огня (сек)", { "Aimbot", "FireRate" }, 0.01, 1.00, 2,
             "Задержка между выстрелами в секундах.")
+    end)
+
+    CUR_GROUP = "Silent Aim (Сайлент)"
+    local sa = Tabs.Aimbot:AddLeftGroupbox("Silent Aim (Сайлент)")
+    addToggle(sa, "AimSilent", "Включить Silent Aim", { "Aimbot", "SilentAim" },
+        "Независимый сайлент-аимбот: перенаправляет пули (Raycast / FindPartOnRay / Camera Ray / Mouse.Hit) прямо в цель без поворота камеры.",
+        function(v)
+            if not v and not cfg().Aimbot.Enabled then Aimbot.cleanup() end
+        end)
+    addDropdown(sa, "AimSilentKeyMode", "Режим активации", { "Aimbot", "SilentKeyMode" },
+        { "Всегда (Always)", "Зажатие (Hold)", "Переключение (Toggle)" },
+        "Всегда — работает на каждом выстреле внутри круга Silent FOV; Зажатие/Переключение — по своей клавише.")
+    sa:AddLabel("Клавиша Silent Aim"):AddKeyPicker("KeySilent", {
+        Default = "E", Mode = "Hold", NoUI = false, Text = "Клавиша Silent Aim",
+    })
+    regSearch("Клавиша Silent Aim (KeySilent)", "Бинд активации Silent Aim в режимах Hold/Toggle")
+    addSlider(sa, "AimSilentFOV", "FOV Silent Aim (px)", { "Aimbot", "SilentFOV" }, 30, 600, 0,
+        "Отдельный радиус захвата целей для Silent Aim в пикселях.")
+    addToggle(sa, "AimSilentShowFOV", "Показывать круг Silent FOV", { "Aimbot", "SilentShowFOV" },
+        "Рисует отдельный круг FOV для Silent Aim.")
+    withDep(sa, "AimSilentShowFOV", true, function(d)
+        addColorPicker(d, "AimSilentFOVCol", "Цвет круга Silent", { "Aimbot", "SilentFOVColor" })
+    end)
+    addDropdown(sa, "AimSilentPart", "Часть тела Silent", { "Aimbot", "SilentTargetPart" },
+        { "Как в Аимботе", "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
+        "Куда направлять пули Silent Aim (или брать настройку из основного Аимбота).")
+    addToggle(sa, "AimSilentTeam", "Проверка команды (Silent)", { "Aimbot", "SilentTeamCheck" },
+        "Не перенаправляет пули в союзников.")
+    addToggle(sa, "AimSilentWall", "Проверка стен (Silent)", { "Aimbot", "SilentWallCheck" },
+        "Не стреляет через непробиваемые стены.")
+    addDropdown(sa, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
+        { "Авто (Все)", "Только Raycast", "Только Camera Ray", "Только Mouse (Hit/Target)" },
+        "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под игру.")
+    addSlider(sa, "AimSilentHit", "Шанс попадания (%)", { "Aimbot", "SilentHitChance" }, 10, 100, 0,
+        "Вероятность срабатывания Silent Aim на выстрел (100% — всегда точно в цель).")
+    addToggle(sa, "AimSilentAutoFire", "Авто-выстрел (Silent)", { "Aimbot", "SilentAutoFire" },
+        "Автоматически стреляет, когда цель находится внутри Silent FOV.")
+    withDep(sa, "AimSilentAutoFire", true, function(d)
+        addSlider(d, "AimSilentFireRate", "Интервал огня Silent (сек)", { "Aimbot", "SilentFireRate" }, 0.01, 1.00, 2,
+            "Задержка между авто-выстрелами Silent Aim в секундах.")
     end)
 
     CUR_GROUP = "Камера и курсор"
@@ -17725,6 +18012,38 @@ do
             "Добавляет объёмные световые лучи (SunRaysEffect) от солнца или луны.")
     end)
 
+    CUR_GROUP = "Fullbright и видимость"
+    local fb = Tabs.World:AddRightGroupbox("Fullbright и видимость")
+    addToggle(fb, "WorldFullbright", "Fullbright (фуллбрайт)", { "World", "Fullbright" },
+        "Максимально осветляет тёмные карты, пещеры и помещения, убирает тёмные тени и ставит ясный свет.")
+    withDep(fb, "WorldFullbright", true, function(d)
+        addSlider(d, "WorldFullbrightLevel", "Яркость Fullbright", { "World", "FullbrightLevel" }, 1.0, 4.0, 1,
+            "Сила освещения в режиме Fullbright (2.0 — комфортный баланс, 3.0–4.0 — для самых тёмных карт).")
+    end)
+    addToggle(fb, "WorldNoShadows", "Убрать тени (No Shadows)", { "World", "NoShadows" },
+        "Отключает глобальные тени (GlobalShadows) для более чёткой картинки и прироста FPS.")
+    addToggle(fb, "WorldNoEffects", "Убрать Blur / DoF / ослепление", { "World", "NoEffects" },
+        "Отключает размытие экрана (Blur), глубину резкости (DepthOfField), слепящие лучи и чужие фильтры игры.")
+    addToggle(fb, "WorldExposureOn", "Своя экспозиция (Exposure)", { "World", "ExposureEnabled" },
+        "Ручная регулировка экспозиции Lighting (можно осветлить или затемнить карту без Fullbright).")
+    withDep(fb, "WorldExposureOn", true, function(d)
+        addSlider(d, "WorldExposure", "Экспозиция", { "World", "Exposure" }, -2.0, 2.5, 2,
+            "Компенсация экспозиции от -2.0 (темнее) до +2.5 (ярче).")
+    end)
+    fb:AddButton({
+        Text = "Макс. видимость (Всё сразу)",
+        Tooltip = "В 1 клик включает Fullbright, Убрать туман, Убрать тени и Убрать Blur/эффекты.",
+        Func = function()
+            local W = cfg().World
+            W.Fullbright = true
+            W.NoFog = true
+            W.NoShadows = true
+            W.NoEffects = true
+            syncUI()
+        end,
+    })
+    regSearch("Макс. видимость (Всё сразу)", "Fullbright + NoFog + NoShadows + NoEffects в один клик")
+
     CUR_GROUP = "Камера и FOV"
     local camGb = Tabs.World:AddRightGroupbox("Камера и угол обзора")
     addToggle(camGb, "FovOn", "Свой FOV (обзор)", { "World", "FOVEnabled" },
@@ -17802,7 +18121,7 @@ do
             "• Активация: включите «Включить Аимбот» и выберите режим клавиши — Зажатие (Hold, по умолчанию LeftShift), Переключение (Toggle) или Всегда.",
             "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
             "• Предикт и Баллистика: Авто-режим сам адаптируется под текущий пинг, скорость/ускорение цели и баллистику; Ручной режим даёт точное значение в секундах (0.000–0.400), множитель Y, учёт дистанции, скорость пули, Drop Comp и резолвер с визуальной точкой предикта.",
-            "• Дополнительно: Silent Aim (реальное перенаправление Raycast/FindPartOnRay/Camera Ray/Mouse.Hit с учётом предикта и шанса попадания), авто-лок в 1-м лице и умная фиксация курсора.",
+            "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, кость, клавиша/авторежим, шанс попадания и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а также авто-лок в 1-м лице и умная фиксация курсора.",
         }, "\n"),
         ["Персонаж и FX (Sandevistan / Стекло)"] = table.concat({
             "• Чамсы на себя (Liquid Glass): настраиваемое жидкое стекло с бликом и 18 пресетами (включая Super Saiyan, Gojo Infinity, Domain, Ultra Instinct).",
@@ -17827,6 +18146,7 @@ do
             "• Кольца шагов: рисует двойную пульсирующую (Pulse) или одиночную (Solid) волну под ногами бегущих и прыгающих врагов.",
         }, "\n"),
         ["Мир, Погода и Speed FOV"] = table.concat({
+            "• Fullbright и видимость: Fullbright с настройкой яркости, «Убрать тени (No Shadows)», «Убрать Blur / DoF / ослепление», своя экспозиция и кнопка «Макс. видимость (Всё сразу)».",
             "• Пресеты атмосферы и Замена неба (Sky): меняют небо, цветную дымку Atmosphere, объёмные облака Clouds, время суток и Bloom.",
             "• Отражения (Шейдеры): 4 режима (RTX Gloss, Wet / Rain, Chrome Mirror, Cinematic) — отражения неба на поверхностях, воде и солнечные лучи.",
             "• Погодные частицы: дождь, снег, CyberDust, Embers, Fireflies, Sakura, MatrixRain, звездопад Starfall и BloodRain.",
@@ -18368,9 +18688,20 @@ do
     end
     if not p.Aimbot.AimMode or p.Aimbot.AimMode == "" then p.Aimbot.AimMode = "Авто (Auto)" end
     if type(p.Aimbot.MouseSens) ~= "number" or p.Aimbot.MouseSens <= 0 then p.Aimbot.MouseSens = 1.00 end
+    if not p.Aimbot.SilentKeyMode or p.Aimbot.SilentKeyMode == "" then
+        p.Aimbot.SilentKeyMode = (p.Aimbot.SilentAlways == false) and "Зажатие (Hold)" or "Всегда (Always)"
+    end
+    if type(p.Aimbot.SilentFOV) ~= "number" then p.Aimbot.SilentFOV = 180 end
+    if p.Aimbot.SilentShowFOV == nil then p.Aimbot.SilentShowFOV = true end
+    if typeof(p.Aimbot.SilentFOVColor) ~= "Color3" then p.Aimbot.SilentFOVColor = rgb(105, 235, 255) end
+    if not p.Aimbot.SilentTargetPart or p.Aimbot.SilentTargetPart == "" then p.Aimbot.SilentTargetPart = "Как в Аимботе" end
+    if p.Aimbot.SilentTeamCheck == nil then p.Aimbot.SilentTeamCheck = true end
+    if p.Aimbot.SilentWallCheck == nil then p.Aimbot.SilentWallCheck = true end
     if not p.Aimbot.SilentMethod or p.Aimbot.SilentMethod == "" then p.Aimbot.SilentMethod = "Авто (Все)" end
     if type(p.Aimbot.SilentHitChance) ~= "number" then p.Aimbot.SilentHitChance = 100 end
     if p.Aimbot.SilentAlways == nil then p.Aimbot.SilentAlways = true end
+    if p.Aimbot.SilentAutoFire == nil then p.Aimbot.SilentAutoFire = false end
+    if type(p.Aimbot.SilentFireRate) ~= "number" then p.Aimbot.SilentFireRate = 0.10 end
     if not p.Aimbot.PredictMode or p.Aimbot.PredictMode == "" then p.Aimbot.PredictMode = "Авто (Auto)" end
     if type(p.Aimbot.AutoPredictScale) ~= "number" or p.Aimbot.AutoPredictScale <= 0 then p.Aimbot.AutoPredictScale = 1.00 end
     if type(p.Aimbot.ManualPredict) ~= "number" then p.Aimbot.ManualPredict = 0.125 end
@@ -18380,6 +18711,12 @@ do
     if type(p.Aimbot.PredictGravity) ~= "number" then p.Aimbot.PredictGravity = 0.00 end
     if p.Aimbot.PredictResolver == nil then p.Aimbot.PredictResolver = true end
     if p.Aimbot.ShowPredictDot == nil then p.Aimbot.ShowPredictDot = true end
+    if p.World.Fullbright == nil then p.World.Fullbright = false end
+    if type(p.World.FullbrightLevel) ~= "number" or p.World.FullbrightLevel < 1 then p.World.FullbrightLevel = 2.0 end
+    if p.World.NoShadows == nil then p.World.NoShadows = false end
+    if p.World.NoEffects == nil then p.World.NoEffects = false end
+    if p.World.ExposureEnabled == nil then p.World.ExposureEnabled = false end
+    if type(p.World.Exposure) ~= "number" then p.World.Exposure = 0.30 end
 end
 end
 
@@ -18467,6 +18804,11 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
     if cfg().Aimbot.Enabled and cfg().Aimbot.KeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) then
         if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeyAim", "LeftShift") then
             Aimbot.toggleState()
+        end
+    end
+    if cfg().Aimbot.SilentAim and cfg().Aimbot.SilentKeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) then
+        if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeySilent", "E") then
+            Aimbot.toggleSilentState()
         end
     end
     if gp then return end
@@ -18585,7 +18927,7 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
             ticks.dot = tDot
             local p = cfg()
             if Tabs.ESP and Tabs.ESP.SetActiveDot then Tabs.ESP:SetActiveDot(p.ESP.Enabled) end
-            if Tabs.Aimbot and Tabs.Aimbot.SetActiveDot then Tabs.Aimbot:SetActiveDot(p.Aimbot.Enabled) end
+            if Tabs.Aimbot and Tabs.Aimbot.SetActiveDot then Tabs.Aimbot:SetActiveDot(p.Aimbot.Enabled or p.Aimbot.SilentAim) end
             if Tabs.SelfFX and Tabs.SelfFX.SetActiveDot then
                 Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.Afterimage.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled or p.PlayerAura.Enabled or p.Satellites.Enabled or p.JumpRings.Enabled or p.AnimeWings.Enabled)
             end
@@ -18597,7 +18939,7 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
             end
             if Tabs.World and Tabs.World.SetActiveDot then
                 local w = p.World
-                Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.Shaders or w.AmbientEnabled or w.Grading or w.BloomEnabled)
+                Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.Shaders or w.AmbientEnabled or w.Grading or w.BloomEnabled)
             end
             if Tabs.Objects and Tabs.Objects.SetActiveDot then Tabs.Objects:SetActiveDot(p.Objects.Enabled) end
         end
