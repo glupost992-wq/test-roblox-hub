@@ -55,7 +55,7 @@ local C = {
     TEXT_INTERVAL     = 0.05,
     POOL_STAT         = 0.5,
     WATERMARK_TICK    = 0.25,
-    MAX_CHAMS         = 28,
+    MAX_CHAMS         = 48,
     HAT_SEGMENTS      = 16,
     RING_SEGMENTS     = 24,
     STEP_SEGMENTS     = 16,
@@ -294,7 +294,7 @@ local Profile = {
         TeamColors = false, HeadDotFilled = true,
         ShowName = true, NamePlate = true, ShowHealth = true, ShowDistance = true, ShowTool = true,
         DamageNumbers = false,
-        TextSize = 13, FontName = "Plex",
+        TextSize = 14, FontName = "UI",
         TextOutline = true, NameYOffset = 0, HealthFormat = "HP", HideDefaultTags = false,
         Skeleton = false, SkeletonThickness = 1, SkeletonOutline = true, SkeletonJoints = true,
         ShowTracer = false, TracerThickness = 1, TracerOrigin = "Bottom",
@@ -317,7 +317,7 @@ local Profile = {
         KeyMode = "Зажатие (Hold)",
         FOV = 200,
         TargetPart = "Head",
-        MaxDistance = 1200,
+        MaxDistance = 2500,
         TeamCheck = true,
         WallCheck = true,
         SilentAim = false,
@@ -326,7 +326,7 @@ local Profile = {
         SilentShowFOV = true,
         SilentFOVColor = Color3.fromRGB(105, 235, 255),
         SilentTargetPart = "Как в Аимботе",
-        SilentMaxDistance = 3500,
+        SilentMaxDistance = 5000,
         SilentTeamCheck = true,
         SilentWallCheck = true,
         SilentWallbang = false,
@@ -384,7 +384,7 @@ local Profile = {
         MouseSens = 1.00,
     },
     Radar = {
-        Enabled = false, Size = 148, Range = 180, Position = "BottomLeft",
+        Enabled = false, Size = 148, Range = 300, Position = "BottomLeft",
         PosX = -1, PosY = -1,
         Opacity = 0.72, DotSize = 3, ShowLookDir = true, Sweep = true,
     },
@@ -471,18 +471,18 @@ local Profile = {
         Color = Color3.fromRGB(95, 225, 255),
     },
     FootstepRings = {
-        Enabled = false, Style = "Pulse", MaxDistance = 110, MaxRings = 10,
+        Enabled = false, Style = "Pulse", MaxDistance = 200, MaxRings = 10,
         MaxRadius = 3.4, Lifetime = 0.58, HideTeammates = true,
         Color = Color3.fromRGB(255, 110, 85),
     },
     Proximity = {
-        Enabled = false, Distance = 90, SoundPreset = "Ping (Classic)",
+        Enabled = false, Distance = 120, SoundPreset = "Ping (Classic)",
         SoundId = "rbxassetid://12221990",
         Volume = 0.7, Cooldown = 2.0, Direction = "Any Direction",
         SpatialSound = true, IgnoreTeammates = true,
     },
     LookingAlert = {
-        Enabled = false, MaxDistance = 300, Angle = 14, Radius = 76, RequireLoS = true,
+        Enabled = false, MaxDistance = 500, Angle = 14, Radius = 76, RequireLoS = true,
         HideTeammates = true, Color = Color3.fromRGB(255, 70, 95),
     },
     PlayerAura = {
@@ -521,10 +521,17 @@ local Profile = {
         FlyBoostMult = 1.8,
         FlySmooth = true,
         SpeedEnabled = false,
-        SpeedMode = "WalkSpeed (Стандарт)",
+        SpeedMode = "Pulse (Обход интервалов)",
         SpeedValue = 32,
+        SpeedSafeMult = 1.34,
+        SpeedPulseOn = 0.11,
+        SpeedPulseOff = 0.24,
+        SpeedAntiRubberband = true,
         TPSpeedEnabled = false,
+        TPSpeedMode = "Плавный (Every Frame)",
         TPSpeedValue = 36,
+        TPSpeedInterval = 0.16,
+        TPSubtractWalk = true,
         TPWallCheck = true,
         NoClip = false,
         InfJump = false,
@@ -539,10 +546,11 @@ local Profile = {
         BhopStrafeSens = 0.008,
         BhopZigzagFreq = 3.2,
         BhopZigzagTurn = 1.6,
-        BhopTapSpace = false,
+        BhopTapSpace = true,
         BhopReleaseW = false,
         BhopEdgeJump = false,
         DashEnabled = false,
+        DashMode = "По WASD",
         DashPower = 68,
         DashCooldown = 0.8,
         ClickTPEnabled = false,
@@ -550,29 +558,24 @@ local Profile = {
         SpiderEnabled = false,
         SpiderSpeed = 32,
         AntiVoid = false,
+        AntiVoidMode = "Умный (Падение + Бездна)",
+        AntiVoidDropDist = 65,
         NoSlowdown = false,
     },
-    DaHood = {
-        ForceHit = false,
+    Combat = {
         AutoClosest = false,
         TargetPart = "Head",
         FOV = 220,
-        ShootInterval = 0.08,
-        MaxDistance = 450,
-        WallCheck = false,
-        KOCheck = true,
-        FFCheck = true,
-        Prefire = false,
+        MaxDistance = 1500,
+        TeamCheck = true,
         Tracer = false,
         TracerColor = Color3.fromRGB(255, 70, 95),
         LookAtTarget = false,
-        AutoStomp = false,
-        AutoGrab = false,
-        GrabCooldown = 0.8,
-        AutoReload = false,
-        AutoFood = false,
-        AutoFoodHP = 60,
-        AntiStomp = false,
+        TargetGlue = false,
+        GlueMaxDist = 250,
+        MeleeBackTP = false,
+        MeleeDistance = 3,
+        MeleeMaxDist = 250,
         DesyncEnabled = false,
         DesyncMode = "Void",
         DesyncToolCheck = false,
@@ -594,22 +597,14 @@ local Profile = {
         StrafeSpeed = 12,
         StrafeDistance = 12,
         StrafeHeight = 4,
-        KnifeEnabled = false,
-        KnifeHitbox = false,
-        KnifeHitboxVis = false,
-        KnifeAutoSwing = false,
-        KnifeGlue = false,
-        KnifePart = "HumanoidRootPart",
-        KnifeDistance = 3,
-        KnifeMaxConn = 120,
     },
     Misc = { JoinLeave = false },
     UI = {
         Theme = "Crimson Eris",
         BgEnabled = true,
         BgId = "https://i0.wp.com/beneaththetangles.com/wp-content/uploads/2022/04/eris-boreas-greyrat-mushoku-tensei-art.jpg?resize=662%2C1024&ssl=1",
-        BgOpacity = 0.68,
-        BgPanelOpacity = 0.72,
+        BgOpacity = 0.72,
+        BgPanelOpacity = 0.68,
         BgScale = "Smart Cover",
         BgAlign = "Верх (Лица)",
         BgZoom = 1.0,
@@ -4611,22 +4606,42 @@ local function castVisible(origin, delta, part)
         pruneSoftIgnore()
     end
     buildVisIgnore()
-    for _ = 1, (smart and 6 or 1) do
-        local res = rawRay(origin, delta, visParams)
-        if not res then return true end
-        local hit = res.Instance
-        if hit:IsDescendantOf(part.Parent) then return true end
-        if not smart or hit:IsA("Terrain") then return false end
-        if hit.Transparency >= 0.3 or not hit.CanCollide then
-            if #softIgnore < 64 then softIgnore[#softIgnore + 1] = hit end
-            visIgnore[#visIgnore + 1] = hit
-            visParams.FilterDescendantsInstances = visIgnore
-        else
-            return false
+    local totalLen = delta.Magnitude
+    if totalLen < 0.001 then return true end
+    local unitDir = delta / totalLen
+    local traveled = 0
+    while traveled < totalLen do
+        local segLen = min(14000, totalLen - traveled)
+        local segOrigin = origin + unitDir * traveled
+        local segDelta = unitDir * segLen
+        local segClear = false
+        for _ = 1, (smart and 6 or 1) do
+            local res = rawRay(segOrigin, segDelta, visParams)
+            if not res then
+                segClear = true
+                break
+            end
+            local hit = res.Instance
+            if hit:IsDescendantOf(part.Parent) then return true end
+            if not smart or hit:IsA("Terrain") then return false end
+            if hit.Transparency >= 0.3 or not hit.CanCollide then
+                if #softIgnore < 64 then softIgnore[#softIgnore + 1] = hit end
+                visIgnore[#visIgnore + 1] = hit
+                visParams.FilterDescendantsInstances = visIgnore
+            else
+                return false
+            end
         end
+        if not segClear then
+            local res = rawRay(segOrigin, segDelta, visParams)
+            if res then
+                if res.Instance:IsDescendantOf(part.Parent) then return true end
+                return false
+            end
+        end
+        traveled += segLen
     end
-    local res = rawRay(origin, delta, visParams)
-    return res == nil or res.Instance:IsDescendantOf(part.Parent)
+    return true
 end
 
 local function isVisibleCached(d, part)
@@ -4639,7 +4654,7 @@ local function isVisibleCached(d, part)
     local delta = part.Position - cameraPos
     local mag = delta.Magnitude
     if mag < 0.001 then d.visible = true return true end
-    if mag > 14500 then d.visible = false return false end
+    if mag > 35000 then d.visible = false return false end
 
     d.visible = castVisible(cameraPos, delta, part)
     return d.visible
@@ -4649,7 +4664,7 @@ local function threatScore(plr, parts, d)
     if not d or not parts then return -1000 end
     local hp, maxHp, alive = Module.getHealth(parts.Character, parts.humanoid)
     if not alive then return -1000 end
-    local head = parts.Head
+    local head = isPartValid(parts.Head) and parts.Head or parts.HumanoidRootPart
     if not isPartValid(head) then return -1000 end
 
     local myRoot = getRootPart(getChar(LP) or LP.Character)
@@ -4806,10 +4821,10 @@ local function drawBox(d, parts, rd)
     end
 
     local lod = e.AdaptiveLOD
-    if h < 4 then
+    if h < 6 then
         local cx, cy = rd.hrpScreen.X, rd.hrpScreen.Y
-        h, w = 4, 4
-        left, right, top, bottom = cx - 2, cx + 2, cy - 2, cy + 2
+        h, w = 6, 6
+        left, right, top, bottom = cx - 3, cx + 3, cy - 3, cy + 3
     end
     rd.bL, rd.bR, rd.bT, rd.bB, rd.bH = left, right, top, bottom, h
     rd.uiL = clamp(left, 10, vp.X - 24)
@@ -5103,7 +5118,7 @@ local function drawHealthBar(d, parts, rd, dt)
     local e = cfg().ESP
     local hp, maxHp, alive, hasHP = Module.getHealth(parts.Character, parts.humanoid)
     local h = rd.bH or 0
-    if not e.HealthBar or not alive or hasHP == false or not rd.bL or (e.AdaptiveLOD and h < 14) then
+    if not e.HealthBar or not alive or hasHP == false or not rd.bL or (e.AdaptiveLOD and h < 6) then
         hideList(d, HP2D_KEYS)
         hideList(d, HP3D_KEYS)
         return
@@ -5241,7 +5256,7 @@ end
 
 local function drawHeadDot(d, parts, rd)
     local e = cfg().ESP
-    if not e.HeadDot or not rd.headDotScreen or not rd.headDotR or (e.AdaptiveLOD and (rd.bH or 0) < 16) then
+    if not e.HeadDot or not rd.headDotScreen or not rd.headDotR or (e.AdaptiveLOD and (rd.bH or 0) < 8) then
         hideKey(d, "headdot") hideKey(d, "headdotring") hideKey(d, "headdotcross")
         return
     end
@@ -5272,7 +5287,7 @@ end
 local function drawLook(d, parts, rd)
     local e = cfg().ESP
     local head = parts.Head
-    if not e.LookLine or not rd.onScreen or not isPartValid(head) or (e.AdaptiveLOD and (rd.bH or 0) < 16) then
+    if not e.LookLine or not rd.onScreen or not isPartValid(head) or (e.AdaptiveLOD and (rd.bH or 0) < 10) then
         hideKey(d, "lookglow") hideKey(d, "look") hideKey(d, "lookdot") hideKey(d, "lookring")
         return
     end
@@ -5353,7 +5368,7 @@ end
 local function drawSkeleton(d, parts, rd)
     local e = cfg().ESP
     local h = rd.bH or 0
-    if not e.Skeleton or not rd.onScreen or (e.AdaptiveLOD and h < 22) then
+    if not e.Skeleton or not rd.onScreen or (e.AdaptiveLOD and h < 12) then
         hideKey(d, "skeletonglow") hideKey(d, "skeleton") hideKey(d, "skeletonbg") hideKey(d, "skeljoints")
         return
     end
@@ -5520,11 +5535,10 @@ local function drawText(d, parts, rd, doText)
 
     local size = e.TextSize
     if lod then
-        if h < 16 then size = max(10, size - 2)
-        elseif h < 28 then size = max(11, size - 1) end
+        if h < 18 then size = max(12, size - 1) end
     end
-    local subSize = max(10, size - 1)
-    local font = FONTS[e.FontName] or 2
+    local subSize = max(12, size - 1)
+    local font = FONTS[e.FontName] or 0
     local alpha = rd.alpha
 
     if doText or not rd._txtReady then
@@ -5571,11 +5585,11 @@ local function drawText(d, parts, rd, doText)
         end
     end
 
-    local showHP = rd._hpStr and (not lod or h >= 18)
-    local showDist = rd._distStr and (not lod or h >= 12 or not rd._nameStr)
-    local showTool = rd._toolStr and (not lod or h >= 24)
+    local showHP = rd._hpStr and (not lod or h >= 8)
+    local showDist = rd._distStr and (not lod or h >= 6 or not rd._nameStr)
+    local showTool = rd._toolStr and (not lod or h >= 16)
     local outline = e.TextOutline
-    local usePlate = e.NamePlate and (not lod or h >= 20)
+    local usePlate = e.NamePlate and (not lod or h >= 12)
 
     local safeL, safeR = rd.uiL or rd.bL, rd.uiR or rd.bR
     local safeT, safeB = rd.uiT or rd.bT, rd.uiB or rd.bB
@@ -5906,7 +5920,7 @@ local function trackDamagePopup(plr, d, parts)
             local t = poolGet("Text")
             pcall(function() t.ZIndex = 7 end)
             t.Center, t.Outline, t.OutlineColor = true, true, BLACK
-            t.Font = FONTS[cfg().ESP.FontName] or 2
+            t.Font = FONTS[cfg().ESP.FontName] or 0
             local baseSz = cfg().ESP.TextSize + (isCrit and 5 or 2)
             t.Size = baseSz
             local jx = (math.random() - 0.5) * 1.4
@@ -5927,7 +5941,7 @@ local function trackDamagePopup(plr, d, parts)
             local delta = partPos(head) - cameraPos
             local dist = delta.Magnitude
             local rd = renderData[plr]
-            local aimed = dist > 0.1 and dist <= 650 and cameraCF.LookVector:Dot(delta.Unit) >= 0.88
+            local aimed = dist > 0.1 and dist <= 5000 and cameraCF.LookVector:Dot(delta.Unit) >= 0.88
             if aimed or (rd and rd.priority) then
                 local now = clock()
                 if cfg().Hitmarker.Enabled then
@@ -6034,7 +6048,7 @@ local function updateDamagePopups()
             if sp.Z > 0.1 then
                 local t = p.text
                 t.Outline, t.OutlineColor = true, BLACK
-                GuiOcclude.setText(t, v2(floor(sp.X + 0.5), floor(sp.Y + 0.5)), p.str, p.baseSize, FONTS[cfg().ESP.FontName] or 2, p.isCrit and rgb(255, 215, 70):Lerp(col, 0.35) or col, 1 - prog * prog, true, true)
+                GuiOcclude.setText(t, v2(floor(sp.X + 0.5), floor(sp.Y + 0.5)), p.str, p.baseSize, FONTS[cfg().ESP.FontName] or 0, p.isCrit and rgb(255, 215, 70):Lerp(col, 0.35) or col, 1 - prog * prog, true, true)
             else
                 p.text.Visible = false
             end
@@ -6306,7 +6320,7 @@ local function updateProximityAlert()
     if not isPartValid(myRoot) or not cam then return end
     local esp = cfg().ESP
     local ignoreTeams = esp.SyncWithESP and esp.HideTeammates or e.IgnoreTeammates
-    local maxDist = clamp(e.Distance, 5, 2000)
+    local maxDist = clamp(e.Distance, 5, 5000)
     local look = myRoot.CFrame.LookVector
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP then
@@ -6364,14 +6378,14 @@ local function updateLookingAlert()
 
     local esp = cfg().ESP
     local hideTeams = esp.SyncWithESP and esp.HideTeammates or L.HideTeammates
-    local maxDist = clamp(L.MaxDistance, 20, 2000)
+    local maxDist = clamp(L.MaxDistance, 20, 5000)
     local cosLimit = math.cos(math.rad(clamp(L.Angle, 3, 45)))
 
     lookAlertCount = 0
     for plr, rd in pairs(renderData) do
         if not (hideTeams and rd.team) and rd.distance and rd.distance <= maxDist then
             local d = playersData[plr]
-            local head = rd.parts and rd.parts.Head
+            local head = rd.parts and (isPartValid(rd.parts.Head) and rd.parts.Head or rd.parts.HumanoidRootPart)
             if d and isPartValid(head) then
                 local hpos = partPos(head)
                 local toMe = cameraPos - hpos
@@ -6461,7 +6475,7 @@ local function updateLookingAlert()
         and string.format("СМОТРИТ: %s (%d ст)", utf8Trunc(nearest.name or "", 14), math.floor(nearest.dist or 0))
         or string.format("НА ВАС СМОТРЯТ: %d (ближ. %s)", count, utf8Trunc(nearest.name or "", 12))
     badge.OutlineColor = BLACK
-    GuiOcclude.setText(badge, Vector2.new(center.X, center.Y - radius - 22), badgeTxt, 12, 2, L.Color, pulse, true, true)
+    GuiOcclude.setText(badge, Vector2.new(center.X, center.Y - radius - 24), badgeTxt, 14, FONTS[cfg().ESP.FontName] or 0, L.Color, pulse, true, true)
 end
 
 local stepState = {}
@@ -6510,7 +6524,7 @@ local function updateFootstepRings()
 
     local esp = cfg().ESP
     local hideTeams = esp.SyncWithESP and esp.HideTeammates or F.HideTeammates
-    local maxDist = clamp(F.MaxDistance, 20, 500)
+    local maxDist = clamp(F.MaxDistance, 20, 1500)
     local maxCount = clamp(floor(F.MaxRings or 10), 4, 24)
     local baseR = clamp(F.MaxRadius or 3.8, 1.5, 10)
     local life = clamp(F.Lifetime or 0.65, 0.2, 1.8)
@@ -6999,7 +7013,7 @@ local function updateSpeedometer()
 
     local lbl = ov("spTxt", "Text", 4)
     lbl.Text = string.format("%d st/s", floor(spd + 0.5))
-    lbl.Size, lbl.Font, lbl.Center, lbl.Outline = 11, 2, true, true
+    lbl.Size, lbl.Font, lbl.Center, lbl.Outline = 13, (FONTS[cfg().ESP.FontName] or 0), true, true
     lbl.Color, lbl.OutlineColor = sandeActive and cyanCol or WHITE, BLACK
     lbl.Position, lbl.Transparency, lbl.Visible = v2(c.X, c.Y + radius + 6), 0.95, true
 end
@@ -7074,12 +7088,13 @@ local function updateWatermark()
     local txt = string.format("glupost %s  |  %d fps%s  |  %d players  |  draw: %d  |  %s",
         VERSION, floor(fps + 0.5), pingPart, #Players:GetPlayers(), poolUsed, os.date("%H:%M:%S"))
 
+    local hudFont = FONTS[cfg().ESP.FontName] or 0
     local bg, bd, line, t = ov("wmBg", "Square", 1), ov("wmBd", "Square", 2), ov("wmLine", "Line", 3), ov("wmT", "Text", 4)
-    t.Text, t.Size, t.Font, t.Outline, t.OutlineColor = txt, 13, 2, true, BLACK
-    t.Color, t.Position, t.Transparency, t.Visible = WHITE, v2(18, 15), 1, true
+    t.Text, t.Size, t.Font, t.Outline, t.OutlineColor = txt, 14, hudFont, true, BLACK
+    t.Color, t.Position, t.Transparency, t.Visible = WHITE, v2(18, 14), 1, true
 
     local okb, bounds = pcall(function() return t.TextBounds end)
-    local boxW, boxH = ((okb and bounds and bounds.X > 0) and bounds.X or (#txt * 7)) + 16, 26
+    local boxW, boxH = ((okb and bounds and bounds.X > 0) and bounds.X or (#txt * 7.6)) + 18, 28
 
     bg.Position, bg.Size, bg.Filled = v2(10, 8), v2(boxW, boxH), true
     bg.Color, bg.Transparency, bg.Visible = rgb(13, 14, 20), 0.82, true
@@ -7112,8 +7127,9 @@ local function updateTargetHUD(dt)
     end
     ovState.th = true
 
+    local hudFont = FONTS[e.FontName] or 0
     local vp = cam.ViewportSize
-    local w, h, x, y = 236, 76
+    local w, h, x, y = 264, 84
     if O.TargetHUDX and O.TargetHUDX >= 0 and O.TargetHUDY and O.TargetHUDY >= 0 then
         x, y = clamp(floor(O.TargetHUDX), 6, max(6, vp.X - w - 6)), clamp(floor(O.TargetHUDY), 6, max(6, vp.Y - h - 6))
     elseif O.TargetHUDPos == "TopCenter" then
@@ -7137,7 +7153,7 @@ local function updateTargetHUD(dt)
             targetHudTrailHP = targetHudTrailHP < targetHudSmoothHP and targetHudSmoothHP
                 or (targetHudTrailHP + (targetHudSmoothHP - targetHudTrailHP) * clamp((dt or 0.016) * 3.2, 0, 1))
         end
-        dispName, isVis, distVal = utf8Trunc(Module.getName(plr, rd.parts.Character), 13), rd.visible, floor(rd.distance or 0)
+        dispName, isVis, distVal = utf8Trunc(Module.getName(plr, rd.parts.Character), 16), rd.visible, floor(rd.distance or 0)
         local myRoot, tRoot = getRootPart(getChar(LP) or (LP and LP.Character)), rd.parts.HumanoidRootPart
         local dy = (isPartValid(myRoot) and isPartValid(tRoot)) and floor(partPos(tRoot).Y - partPos(myRoot).Y + 0.5) or 0
         hTag = dy > 3 and string.format("  +%dY", dy) or (dy < -3 and string.format("  %dY", dy) or "")
@@ -7167,22 +7183,22 @@ local function updateTargetHUD(dt)
     topLine.Color, topLine.Thickness, topLine.Transparency, topLine.Visible = acc, 2, 1, true
 
     local nameLbl = ov("thName", "Text", 4)
-    nameLbl.Text, nameLbl.Size, nameLbl.Font, nameLbl.Center, nameLbl.Outline = dispName, 14, 2, false, true
-    nameLbl.Color, nameLbl.Position, nameLbl.Transparency, nameLbl.Visible = WHITE, v2(x + 10, y + 8), 1, true
+    nameLbl.Text, nameLbl.Size, nameLbl.Font, nameLbl.Center, nameLbl.Outline = dispName, 15, hudFont, false, true
+    nameLbl.Color, nameLbl.Position, nameLbl.Transparency, nameLbl.Visible = WHITE, v2(x + 10, y + 7), 1, true
 
     local visTxt = isVis and "ВИДЕН" or "ЗА СТЕНОЙ"
     local visLbl = ov("thVis", "Text", 4)
-    visLbl.Text, visLbl.Size, visLbl.Font, visLbl.Center, visLbl.Outline = visTxt, 11, 2, false, true
+    visLbl.Text, visLbl.Size, visLbl.Font, visLbl.Center, visLbl.Outline = visTxt, 12, hudFont, false, true
     visLbl.Color = isVis and e.Colors.Visible or e.Colors.Occluded
     local okVb, vBounds = pcall(function() return visLbl.TextBounds end)
-    local visW = (okVb and vBounds and vBounds.X > 0) and vBounds.X or (isVis and 38 or 60)
-    visLbl.Position, visLbl.Transparency, visLbl.Visible = v2(x + w - visW - 10, y + 10), 1, true
+    local visW = (okVb and vBounds and vBounds.X > 0) and vBounds.X or (isVis and 42 or 68)
+    visLbl.Position, visLbl.Transparency, visLbl.Visible = v2(x + w - visW - 10, y + 9), 1, true
 
     local infoLbl = ov("thInfo", "Text", 4)
-    infoLbl.Text, infoLbl.Size, infoLbl.Font, infoLbl.Center, infoLbl.Outline = string.format("%d ст%s  |  %s", distVal, hTag, toolName), 11, 2, false, true
-    infoLbl.Color, infoLbl.Position, infoLbl.Transparency, infoLbl.Visible = GRAY, v2(x + 10, y + 26), 0.9, true
+    infoLbl.Text, infoLbl.Size, infoLbl.Font, infoLbl.Center, infoLbl.Outline = string.format("%d ст%s  |  %s", distVal, hTag, toolName), 12, hudFont, false, true
+    infoLbl.Color, infoLbl.Position, infoLbl.Transparency, infoLbl.Visible = GRAY, v2(x + 10, y + 27), 0.9, true
 
-    local barX, barY, barW, barH = x + 10, y + 47, w - 20, 8
+    local barX, barY, barW, barH = x + 10, y + 50, w - 20, 9
     local hpBg = ov("thHpBg", "Square", 2)
     hpBg.Position, hpBg.Size, hpBg.Filled = v2(barX - 1, barY - 1), v2(barW + 2, barH + 2), true
     hpBg.Color, hpBg.Transparency, hpBg.Visible = BLACK, 0.85, true
@@ -7201,8 +7217,8 @@ local function updateTargetHUD(dt)
 
     local hpPctVal = hasRealTarget and floor(clamp(hpCur / max(hpMax, 1), 0, 1) * 100 + 0.5) or 75
     local hpTxt = ov("thHpTxt", "Text", 5)
-    hpTxt.Text, hpTxt.Size, hpTxt.Font, hpTxt.Center, hpTxt.Outline = (hasRealTarget and not hasHP) and "HP: скрыто игрой" or string.format("%d / %d HP  (%d%%)", hpCur, hpMax, hpPctVal), 11, 2, false, true
-    hpTxt.Color, hpTxt.Position, hpTxt.Transparency, hpTxt.Visible = WHITE, v2(x + 10, y + 58), 0.95, true
+    hpTxt.Text, hpTxt.Size, hpTxt.Font, hpTxt.Center, hpTxt.Outline = (hasRealTarget and not hasHP) and "HP: скрыто игрой" or string.format("%d / %d HP  (%d%%)", hpCur, hpMax, hpPctVal), 12, hudFont, false, true
+    hpTxt.Color, hpTxt.Position, hpTxt.Transparency, hpTxt.Visible = WHITE, v2(x + 10, y + 63), 0.95, true
 end
 
 local kbLastTick = 0
@@ -7246,10 +7262,10 @@ local KB_DEFS = {
     { function() return cfg().Movement.ClickTPEnabled end, "Click TP", "KeyClickTP", "T" },
     { function() return cfg().Movement.SpiderEnabled end, "Spider (Стены)" },
     { function() return cfg().Movement.AntiVoid end, "Anti-Void" },
-    { function() return cfg().DaHood.ForceHit end, "DH ForceHit", "KeyDhForceHit", "H" },
-    { function() return cfg().DaHood.DesyncEnabled end, "DH Desync", "KeyDhDesync", "V" },
-    { function() return cfg().DaHood.StrafeEnabled end, "DH Strafe", "KeyDhStrafe", "J" },
-    { function() return cfg().DaHood.KnifeEnabled end, "DH KnifeBot", "KeyDhKnife", "K" },
+    { function() return cfg().Combat.DesyncEnabled end, "Desync AA", "KeyCmbDesync", "V" },
+    { function() return cfg().Combat.StrafeEnabled end, "Target Strafe", "KeyCmbStrafe", "J" },
+    { function() return cfg().Combat.MeleeBackTP end, "Melee Back-TP", "KeyCmbMelee", "K" },
+    { function() return cfg().Combat.LookAtTarget end, "LookAt Target" },
     { function() return cfg().World.Fullbright end, "Fullbright" },
     { function() return cfg().Objects.Enabled end, "Object ESP" },
 }
@@ -7275,9 +7291,10 @@ local function updateKeybindsHUD()
         end
     end
 
+    local hudFont = FONTS[cfg().ESP.FontName] or 0
     local cam = workspace.CurrentCamera
     local vp = cam and cam.ViewportSize or v2(1920, 1080)
-    local w, h = 186, 24 + n * 16 + (n > 0 and 4 or 0)
+    local w, h = 210, 26 + n * 18 + (n > 0 and 4 or 0)
     local x, y
     if O.KeybindsX and O.KeybindsX >= 0 and O.KeybindsY and O.KeybindsY >= 0 then
         x, y, hudState.kbHeight = clamp(floor(O.KeybindsX), 6, max(6, vp.X - w - 6)), clamp(floor(O.KeybindsY), 6, max(6, vp.Y - h - 6)), 0
@@ -7300,22 +7317,23 @@ local function updateKeybindsHUD()
     top.Color, top.Thickness, top.Transparency, top.Visible = acc, 2, 1, true
 
     local hdr = ov("kbHdr", "Text", 4)
-    hdr.Text, hdr.Size, hdr.Font, hdr.Center, hdr.Outline = "АКТИВНЫЕ МОДУЛИ", 12, 2, false, true
+    hdr.Text, hdr.Size, hdr.Font, hdr.Center, hdr.Outline = "АКТИВНЫЕ МОДУЛИ", 13, hudFont, false, true
     hdr.Color, hdr.Position, hdr.Transparency, hdr.Visible = WHITE, v2(x + 8, y + 5), 1, true
 
     for i = 1, n do
-        local ry = y + 23 + (i - 1) * 16
+        local ry = y + 25 + (i - 1) * 18
         local l = ov(KB_L[i], "Text", 4)
-        l.Text, l.Size, l.Font, l.Center, l.Outline = kbLabels[i], 12, 2, false, true
+        l.Text, l.Size, l.Font, l.Center, l.Outline = kbLabels[i], 13, hudFont, false, true
         l.Color, l.Position, l.Transparency, l.Visible = GRAY, v2(x + 8, ry), 1, true
 
         local v, tag = ov(KB_R[i], "Text", 4), kbTags[i]
-        v.Text, v.Size, v.Font, v.Center, v.Outline = tag, 11, 2, false, true
-        local tw = kbWidthCache[tag]
+        v.Text, v.Size, v.Font, v.Center, v.Outline = tag, 12, hudFont, false, true
+        local cKey = tostring(hudFont) .. ":" .. tag
+        local tw = kbWidthCache[cKey]
         if not tw then
             local okb, bounds = pcall(function() return v.TextBounds end)
-            tw = (okb and bounds and bounds.X > 0) and floor(bounds.X + 0.5) or floor(#tag * 6.2 + 0.5)
-            if okb and bounds and bounds.X > 0 then kbWidthCache[tag] = tw end
+            tw = (okb and bounds and bounds.X > 0) and floor(bounds.X + 0.5) or floor(#tag * 7.2 + 0.5)
+            if okb and bounds and bounds.X > 0 then kbWidthCache[cKey] = tw end
         end
         v.Color, v.Position, v.Transparency, v.Visible = acc, v2(x + w - 8 - tw, ry + 1), 1, true
     end
@@ -7352,7 +7370,7 @@ local function validatePlayers()
     if espOn then
         maxTrackDist = e.UnlimitedDistance and math.huge or math.max(maxTrackDist, espMaxDist)
     elseif cfg().Overlay.TargetHUD or cfg().Hitmarker.Enabled or cfg().Hitmarker.KillEffect or cfg().Vignette.KillFlash then
-        maxTrackDist = math.max(maxTrackDist, e.UnlimitedDistance and math.huge or math.max(espMaxDist, 2500))
+        maxTrackDist = math.max(maxTrackDist, e.UnlimitedDistance and math.huge or math.max(espMaxDist, 8000))
     end
     if radarOn then maxTrackDist = math.max(maxTrackDist, radarRange) end
     if lookOn then maxTrackDist = math.max(maxTrackDist, cfg().LookingAlert.MaxDistance) end
@@ -7373,13 +7391,14 @@ local function validatePlayers()
         local team = Module.isEntryTeammate(plr, char)
         local hp, maxHp, alive, hasHP = Module.getHealth(char, hum)
         local active = Module.isEntryActive(plr, parts)
-        local trackable = active and isPartValid(hrp) and isPartValid(head)
+        local activePart = isPartValid(hrp) and hrp or (isPartValid(head) and head or nil)
+        local trackable = active and activePart ~= nil
             and char and char.Parent
             and not (strictHideTeams and team)
 
         local dist = 0
         if trackable then
-            dist = (cameraPos - hrp.Position).Magnitude
+            dist = (cameraPos - activePart.Position).Magnitude
             if dist > maxTrackDist then trackable = false end
         end
 
@@ -7425,7 +7444,8 @@ local function validatePlayers()
             end
             rd.inEsp = espOn and not (e.HideTeammates and team) and dist <= espMaxDist and dist >= e.MinDistance
             rd.inRadar = radarOn and not (e.HideTeammates and team) and dist <= radarRange
-            rd.visible = needVis and isVisibleCached(d, head) or false
+            local visPart = isPartValid(head) and head or activePart
+            rd.visible = needVis and isVisibleCached(d, visPart) or false
             rd.alpha = (espOn and e.DistanceFade) and (1 - 0.65 * clamp(dist / espNormDist, 0, 1)) or 1
             if not rd.inEsp then rd.priority = false end
             renderData[plr] = rd
@@ -7444,7 +7464,7 @@ local function validatePlayers()
     local vp = cam.ViewportSize
     local center = vp / 2
     local best, bestScore = nil, -math.huge
-    local prioNormDist = espOn and espNormDist or math.max(espNormDist, 2500)
+    local prioNormDist = espOn and espNormDist or math.max(espNormDist, 8000)
     for plr, rd in pairs(renderData) do
         local distOk = not espOn or (rd.distance <= espMaxDist and rd.distance >= e.MinDistance)
         if not (e.HideTeammates and rd.team) and distOk then
@@ -7515,8 +7535,10 @@ local function projectPlayers()
         else
             local parts = rd.parts
             local hrp, head = parts.HumanoidRootPart, parts.Head
-            if isPartValid(hrp) and isPartValid(head) then
-                local hpos, rpos = partPos(head), partPos(hrp)
+            local hasHrp, hasHead = isPartValid(hrp), isPartValid(head)
+            if hasHrp or hasHead then
+                local rpos = hasHrp and partPos(hrp) or (partPos(head) - v3(0, 1.5, 0))
+                local hpos = hasHead and partPos(head) or (rpos + v3(0, 1.5, 0))
                 local topW, botW = hpos + v3(0, 0.55, 0), rpos - v3(0, 3.0, 0)
                 local rA = camCF:PointToObjectSpace(topW)
                 local rB = camCF:PointToObjectSpace(botW)
@@ -7545,7 +7567,7 @@ local function projectPlayers()
                     local minSY = min(rd.headScreen.Y, rd.legScreen.Y, rd.hrpScreen.Y)
                     local maxSY = max(rd.headScreen.Y, rd.legScreen.Y, rd.hrpScreen.Y)
                     rd.onScreen = maxSX > -m and minSX < vp.X + m and maxSY > -m and minSY < vp.Y + m
-                    if wantDot and rd.onScreen then
+                    if wantDot and rd.onScreen and hasHead then
                         local hd = cam:WorldToViewportPoint(hpos)
                         if hd.Z > 0.25 then
                             rd.headDotScreen = v2(hd.X, hd.Y)
@@ -7555,7 +7577,7 @@ local function projectPlayers()
                             rd.headDotR = clamp(abs(a.Y - b.Y) / 2, 2, 24)
                         end
                     end
-                    if dyn and rd.onScreen and rd.distance <= 400 then
+                    if dyn and rd.onScreen and rd.distance <= 1200 then
                         rd.dynL, rd.dynR, rd.dynT, rd.dynB = dynamicBounds(cam, parts)
                     end
                 else
@@ -7779,13 +7801,13 @@ local function scanObjects()
                     if part then
                         n += 1
                         found[n] = { part = part, text = inst.Name, dist = (part.Position - cameraPos).Magnitude }
-                        if n >= 3000 then break end
+                        if n >= 5000 then break end
                     end
                 end
             end
         end)
         table.sort(found, sortObjDist)
-        for i = #found, 301, -1 do found[i] = nil end
+        for i = #found, 501, -1 do found[i] = nil end
     end
     if not isUnloaded then
         state.list = found
@@ -7810,7 +7832,7 @@ local function drawObject(idx, pos, text, color, dist)
 
     local t = D.text
     local objTxt = O.ShowDistance and string.format("%s [%d]", text, math.floor(dist)) or text
-    GuiOcclude.setText(t, Vector2.new(math.floor(sp.X + 0.5), math.floor(sp.Y - e.TextSize - 2 + 0.5)), objTxt, e.TextSize, FONTS[e.FontName] or 2, color, 1, e.TextOutline, true)
+    GuiOcclude.setText(t, Vector2.new(math.floor(sp.X + 0.5), math.floor(sp.Y - e.TextSize - 2 + 0.5)), objTxt, e.TextSize, FONTS[e.FontName] or 0, color, 1, e.TextOutline, true)
 
     local l = D.line
     if O.ShowTracer then
@@ -8983,6 +9005,8 @@ local Aimbot = (function()
     local lastSilentFire = 0
     local lagUntil = 0
     local nextLagCheck = 0
+    local overshootUntil = 0
+    local errAngleVal, errUntil, nextErrRoll = 0, 0, 0
     local toggleActive = false
     local silentToggleActive = false
 
@@ -9056,14 +9080,17 @@ local Aimbot = (function()
         if not (tool and tool.Parent and entry) then return end
         for valObj, info in pairs(entry.values) do
             if valObj and valObj.Parent then
+                local isInt = valObj:IsA("IntValue")
                 if info.kind == "auto" then
                     if valObj.Value ~= true then pcall(function() valObj.Value = true end) end
                 elseif info.kind == "delay" then
                     local tgt = max(0.008, info.orig / mult)
-                    if abs(valObj.Value - tgt) > 0.001 then pcall(function() valObj.Value = tgt end) end
+                    if isInt then tgt = floor(tgt + 0.5) end
+                    if abs(valObj.Value - tgt) > (isInt and 0 or 0.001) then pcall(function() valObj.Value = tgt end) end
                 elseif info.kind == "rate" then
                     local tgt = min(12000, info.orig * mult)
-                    if abs(valObj.Value - tgt) > 0.05 then pcall(function() valObj.Value = tgt end) end
+                    if isInt then tgt = max(1, floor(tgt + 0.5)) end
+                    if abs(valObj.Value - tgt) > (isInt and 0 or 0.05) then pcall(function() valObj.Value = tgt end) end
                 end
             end
         end
@@ -9174,16 +9201,19 @@ local Aimbot = (function()
         table.clear(rapidPatched)
         rapidLastMult = nil
     end
-    local predTrack = {
-        part = nil,
-        lastPos = nil,
-        lastTime = 0,
-        smoothVel = v3(0, 0, 0),
-        prevVel = v3(0, 0, 0),
-        accel = v3(0, 0, 0),
-        pingMs = 60,
-        lastPingPoll = 0,
-    }
+    local pingState = { pingMs = 60, lastPoll = 0 }
+    local function newPredTracker()
+        return {
+            part = nil,
+            lastPos = nil,
+            lastTime = 0,
+            smoothVel = v3(0, 0, 0),
+            prevVel = v3(0, 0, 0),
+            accel = v3(0, 0, 0),
+        }
+    end
+    local aimPredTrack = newPredTracker()
+    local silentPredTrack = newPredTracker()
 
     local function getMouseMoveRel()
         local g = getgenv_()
@@ -9381,21 +9411,40 @@ local Aimbot = (function()
             if ign then visIgnore[#visIgnore + 1] = ign end
         end
         visParams.FilterDescendantsInstances = visIgnore
-        for _ = 1, (smart and 16 or 1) do
-            local hit = rawRay(origin, delta, visParams)
-            if not hit then return true end
-            local inst = hit.Instance
-            if inst:IsDescendantOf(char) then return true end
-            if not smart or inst:IsA("Terrain") then return false end
-            if inst.Transparency >= 0.3 or not inst.CanCollide then
-                visIgnore[#visIgnore + 1] = inst
-                visParams.FilterDescendantsInstances = visIgnore
-            else
-                return false
+        local totalLen = delta.Magnitude
+        local unitDir = delta / totalLen
+        local traveled = 0
+        while traveled < totalLen do
+            local segLen = min(14000, totalLen - traveled)
+            local segOrigin = origin + unitDir * traveled
+            local segDelta = unitDir * segLen
+            local segClear = false
+            for _ = 1, (smart and 16 or 1) do
+                local hit = rawRay(segOrigin, segDelta, visParams)
+                if not hit then
+                    segClear = true
+                    break
+                end
+                local inst = hit.Instance
+                if inst:IsDescendantOf(char) then return true end
+                if not smart or inst:IsA("Terrain") then return false end
+                if inst.Transparency >= 0.3 or not inst.CanCollide then
+                    visIgnore[#visIgnore + 1] = inst
+                    visParams.FilterDescendantsInstances = visIgnore
+                else
+                    return false
+                end
             end
+            if not segClear then
+                local finalHit = rawRay(segOrigin, segDelta, visParams)
+                if finalHit then
+                    if finalHit.Instance:IsDescendantOf(char) then return true end
+                    return false
+                end
+            end
+            traveled += segLen
         end
-        local finalHit = rawRay(origin, delta, visParams)
-        return finalHit == nil or finalHit.Instance:IsDescendantOf(char)
+        return true
     end
 
     local function findNamedPart(char, partName)
@@ -9476,7 +9525,7 @@ local Aimbot = (function()
         local center = overrideCenter or getFovCenter(cam, A)
         local camPos = cam.CFrame.Position
         local fovRad = clamp(A.FOV or 200, 10, 2000)
-        local maxDist = clamp(A.MaxDistance or 1200, 10, 25000)
+        local maxDist = clamp(A.MaxDistance or 2500, 10, 25000)
         local best, bestDist = nil, math.huge
 
         local seenPlrs = {}
@@ -9506,7 +9555,7 @@ local Aimbot = (function()
 
     local function pickSilentTarget(cam, A)
         silentCfg.FOV = A.SilentFOV or 180
-        silentCfg.MaxDistance = clamp(A.SilentMaxDistance or 3500, 50, 25000)
+        silentCfg.MaxDistance = clamp(A.SilentMaxDistance or 5000, 50, 25000)
         local sp = A.SilentTargetPart
         silentCfg.TargetPart = (sp and sp ~= "Как в Аимботе" and sp ~= "") and sp or A.TargetPart
         silentCfg.TeamCheck = (A.SilentTeamCheck ~= false)
@@ -9514,39 +9563,58 @@ local Aimbot = (function()
         return closestToFov(cam, silentCfg, getSilentFovCenter(cam))
     end
 
-    local function humanizedDirection(camDir, desired, dt, A)
+    local function humanizedDirection(camDir, desired, dt, A, now)
         driftPhase = driftPhase + dt * randRange(0.7, 1.6)
         local right = safeUnit(camDir:Cross(UP_AXIS), FALLBACK_RIGHT)
-        if A.CurveDrift > 0 then
+        if (A.CurveDrift or 0) > 0 then
             desired = safeUnit(desired + right * sin(driftPhase) * math.rad(A.CurveDrift), desired)
         end
 
-        if A.JitterX > 0 or A.JitterY > 0 then
-            jitterTime = jitterTime + dt * (A.JitterFreq or 10)
-            local jx = sin(jitterTime * 2 * math.pi) * math.rad(A.JitterX)
-            local jy = cos(jitterTime * 2 * math.pi) * math.rad(A.JitterY)
+        if (A.JitterFreq or 0) > 0 and ((A.JitterX or 0) > 0 or (A.JitterY or 0) > 0) then
+            jitterTime = jitterTime + dt * A.JitterFreq
+            local jx = sin(jitterTime * 2 * math.pi) * math.rad(A.JitterX or 0)
+            local jy = cos(jitterTime * 2 * math.pi) * math.rad(A.JitterY or 0)
             desired = safeUnit(desired + right * jx + UP_AXIS * jy, desired)
         end
 
-        if A.Overshoot > 0 and math.random() < 0.02 then
-            local swing = desired - camDir
-            if swing.Magnitude > 1e-4 then
-                desired = safeUnit(desired + swing * A.Overshoot, desired)
+        local dtScale = clamp(dt * 60, 0.2, 2.5)
+        if (A.Overshoot or 0) > 0 then
+            if now >= overshootUntil and math.random() < 0.015 * dtScale then
+                overshootUntil = now + 0.09
+            end
+            if now < overshootUntil then
+                local swing = desired - camDir
+                if swing.Magnitude > 1e-4 then
+                    desired = safeUnit(desired + swing * A.Overshoot, desired)
+                end
             end
         end
 
-        if A.ErrorChance > 0 and math.random() < A.ErrorChance then
-            local side2 = safeUnit(desired:Cross(UP_AXIS), right)
-            local errAngle = math.rad(A.ErrorMagnitude * randRange(-1, 1))
-            desired = safeUnit(desired + side2 * sin(errAngle), desired)
+        if (A.ErrorChance or 0) > 0 and (A.ErrorMagnitude or 0) > 0 then
+            if now >= nextErrRoll then
+                nextErrRoll = now + randRange(0.16, 0.30)
+                if math.random() < A.ErrorChance then
+                    errAngleVal = math.rad(A.ErrorMagnitude * randRange(-1, 1))
+                    errUntil = now + randRange(0.12, 0.26)
+                else
+                    errAngleVal = 0
+                    errUntil = 0
+                end
+            end
+            if now < errUntil and errAngleVal ~= 0 then
+                local side2 = safeUnit(desired:Cross(UP_AXIS), right)
+                desired = safeUnit(desired + side2 * sin(errAngleVal), desired)
+            end
+        else
+            errAngleVal, errUntil = 0, 0
         end
 
         return desired
     end
 
     local function pollPredPing(now)
-        if now - predTrack.lastPingPoll < 0.4 then return end
-        predTrack.lastPingPoll = now
+        if now - pingState.lastPoll < 0.4 then return end
+        pingState.lastPoll = now
         local ok1, p1 = pcall(function()
             return StatsSvc.Network.ServerStatsItem["Data Ping"]:GetValue()
         end)
@@ -9557,37 +9625,51 @@ local Aimbot = (function()
         end
         if pMs then
             pMs = clamp(pMs, 5, 600)
-            predTrack.pingMs = predTrack.pingMs + (pMs - predTrack.pingMs) * 0.45
+            pingState.pingMs = pingState.pingMs + (pMs - pingState.pingMs) * 0.45
         end
     end
 
-    local function updatePredTrack(target, curPos, now, A)
+    local function resetPredTracker(tr)
+        tr.part = nil
+        tr.lastPos = nil
+        tr.smoothVel = v3(0, 0, 0)
+        tr.prevVel = v3(0, 0, 0)
+        tr.accel = v3(0, 0, 0)
+    end
+
+    local function updatePredTrack(tr, target, curPos, now, A)
         if not target or not curPos then
-            predTrack.part = nil
-            predTrack.lastPos = nil
+            resetPredTracker(tr)
             return
         end
-        if predTrack.part ~= target or not predTrack.lastPos then
-            predTrack.part = target
-            predTrack.lastPos = curPos
-            predTrack.lastTime = now
+        if tr.part ~= target or not tr.lastPos then
+            tr.part = target
+            tr.lastPos = curPos
+            tr.lastTime = now
             local initVel = target.AssemblyLinearVelocity or target.Velocity or v3(0, 0, 0)
             if initVel.Magnitude > 140 then initVel = v3(0, 0, 0) end
-            predTrack.smoothVel = initVel
-            predTrack.prevVel = initVel
-            predTrack.accel = v3(0, 0, 0)
+            tr.smoothVel = initVel
+            tr.prevVel = initVel
+            tr.accel = v3(0, 0, 0)
             return
         end
-        local el = now - predTrack.lastTime
+        local el = now - tr.lastTime
         if el < 0.004 then return end
         if el > 0.35 then
-            predTrack.lastPos = curPos
-            predTrack.lastTime = now
-            predTrack.accel = v3(0, 0, 0)
+            tr.lastPos = curPos
+            tr.lastTime = now
+            tr.accel = v3(0, 0, 0)
             return
         end
-        local derivedVel = (curPos - predTrack.lastPos) / el
+        local derivedVel = (curPos - tr.lastPos) / el
         local rawVel = target.AssemblyLinearVelocity or target.Velocity or derivedVel
+        if derivedVel.Magnitude > 165 then
+            -- Target teleported / desync-flicked this frame: avoid poisoning smoothed velocity
+            tr.lastPos = curPos
+            tr.lastTime = now
+            tr.accel = v3(0, 0, 0)
+            return
+        end
         local chosenVel
         if A and A.PredictResolver ~= false then
             if rawVel.Magnitude > 140 or (rawVel.Magnitude > 28 and (rawVel - derivedVel).Magnitude > max(35, derivedVel.Magnitude * 1.4)) then
@@ -9599,34 +9681,39 @@ local Aimbot = (function()
             chosenVel = rawVel
         end
         local alpha = (chosenVel.Magnitude < 1.2) and clamp(el * 28, 0.35, 1) or clamp(el * 18, 0.15, 0.75)
-        local newSmooth = predTrack.smoothVel:Lerp(chosenVel, alpha)
-        local rawAccel = (newSmooth - predTrack.prevVel) / el
+        local newSmooth = tr.smoothVel:Lerp(chosenVel, alpha)
+        local rawAccel = (newSmooth - tr.prevVel) / el
         local clAccel = v3(clamp(rawAccel.X, -80, 80), clamp(rawAccel.Y, -120, 120), clamp(rawAccel.Z, -80, 80))
-        predTrack.accel = predTrack.accel:Lerp(clAccel, clamp(el * 10, 0.1, 0.5))
-        predTrack.prevVel = predTrack.smoothVel
-        predTrack.smoothVel = newSmooth
-        predTrack.lastPos = curPos
-        predTrack.lastTime = now
+        tr.accel = tr.accel:Lerp(clAccel, clamp(el * 10, 0.1, 0.5))
+        tr.prevVel = tr.smoothVel
+        tr.smoothVel = newSmooth
+        tr.lastPos = curPos
+        tr.lastTime = now
     end
 
-    local function computePredictedPos(part, originPos, A, basePos)
+    local function computePredictedPos(part, originPos, A, basePos, tr)
         if not part or not basePos then return basePos end
         local mode = (A and A.PredictMode) or "Авто (Auto)"
-        if mode == "Выкл (Off)" then
+        local bSpeed = (A and A.BulletSpeed) or 0
+        if mode == "Выкл (Off)" and bSpeed <= 10 then
             return basePos
         end
 
         local vel
         local accel = v3(0, 0, 0)
-        if predTrack.part == part then
-            vel = predTrack.smoothVel
-            accel = predTrack.accel
+        local activeTr = tr or aimPredTrack
+        if activeTr and activeTr.part == part then
+            vel = activeTr.smoothVel
+            accel = activeTr.accel
+        elseif silentPredTrack.part == part then
+            vel = silentPredTrack.smoothVel
+            accel = silentPredTrack.accel
         else
             vel = part.AssemblyLinearVelocity or part.Velocity or v3(0, 0, 0)
+            if vel.Magnitude > 165 then vel = v3(0, 0, 0) end
         end
 
         local dist = (basePos - originPos).Magnitude
-        local bSpeed = (A and A.BulletSpeed) or 0
         local tProj = 0
         if bSpeed > 10 then
             tProj = dist / bSpeed
@@ -9639,11 +9726,11 @@ local Aimbot = (function()
 
         local tPing = 0
         if mode == "Авто (Auto)" then
-            local pingMs = clamp(predTrack.pingMs or 60, 5, 500)
-            local distBias = (bSpeed <= 10) and clamp(dist / 3500, 0, 0.045) or 0
+            local pingMs = clamp(pingState.pingMs or 60, 5, 500)
+            local distBias = (bSpeed <= 10) and clamp(dist / 3000, 0, 0.085) or clamp(dist / 8000, 0, 0.035)
             local autoBase = 0.078 + pingMs * 0.00052 + distBias
             tPing = autoBase * clamp((A and A.AutoPredictScale) or 1.0, 0.10, 2.50)
-        else
+        elseif mode == "Ручной (Manual)" then
             local manualBase = clamp((A and A.ManualPredict) or 0.125, 0, 0.600)
             local distAdd = ((A and A.PredictDistScale) or 0) > 0 and (dist / 1000) * 0.045 * A.PredictDistScale or 0
             tPing = manualBase + distAdd
@@ -9654,7 +9741,7 @@ local Aimbot = (function()
         local tY = tTotal * yMult
 
         local leadX, leadY, leadZ = 0, 0, 0
-        if vel.Magnitude >= 1.1 then
+        if vel.Magnitude >= 1.1 and tTotal > 0 then
             local t2 = tTotal * tTotal * 0.35
             local ty2 = tY * tY * 0.35
             leadX = vel.X * tTotal + 0.5 * accel.X * t2
@@ -9663,8 +9750,8 @@ local Aimbot = (function()
         end
 
         local leadVec = v3(leadX, leadY, leadZ)
-        if leadVec.Magnitude > 160 then
-            leadVec = leadVec.Unit * 160
+        if leadVec.Magnitude > 300 then
+            leadVec = leadVec.Unit * 300
         end
 
         local dropY = 0
@@ -9743,8 +9830,9 @@ local Aimbot = (function()
         end
 
         local predShown = false
-        if A.ShowPredictDot and rawPos and A.PredictMode ~= "Выкл (Off)" then
-            local predPos = computePredictedPos(drawTgt, cam.CFrame.Position, A, rawPos)
+        if A.ShowPredictDot and rawPos and (A.PredictMode ~= "Выкл (Off)" or (A.BulletSpeed or 0) > 10) then
+            local tr = (drawTgt == silentState.target) and silentPredTrack or aimPredTrack
+            local predPos = computePredictedPos(drawTgt, cam.CFrame.Position, A, rawPos, tr)
             if predPos and (predPos - rawPos).Magnitude > 0.16 then
                 local psp, pon = cam:WorldToViewportPoint(predPos)
                 if pon and psp.Z > 0 then
@@ -9808,7 +9896,7 @@ local Aimbot = (function()
             if not t or t.Parent == nil then return nil, nil, nil end
             local orig = refOrigin or silentState.camPos
             local char = t:FindFirstAncestorOfClass("Model")
-            return computePredictedPos(t, orig, A, t.Position), t, char
+            return computePredictedPos(t, orig, A, t.Position, silentPredTrack), t, char
         end
 
         local function isAimRayValid(origin, dir)
@@ -9820,9 +9908,9 @@ local Aimbot = (function()
             local dotLook = uDir.X * look.X + uDir.Y * look.Y + uDir.Z * look.Z
             if uDir.Y < -0.92 and look.Y > -0.60 and mag <= 20 then return false end
             if dotLook < -0.55 and mag <= 35 and (origin - silentState.camPos).Magnitude <= 35 then return false end
-            if (origin - silentState.camPos).Magnitude <= 180 then return true end
+            if (origin - silentState.camPos).Magnitude <= 260 then return true end
             local rp = silentState.myRootPos
-            if rp and (origin - rp).Magnitude <= 140 then return true end
+            if rp and (origin - rp).Magnitude <= 200 then return true end
             return false
         end
 
@@ -9879,35 +9967,43 @@ local Aimbot = (function()
                 end
                 return res, true
             elseif isWB then
-                local rayLen = min(14990, max(dir.Magnitude, targetDist + 8))
+                local startOff = (targetDist > 14500) and (targetDist - 14000) or 0
+                local castOrigin = (startOff > 0) and (origin + u * startOff) or origin
+                local rayLen = min(14990, max(dir.Magnitude, targetDist - startOff + 16))
                 local p = buildWbParams(params, tPart)
                 if ncMethod and setNCM then setNCM(ncMethod) end
-                local res = castFn(ws, origin, u * rayLen, p)
+                local res = castFn(ws, castOrigin, u * rayLen, p)
                 if res == nil and useSnap then
                     local d2 = rawPos - origin
                     local dist2 = d2.Magnitude
                     local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                    local len2 = min(14990, max(dir.Magnitude, dist2 + 8))
+                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                    local orig2 = (off2 > 0) and (origin + u2 * off2) or origin
+                    local len2 = min(14990, max(dir.Magnitude, dist2 - off2 + 16))
                     if ncMethod and setNCM then setNCM(ncMethod) end
-                    res = castFn(ws, origin, u2 * len2, p)
+                    res = castFn(ws, orig2, u2 * len2, p)
                     if res == nil and targetChar and targetChar ~= tPart then
                         p = buildWbParams(params, targetChar)
                         if ncMethod and setNCM then setNCM(ncMethod) end
-                        res = castFn(ws, origin, u2 * len2, p)
+                        res = castFn(ws, orig2, u2 * len2, p)
                     end
                 end
                 return res, true
             else
-                local rayLen = min(14990, max(dir.Magnitude, targetDist + 8))
+                local startOff = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
+                local castOrigin = (startOff > 0) and (origin + u * startOff) or origin
+                local rayLen = min(14990, max(dir.Magnitude, targetDist - startOff + 16))
                 if ncMethod and setNCM then setNCM(ncMethod) end
-                local res = (params ~= nil) and castFn(ws, origin, u * rayLen, params) or castFn(ws, origin, u * rayLen)
-                if res == nil and useSnap and (rawPos - aimPos).Magnitude > 0.05 then
+                local res = (params ~= nil) and castFn(ws, castOrigin, u * rayLen, params) or castFn(ws, castOrigin, u * rayLen)
+                if res == nil and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
                     local d2 = rawPos - origin
                     local dist2 = d2.Magnitude
                     local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                    local len2 = min(14990, max(dir.Magnitude, dist2 + 8))
+                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                    local orig2 = (off2 > 0) and (origin + u2 * off2) or origin
+                    local len2 = min(14990, max(dir.Magnitude, dist2 - off2 + 16))
                     if ncMethod and setNCM then setNCM(ncMethod) end
-                    local res2 = (params ~= nil) and castFn(ws, origin, u2 * len2, params) or castFn(ws, origin, u2 * len2)
+                    local res2 = (params ~= nil) and castFn(ws, orig2, u2 * len2, params) or castFn(ws, orig2, u2 * len2)
                     if res2 ~= nil then res = res2 end
                 end
                 return res, true
@@ -9952,14 +10048,16 @@ local Aimbot = (function()
                                     local mbOff = clamp(A.SilentMagicDist or 2.5, 0.8, 6.0)
                                     wbRay = Ray.new(rawPos - u * mbOff, u * (mbOff + 6))
                                 else
-                                    wbRay = Ray.new(ray.Origin, u * min(14990, max(ray.Direction.Magnitude, targetDist + 8)))
+                                    local off1 = (targetDist > 14500) and (targetDist - 14000) or 0
+                                    wbRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
                                 end
                                 local hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { tPart })
                                 if not hp and useSnap and not isMB then
                                     local d2 = rawPos - ray.Origin
                                     local dist2 = d2.Magnitude
                                     local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                                    wbRay = Ray.new(ray.Origin, u2 * min(14990, max(ray.Direction.Magnitude, dist2 + 8)))
+                                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                                    wbRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
                                     hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { tPart })
                                 end
                                 if not hp and targetChar and targetChar ~= tPart then
@@ -9967,13 +10065,15 @@ local Aimbot = (function()
                                 end
                                 return hp, hpos, hn, hm
                             else
-                                local newRay = Ray.new(ray.Origin, u * min(14990, max(ray.Direction.Magnitude, targetDist + 8)))
+                                local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
+                                local newRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
                                 local hp, hpos, hn, hm = origFn(ws, newRay, a2, a3, a4, ...)
-                                if not hp and useSnap and (rawPos - aimPos).Magnitude > 0.05 then
+                                if not hp and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
                                     local d2 = rawPos - ray.Origin
                                     local dist2 = d2.Magnitude
                                     local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                                    local snapRay = Ray.new(ray.Origin, u2 * min(14990, max(ray.Direction.Magnitude, dist2 + 8)))
+                                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                                    local snapRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
                                     local hp2, hpos2, hn2, hm2 = origFn(ws, snapRay, a2, a3, a4, ...)
                                     if hp2 then return hp2, hpos2, hn2, hm2 end
                                 end
@@ -9999,55 +10099,6 @@ local Aimbot = (function()
                 local isWs = rawequal(self, workspace)
                 local isCam = (not isWs) and silentState.cam ~= nil and rawequal(self, silentState.cam)
                 if not isWs and not isCam then
-                    if (m == "FireServer" or m == "fireServer") and typeof(self) == "Instance"
-                        and self.ClassName == "RemoteEvent" and self.Name == "MainEvent" then
-                        local evName, shootArgs = ...
-                        local A = Profile and Profile.Aimbot
-                        if A then
-                            if evName == "Shoot" and type(shootArgs) == "table" then
-                                silentState.inHook = true
-                                local tPos, tPart = getSilentTargetPos(A, silentState.camPos)
-                                local okChance = tPos and passesHitChance(A) or false
-                                silentState.inHook = false
-                                if tPart and tPart.Parent and okChance then
-                                    local aimPt = (A.SilentMagicBullet == true) and tPart.Position or (tPos or tPart.Position)
-                                    local hits = shootArgs[1]
-                                    if type(hits) == "table" then
-                                        for i = 1, 5 do
-                                            local entry = hits[i]
-                                            if type(entry) == "table" then
-                                                entry.Instance = tPart
-                                                entry.Position = aimPt
-                                                entry.Normal = aimPt
-                                            end
-                                        end
-                                    end
-                                    local partsTbl = shootArgs[2]
-                                    if type(partsTbl) == "table" then
-                                        for i = 1, 5 do
-                                            local entry = partsTbl[i]
-                                            if type(entry) == "table" then
-                                                entry.thePart = tPart
-                                                entry.theOffset = v3(0, 0, 0)
-                                            end
-                                        end
-                                    end
-                                end
-                                if setNCM then setNCM(m) end
-                            elseif (evName == "UpdateMousePos" or evName == "UpdateMousePosI" or evName == "UpdateMousePosI2" or evName == "MOUSE")
-                                and typeof(shootArgs) == "Vector3" then
-                                silentState.inHook = true
-                                local tPos, tPart = getSilentTargetPos(A, silentState.camPos)
-                                local okChance = tPos and passesHitChance(A) or false
-                                silentState.inHook = false
-                                if setNCM then setNCM(m) end
-                                if tPart and tPart.Parent and okChance then
-                                    local aimPt = (A.SilentMagicBullet == true) and tPart.Position or (tPos or tPart.Position)
-                                    return oldNC(self, evName, aimPt, select(3, ...))
-                                end
-                            end
-                        end
-                    end
                     return oldNC(self, ...)
                 end
                 if isWs then
@@ -10084,14 +10135,16 @@ local Aimbot = (function()
                                         local mbOff = clamp(A.SilentMagicDist or 2.5, 0.8, 6.0)
                                         wbRay = Ray.new(rawPos - u * mbOff, u * (mbOff + 6))
                                     else
-                                        wbRay = Ray.new(ray.Origin, u * min(14990, max(ray.Direction.Magnitude, targetDist + 8)))
+                                        local off1 = (targetDist > 14500) and (targetDist - 14000) or 0
+                                        wbRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
                                     end
                                     local hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { tPart })
                                     if not hp and useSnap and not isMB then
                                         local d2 = rawPos - ray.Origin
                                         local dist2 = d2.Magnitude
                                         local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                                        wbRay = Ray.new(ray.Origin, u2 * min(14990, max(ray.Direction.Magnitude, dist2 + 8)))
+                                        local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                                        wbRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
                                         hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { tPart })
                                     end
                                     if not hp and targetChar and targetChar ~= tPart then
@@ -10101,7 +10154,8 @@ local Aimbot = (function()
                                 end
 
                                 if setNCM then setNCM(m) end
-                                local newRay = Ray.new(ray.Origin, u * min(14990, max(ray.Direction.Magnitude, targetDist + 8)))
+                                local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
+                                local newRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
                                 local nArgs = select("#", ...)
                                 local a2, a3, a4 = select(2, ...)
                                 local hp, hpos, hn, hm
@@ -10114,11 +10168,12 @@ local Aimbot = (function()
                                 else
                                     hp, hpos, hn, hm = oldNC(self, newRay)
                                 end
-                                if not hp and useSnap and (rawPos - aimPos).Magnitude > 0.05 then
+                                if not hp and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
                                     local d2 = rawPos - ray.Origin
                                     local dist2 = d2.Magnitude
                                     local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                                    local snapRay = Ray.new(ray.Origin, u2 * min(14990, max(ray.Direction.Magnitude, dist2 + 8)))
+                                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                                    local snapRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
                                     if setNCM then setNCM(m) end
                                     local hp2, hpos2, hn2, hm2
                                     if nArgs >= 4 then
@@ -10327,26 +10382,27 @@ local Aimbot = (function()
 
         local camCF = cam.CFrame
         local camPos = camCF.Position
-        local targetPos = computePredictedPos(st.target, camPos, A, partPos(st.target))
+        local targetPos = computePredictedPos(st.target, camPos, A, partPos(st.target), aimPredTrack)
 
-        local camDir = camCF.LookVector
-        local desired = safeUnit(targetPos - camPos, camDir)
-        local aimAngle = math.acos(clamp(camDir:Dot(desired), -1, 1))
+        local useMouse, mmr = shouldUseMouse(cam, A)
+        local vp = cam.ViewportSize
+        local freeCursor = (useMouse and mmr ~= nil and UIS.MouseBehavior == Enum.MouseBehavior.Default and A.AimMode == "Мышь (mousemoverel)")
+        local ref = freeCursor and UIS:GetMouseLocation() or v2(vp.X * 0.5, vp.Y * 0.5)
+        local curAimDir = freeCursor and safeUnit(cam:ViewportPointToRay(ref.X, ref.Y).Direction, camCF.LookVector) or camCF.LookVector
+        local desired = safeUnit(targetPos - camPos, curAimDir)
+        local aimAngle = math.acos(clamp(curAimDir:Dot(desired), -1, 1))
         if aimAngle < math.rad(A.Deadzone or 0) then
             remX, remY = 0, 0
             return
         end
 
         local stepDt = st.dt
-        desired = humanizedDirection(camDir, desired, stepDt, A)
+        local nowAct = clock()
+        desired = humanizedDirection(curAimDir, desired, stepDt, A, nowAct)
 
-        local useMouse, mmr = shouldUseMouse(cam, A)
         if useMouse and mmr then
-            local vp = cam.ViewportSize
-            local ref = (UIS.MouseBehavior == Enum.MouseBehavior.Default and A.AimMode == "Мышь (mousemoverel)")
-                and UIS:GetMouseLocation()
-                or v2(vp.X * 0.5, vp.Y * 0.5)
-            local scr, _ = cam:WorldToViewportPoint(camPos + desired * 500)
+            local lookProjDist = clamp((targetPos - camPos).Magnitude, 50, 25000)
+            local scr, _ = cam:WorldToViewportPoint(camPos + desired * lookProjDist)
             local errX, errY
             if scr.Z > 0 then
                 errX = scr.X - ref.X
@@ -10356,15 +10412,14 @@ local Aimbot = (function()
                 errX = rel.X * vp.X * 0.5
                 errY = -rel.Y * vp.Y * 0.5
             end
-            local norm = 1080 / max(vp.Y, 360)
             local speed = clamp(1 - A.Smoothness, 0.01, 1) * A.MaxSpeed
             local sf = (A.AutoFPLock and isFirstPerson(cam))
-                and 0.90
-                or clamp(speed * stepDt * 18, 0.025, 1)
+                and 0.95
+                or ((A.Smoothness <= 0.03) and clamp(speed, 0.45, 1) or clamp(speed * stepDt * 24, 0.03, 1))
             local sens = getMouseSens()
-            local gain = clamp(sf * 0.42 * clamp(A.MouseSens or 1, 0.2, 3) / sens, 0.005, 0.85)
-            local rawDx = clamp(errX * norm * gain, -140, 140)
-            local rawDy = clamp(errY * norm * gain, -140, 140)
+            local gain = clamp(sf * 0.65 * clamp(A.MouseSens or 1, 0.2, 3) / sens, 0.008, 1.0)
+            local rawDx = clamp(errX * gain, -180, 180)
+            local rawDy = clamp(errY * gain, -180, 180)
             remX = remX + rawDx
             remY = remY + rawDy
             local moveX = (remX >= 0) and floor(remX) or math.ceil(remX)
@@ -10379,8 +10434,8 @@ local Aimbot = (function()
             if A.AutoFPLock and isFirstPerson(cam) then
                 cam.CFrame = cfNew(camPos, camPos + desired)
             else
-                local sf = clamp(clamp(1 - A.Smoothness, 0.01, 1) * A.MaxSpeed * stepDt * 15, 0.005, 1)
-                cam.CFrame = cfNew(camPos, camPos + safeUnit(camDir:Lerp(desired, sf), desired))
+                local sf = clamp(clamp(1 - A.Smoothness, 0.01, 1) * A.MaxSpeed * stepDt * 18, 0.005, 1)
+                cam.CFrame = cfNew(camPos, camPos + safeUnit(curAimDir:Lerp(desired, sf), desired))
             end
         end
     end
@@ -10458,18 +10513,40 @@ local Aimbot = (function()
             restoreRapidTools()
         end
 
+        local effSilentRate = A.SilentRapidFire
+            and max(0.008, (A.SilentFireRate or 0.10) / clamp(A.SilentRapidMult or 3.0, 1.1, 10.0))
+            or (A.SilentFireRate or 0.10)
+        local silentBurst = A.SilentRapidFire and clamp(floor((A.SilentBurstCount or 1) + 0.5), 1, 5) or 1
+
         if (not aimActive) and (not silentActive) then
             aimTarget = nil
             silentState.active = false
             silentState.target = nil
-            predTrack.part = nil
-            predTrack.lastPos = nil
+            resetPredTracker(aimPredTrack)
+            resetPredTracker(silentPredTrack)
             pendingAimState = nil
             lastPause = 0
             lagUntil = 0
+            overshootUntil = 0
+            errAngleVal, errUntil = 0, 0
             remX, remY = 0, 0
             setCursorLocked(false, A)
             ensureBound(false)
+            if silentEnabled and A.SilentRapidFire and A.SilentRapidAutoClick and not blocked
+                and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+                and (nowFrame - lastSilentFire) >= effSilentRate then
+                local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+                if tool then
+                    for _ = 1, silentBurst do pcall(function() tool:Activate() end) end
+                    lastSilentFire = nowFrame
+                else
+                    local m1 = getMouse1Click()
+                    if m1 then
+                        for _ = 1, silentBurst do pcall(m1) end
+                        lastSilentFire = nowFrame
+                    end
+                end
+            end
             drawVisuals(cam, A, nil)
             return
         end
@@ -10482,20 +10559,13 @@ local Aimbot = (function()
         local myRt = myChar and getRootPart(myChar)
         silentState.myRootPos = isPartValid(myRt) and partPos(myRt) or nil
 
-        local effSilentRate = A.SilentRapidFire
-            and max(0.008, (A.SilentFireRate or 0.10) / clamp(A.SilentRapidMult or 3.0, 1.1, 10.0))
-            or (A.SilentFireRate or 0.10)
-        local silentBurst = A.SilentRapidFire and clamp(floor((A.SilentBurstCount or 1) + 0.5), 1, 5) or 1
-
-        local trackedThisFrame = nil
         local firedThisFrame = false
         if silentActive then
             local newSilent = pickSilentTarget(cam, A)
             if isPartValid(newSilent) then
                 silentState.target = newSilent
                 silentState.active = true
-                updatePredTrack(newSilent, partPos(newSilent), nowFrame, A)
-                trackedThisFrame = newSilent
+                updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A)
                 if A.SilentAutoFire and (nowFrame - lastSilentFire) >= effSilentRate then
                     local tool = myChar and myChar:FindFirstChildOfClass("Tool")
                     if tool then
@@ -10504,7 +10574,9 @@ local Aimbot = (function()
                         end
                     else
                         local m1 = getMouse1Click()
-                        if m1 then pcall(m1) end
+                        if m1 then
+                            for _ = 1, silentBurst do pcall(m1) end
+                        end
                     end
                     lastSilentFire = nowFrame
                     firedThisFrame = true
@@ -10512,10 +10584,12 @@ local Aimbot = (function()
             else
                 silentState.active = false
                 silentState.target = nil
+                resetPredTracker(silentPredTrack)
             end
         else
             silentState.active = false
             silentState.target = nil
+            resetPredTracker(silentPredTrack)
         end
 
         if (not firedThisFrame) and silentEnabled and A.SilentRapidFire and A.SilentRapidAutoClick
@@ -10527,6 +10601,12 @@ local Aimbot = (function()
                     pcall(function() tool:Activate() end)
                 end
                 lastSilentFire = nowFrame
+            else
+                local m1 = getMouse1Click()
+                if m1 then
+                    for _ = 1, silentBurst do pcall(m1) end
+                    lastSilentFire = nowFrame
+                end
             end
         end
 
@@ -10535,13 +10615,11 @@ local Aimbot = (function()
             pendingAimState = nil
             lastPause = 0
             lagUntil = 0
+            overshootUntil = 0
             remX, remY = 0, 0
             setCursorLocked(false, A)
             ensureBound(false)
-            if not trackedThisFrame then
-                predTrack.part = nil
-                predTrack.lastPos = nil
-            end
+            resetPredTracker(aimPredTrack)
             drawVisuals(cam, A, silentState.target)
             return
         end
@@ -10552,12 +10630,10 @@ local Aimbot = (function()
             aimTarget = nil
             pendingAimState = nil
             lastPause = 0
+            overshootUntil = 0
             remX, remY = 0, 0
             setCursorLocked(false, A)
-            if not trackedThisFrame then
-                predTrack.part = nil
-                predTrack.lastPos = nil
-            end
+            resetPredTracker(aimPredTrack)
             drawVisuals(cam, A, silentState.target)
             return
         end
@@ -10567,11 +10643,12 @@ local Aimbot = (function()
             aimStartTime = nowFrame
             lastPause = 0
             remX, remY = 0, 0
+            if (A.Overshoot or 0) > 0 then
+                overshootUntil = nowFrame + 0.09
+            end
         end
 
-        if trackedThisFrame ~= newTarget then
-            updatePredTrack(newTarget, partPos(newTarget), nowFrame, A)
-        end
+        updatePredTrack(aimPredTrack, newTarget, partPos(newTarget), nowFrame, A)
 
         setCursorLocked(true, A)
         drawVisuals(cam, A, aimTarget)
@@ -10582,6 +10659,7 @@ local Aimbot = (function()
             return
         end
 
+        local stepDt = min(dt or 0.016, 0.1)
         if A.LagSpike then
             if now < lagUntil then pendingAimState = nil return end
             if now >= nextLagCheck then
@@ -10594,7 +10672,7 @@ local Aimbot = (function()
             end
         end
 
-        if lastPause == 0 and A.MicroPause > 0 and math.random() < A.MicroPause * 0.02 then
+        if lastPause == 0 and A.MicroPause > 0 and math.random() < A.MicroPause * 0.02 * clamp(stepDt * 60, 0.2, 2.5) then
             lastPause = now
         end
         if lastPause > 0 then
@@ -10605,7 +10683,6 @@ local Aimbot = (function()
             lastPause = 0
         end
 
-        local stepDt = min(dt or 0.016, 0.1)
         local st = { target = aimTarget, dt = stepDt }
         if bindActive then
             pendingAimState = st
@@ -10616,14 +10693,19 @@ local Aimbot = (function()
         if A.AutoFire and (now - lastFire) >= (A.FireRate or 0.1) then
             local canShoot = false
             if isPartValid(aimTarget) then
-                local tPos = partPos(aimTarget)
-                local dir = safeUnit(tPos - camCF.Position, camCF.LookVector)
-                local ang = math.acos(clamp(camCF.LookVector:Dot(dir), -1, 1))
+                local rawTPos = partPos(aimTarget)
+                local predTPos = computePredictedPos(aimTarget, camCF.Position, A, rawTPos, aimPredTrack)
+                local center = getFovCenter(cam, A)
+                local refDir = (A.AimMode == "Мышь (mousemoverel)" and UIS.MouseBehavior == Enum.MouseBehavior.Default)
+                    and safeUnit(cam:ViewportPointToRay(center.X, center.Y).Direction, camCF.LookVector)
+                    or camCF.LookVector
+                local dir = safeUnit(predTPos - camCF.Position, refDir)
+                local ang = math.acos(clamp(refDir:Dot(dir), -1, 1))
                 if ang <= math.rad(2.5) then
                     canShoot = true
                 else
-                    local sp, on = cam:WorldToViewportPoint(tPos)
-                    if on and sp.Z > 0 and (v2(sp.X, sp.Y) - getFovCenter(cam, A)).Magnitude <= 24 then
+                    local sp, on = cam:WorldToViewportPoint(predTPos)
+                    if on and sp.Z > 0 and (v2(sp.X, sp.Y) - center).Magnitude <= 24 then
                         canShoot = true
                     end
                 end
@@ -10653,13 +10735,13 @@ local Aimbot = (function()
         aimTarget = nil
         silentState.active = false
         silentState.target = nil
-        predTrack.part = nil
-        predTrack.lastPos = nil
-        predTrack.smoothVel = v3(0, 0, 0)
-        predTrack.accel = v3(0, 0, 0)
+        resetPredTracker(aimPredTrack)
+        resetPredTracker(silentPredTrack)
         pendingAimState = nil
         lastPause = 0
         lagUntil = 0
+        overshootUntil = 0
+        errAngleVal, errUntil = 0, 0
         remX, remY = 0, 0
         toggleActive = false
         silentToggleActive = false
@@ -10696,6 +10778,9 @@ local Movement = (function()
     movRayParams.IgnoreWater = true
     local movRayIgnore = {}
 
+    local okPreSim, preSimObj = pcall(function() return RunService.PreSimulation end)
+    local PRE_SIM_EVT = (okPreSim and preSimObj) or RunService.Stepped
+
     local mmrChecked, mmrFn = false, nil
     local function getMmr()
         if mmrChecked then return mmrFn end
@@ -10715,11 +10800,12 @@ local Movement = (function()
     local origPlatformStand, flyHum = nil, nil
     local flyCurVel = ZERO_VEC
     local noclipChar, noclipParts, noclipOrig, noclipDescConn = nil, {}, {}, nil
-    local stepConn = nil
+    local stepConn, preSimConn, hbConn, focusConn = nil, nil, nil, nil
 
     local physSpace, physW = false, false
     local simSendingKey = false
     local simSpaceIgnore, simWIgnore = false, false
+    local pendingSynthSpaceUp, synthSpaceAt = 0, 0
     local simHeldA, simHeldD = false, false
     local simWReleased = false
 
@@ -10735,22 +10821,116 @@ local Movement = (function()
     local lastDashAt = 0
     local dashUntil = 0
     local dashDir = ZERO_VEC
-    local lastSafeCF = nil
+    local safeRing = { buf = {}, head = 0, lastAt = 0 }
+
+    local rigState = {
+        footChar = nil,
+        footDist = 3.0,
+        prevVelY = 0,
+        lastFlyAt = 0,
+    }
+
+    local ctrlState = {
+        flyActive = false,
+        flyUseCF = false,
+        flyAnchor = nil,
+        flyTargetVel = ZERO_VEC,
+        flyLastWritten = ZERO_VEC,
+        flyFailFrames = 0,
+    }
+
+    local spdState = {
+        pulsePhase = false,
+        pulseTimer = 0,
+        tpAccum = 0,
+        tpDistAccum = 0,
+        prevPos = nil,
+        prevDt = 0.016,
+        prevDir = ZERO_VEC,
+        prevSpeedOut = 0,
+        rollbackUntil = 0,
+        baseWS = 16,
+        velTarget = ZERO_VEC,
+        velActive = false,
+        velAppliedFrames = 0,
+        velLastSpd = 0,
+        cfFallback = false,
+        lastCFDelta = ZERO_VEC,
+        lowHopLast = 0,
+    }
+
+    local function fillRayIgnore(char, cam)
+        tclear(movRayIgnore)
+        local n = 0
+        if char then n += 1; movRayIgnore[n] = char end
+        if cam then n += 1; movRayIgnore[n] = cam end
+        if LP and LP.Character and LP.Character ~= char then
+            n += 1; movRayIgnore[n] = LP.Character
+        end
+        movRayParams.FilterDescendantsInstances = movRayIgnore
+    end
+
+    local function resolveLocalRig(cam)
+        local char = getChar(LP)
+        if (not char or not char.Parent) and cam and cam.CameraSubject then
+            local subj = cam.CameraSubject
+            if subj:IsA("Humanoid") and subj.Parent then
+                char = subj.Parent
+            elseif subj:IsA("BasePart") then
+                char = subj:FindFirstAncestorOfClass("Model") or subj
+            end
+        end
+        if not (char and char.Parent) then return nil, nil, nil, false end
+
+        local hum = char:IsA("Model") and char:FindFirstChildOfClass("Humanoid") or nil
+        local hrp = (char:IsA("BasePart") and char) or getRootPart(char) or (hum and hum.RootPart) or nil
+        if not hrp and char:IsA("Model") then
+            for _, nm in ipairs({ "Collider", "Capsule", "RootPart", "Hitbox" }) do
+                local p = char:FindFirstChild(nm)
+                if p and p:IsA("BasePart") then hrp = p; break end
+            end
+            if not hrp then hrp = char:FindFirstChildWhichIsA("BasePart") end
+        end
+        if not hrp and cam and cam.CameraSubject and cam.CameraSubject:IsA("BasePart") then
+            hrp = cam.CameraSubject
+        end
+        if not (hrp and hrp.Parent) then return char, hum, nil, false end
+
+        local alive = false
+        if hum and hum.Parent then
+            if hum.MaxHealth > 0 then
+                local _, _, isAl = Module.getHealth(char, hum)
+                local aHp = char:GetAttribute("Health") or char:GetAttribute("HP")
+                alive = isAl or (type(aHp) == "number" and aHp > 0)
+            else
+                local aHp = char:GetAttribute("Health") or char:GetAttribute("HP")
+                if type(aHp) == "number" then
+                    alive = aHp > 0
+                else
+                    alive = true
+                end
+            end
+        else
+            local _, _, isAl, known = Module.getHealth(char, nil)
+            alive = (not known) or isAl
+        end
+        return char, hum, hrp, alive
+    end
+
+    local function ensureFocusConn()
+        if focusConn then return end
+        focusConn = UIS.WindowFocusReleased:Connect(function()
+            if isUnloaded then return end
+            physSpace, physW, simWReleased = false, false, false
+            pendingSynthSpaceUp = 0
+        end)
+    end
 
     local function getKeyFns()
         local g = getgenv_()
         local kp = (type(keypress) == "function" and keypress) or (g and type(g.keypress) == "function" and g.keypress) or nil
         local kr = (type(keyrelease) == "function" and keyrelease) or (g and type(g.keyrelease) == "function" and g.keyrelease) or nil
         return kp, kr
-    end
-
-    local function sendVk(vkCode, down)
-        local kp, kr = getKeyFns()
-        if not (kp and kr) then return false end
-        simSendingKey = true
-        pcall(down and kp or kr, vkCode)
-        simSendingKey = false
-        return true
     end
 
     local function setStrafeKey(dir, hum)
@@ -10863,20 +11043,35 @@ local Movement = (function()
         end
     end
 
+    local function applyPhysStep()
+        if isUnloaded then return end
+        local M = cfg().Movement
+        if not M then return end
+        local _, _, hrp, alive = resolveLocalRig(workspace.CurrentCamera)
+        if not (alive and hrp and hrp.Parent) then return end
+        local now = clock()
+        if M.FlyEnabled and ctrlState.flyActive then
+            if (M.FlyMode == "CFrame (Обход)" or ctrlState.flyUseCF) and ctrlState.flyAnchor then
+                hrp.AssemblyLinearVelocity = ZERO_VEC
+                hrp.AssemblyAngularVelocity = ZERO_VEC
+                hrp.CFrame = cfNew(ctrlState.flyAnchor) * (hrp.CFrame - hrp.CFrame.Position)
+            else
+                hrp.AssemblyAngularVelocity = ZERO_VEC
+                hrp.AssemblyLinearVelocity = ctrlState.flyTargetVel
+            end
+        elseif spdState.velActive and M.SpeedEnabled and not M.FlyEnabled and now > spdState.rollbackUntil and now > dashUntil then
+            local cv = hrp.AssemblyLinearVelocity
+            hrp.AssemblyLinearVelocity = v3(spdState.velTarget.X, cv.Y, spdState.velTarget.Z)
+        end
+    end
+
     local function syncStepConn(needStep)
         if needStep and not stepConn then
             stepConn = RunService.Stepped:Connect(function()
                 if isUnloaded then return end
                 local M = cfg().Movement
                 if not M then return end
-                local char = LP and LP.Character
-                if M.FlyEnabled and M.FlyMode == "CFrame (Обход)" and char then
-                    local hrp = char:FindFirstChild("HumanoidRootPart")
-                    if hrp and hrp.Parent then
-                        hrp.AssemblyLinearVelocity = ZERO_VEC
-                        hrp.AssemblyAngularVelocity = ZERO_VEC
-                    end
-                end
+                local char = resolveLocalRig(workspace.CurrentCamera)
                 if M.NoClip or (M.FlyEnabled and M.FlyNoClip) then
                     if char then applyNoClipStep(char) end
                 elseif noclipChar or next(noclipOrig) ~= nil then
@@ -10892,10 +11087,29 @@ local Movement = (function()
         end
     end
 
+    local function syncPhysConn(needPhys)
+        if needPhys then
+            if not preSimConn then
+                preSimConn = PRE_SIM_EVT:Connect(applyPhysStep)
+            end
+            if not hbConn then
+                hbConn = RunService.Heartbeat:Connect(applyPhysStep)
+            end
+        else
+            if preSimConn then safeDestroy(preSimConn); preSimConn = nil end
+            if hbConn then safeDestroy(hbConn); hbConn = nil end
+        end
+    end
+
     local function restoreFly(hum, hrp)
         local targetHum = hum or flyHum
-        if targetHum and targetHum.Parent and origPlatformStand ~= nil then
-            pcall(function() targetHum.PlatformStand = origPlatformStand end)
+        if targetHum and targetHum.Parent then
+            if origPlatformStand ~= nil then
+                pcall(function() targetHum.PlatformStand = origPlatformStand end)
+            end
+            if targetHum.FloorMaterial == Enum.Material.Air then
+                pcall(function() targetHum:ChangeState(Enum.HumanoidStateType.Freefall) end)
+            end
         end
         if hrp and hrp.Parent and flyHum then
             pcall(function()
@@ -10904,6 +11118,12 @@ local Movement = (function()
             end)
         end
         origPlatformStand, flyHum, flyCurVel = nil, nil, ZERO_VEC
+        ctrlState.flyActive = false
+        ctrlState.flyUseCF = false
+        ctrlState.flyAnchor = nil
+        ctrlState.flyTargetVel = ZERO_VEC
+        ctrlState.flyLastWritten = ZERO_VEC
+        ctrlState.flyFailFrames = 0
     end
 
     local function restoreSpeed(hum)
@@ -10967,46 +11187,170 @@ local Movement = (function()
         if UIS:IsKeyDown(Enum.KeyCode.D) then dir += right end
         if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= right end
         if includeY then
-            if UIS:IsKeyDown(Enum.KeyCode.Space) or UIS:IsKeyDown(Enum.KeyCode.E) then dir += UP_AXIS end
+            if UIS:IsKeyDown(Enum.KeyCode.Space) or UIS:IsKeyDown(Enum.KeyCode.E) or physSpace then dir += UP_AXIS end
             if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.Q) then dir -= UP_AXIS end
         end
         local mag = dir.Magnitude
         return mag > 1e-4 and (dir / mag) or ZERO_VEC
     end
 
-    local function wallSafeStep(char, cam, origin, dir, dist)
-        if dist <= 0.001 then return 0 end
-        tclear(movRayIgnore)
-        movRayIgnore[1] = char
-        if cam then movRayIgnore[2] = cam end
-        movRayParams.FilterDescendantsInstances = movRayIgnore
-        local res = rawRay(origin, dir * (dist + 1.45), movRayParams)
-        if res and res.Instance and res.Instance.CanCollide then
-            return max(0, res.Distance - 1.35)
+    local function resolveMoveXZ(hum, cam, typing, menuOpen)
+        if hum and hum.Parent then
+            local md = hum.MoveDirection
+            local dir = v3(md.X, 0, md.Z)
+            if dir.Magnitude > 0.05 then
+                return dir / dir.Magnitude
+            end
         end
-        return dist
+        if not typing and not menuOpen then
+            return camMoveDir(cam, false, false, true)
+        end
+        return ZERO_VEC
     end
 
-    local function triggerBhopJump(hum, M)
-        lastHopAt = clock()
-        hum.Jump = true
-        if hum.FloorMaterial ~= Enum.Material.Air then
-            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+    local function wallSafeStep(char, cam, origin, dir, dist)
+        if dist <= 0.001 then return 0, 0 end
+        fillRayIgnore(char, cam)
+        local res = rawRay(origin, dir * (dist + 1.45), movRayParams)
+        if res and res.Instance and res.Instance.CanCollide then
+            if abs(dir.Y) < 0.2 then
+                local highHit = rawRay(origin + v3(0, 1.75, 0), dir * (dist + 1.45), movRayParams)
+                if not highHit or not highHit.Instance or not highHit.Instance.CanCollide then
+                    local downHit = rawRay(origin + dir * (dist + 0.6) + v3(0, 1.75, 0), v3(0, -3.2, 0), movRayParams)
+                    if downHit and downHit.Position.Y > origin.Y - 1.2 then
+                        local lift = clamp(downHit.Position.Y - origin.Y + 2.8, 0.05, 2.2)
+                        return dist, lift
+                    end
+                end
+            end
+            return max(0, res.Distance - 1.35), 0
         end
-        if M.BhopTapSpace then
-            simSpaceIgnore = true
-            if sendVk(0x20, true) then
-                task.delay(0.025, function()
-                    sendVk(0x20, false)
-                    task.delay(0.02, function()
-                        simSpaceIgnore = false
-                        if not UIS:IsKeyDown(Enum.KeyCode.Space) then
-                            physSpace = false
+        return dist, 0
+    end
+
+    local function estimateFootDist(char, hum, hrp)
+        if rigState.footChar == char then return end
+        local halfY = hrp.Size.Y * 0.5
+        local d = halfY
+        if hum and hum.HipHeight > 0.05 then
+            d = halfY + hum.HipHeight
+        elseif hum and hum.RigType == Enum.HumanoidRigType.R6 then
+            d = halfY + 2.0
+        else
+            d = max(halfY, 2.5)
+        end
+        if char:IsA("Model") and hrp.CFrame.UpVector.Y > 0.7 then
+            for _, nm in ipairs({ "LeftFoot", "RightFoot", "Left Leg", "Right Leg", "Collider", "Capsule" }) do
+                local p = char:FindFirstChild(nm)
+                if p and p:IsA("BasePart") then
+                    local rel = hrp.Position.Y - (p.Position.Y - p.Size.Y * 0.5)
+                    if rel >= 1.2 and rel <= 5.2 and rel > d then
+                        d = rel
+                    end
+                end
+            end
+        end
+        rigState.footChar = char
+        rigState.footDist = clamp(d, 1.5, 5.2)
+    end
+
+    local function probeGrounded(char, hum, hrp, cam, curVel, now, allowCal)
+        estimateFootDist(char, hum, hrp)
+        local st = (hum and hum.Parent) and hum:GetState() or Enum.HumanoidStateType.Physics
+        local hasController = hrp:FindFirstChildOfClass("LinearVelocity") ~= nil
+            or hrp:FindFirstChildOfClass("VectorForce") ~= nil
+            or (char:IsA("Model") and char:FindFirstChildOfClass("ControllerManager") ~= nil)
+        local isCustomHum = (not hum) or hasController or hum.PlatformStand
+            or (st == Enum.HumanoidStateType.Physics)
+            or (st == Enum.HumanoidStateType.PlatformStanding)
+            or (hum.EvaluateStateMachine == false)
+
+        local stdGround = (not isCustomHum) and (
+            (hum.FloorMaterial ~= Enum.Material.Air)
+            or st == Enum.HumanoidStateType.Running
+            or st == Enum.HumanoidStateType.Landed
+            or st == Enum.HumanoidStateType.RunningNoPhysics
+        )
+
+        fillRayIgnore(char, cam)
+        if allowCal and abs(curVel.Y) < 0.45 and abs(rigState.prevVelY) < 0.45 then
+            local calHit = rawRay(hrp.Position, v3(0, -6.2, 0), movRayParams)
+            if calHit and calHit.Instance and calHit.Instance.CanCollide and calHit.Normal.Y > 0.75 and calHit.Distance >= 0.8 and calHit.Distance <= 5.2 then
+                rigState.footDist = calHit.Distance
+            end
+        end
+
+        if stdGround then
+            return true, isCustomHum, st
+        end
+
+        local rayGround = false
+        local canLandVel = curVel.Y <= 8.5 and ((now - lastHopAt) >= 0.20 or curVel.Y <= 4.5)
+        if canLandVel then
+            local checkLen = rigState.footDist + ((abs(curVel.Y) < 2.2) and 0.30 or 0.16)
+            local pos = hrp.Position
+            local hit = rawRay(pos, v3(0, -checkLen, 0), movRayParams)
+            if not (hit and hit.Instance and hit.Instance.CanCollide and hit.Normal.Y > 0.45) then
+                for _, ox in ipairs({ -0.55, 0.55 }) do
+                    for _, oz in ipairs({ -0.55, 0.55 }) do
+                        local h2 = rawRay(pos + v3(ox, 0, oz), v3(0, -checkLen, 0), movRayParams)
+                        if h2 and h2.Instance and h2.Instance.CanCollide and h2.Normal.Y > 0.45 then
+                            hit = h2
+                            break
                         end
+                    end
+                    if hit and hit.Instance and hit.Instance.CanCollide and hit.Normal.Y > 0.45 then break end
+                end
+            end
+            if hit and hit.Instance and hit.Instance.CanCollide and hit.Normal.Y > 0.45 then
+                rayGround = true
+            elseif rigState.prevVelY < -8.0 and curVel.Y >= -1.5 and curVel.Y <= 4.0 then
+                local snapHit = rawRay(pos, v3(0, -(rigState.footDist + 0.55), 0), movRayParams)
+                if snapHit and snapHit.Instance and snapHit.Instance.CanCollide and snapHit.Normal.Y > 0.45 then
+                    rayGround = true
+                end
+            end
+        end
+
+        return rayGround, isCustomHum, st
+    end
+
+    local function triggerBhopJump(hum, M, isCustomHum)
+        lastHopAt = clock()
+        if hum and hum.Parent and not isCustomHum then
+            hum.Jump = true
+            if hum.FloorMaterial ~= Enum.Material.Air then
+                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+            end
+        end
+        if M.BhopTapSpace or isCustomHum then
+            local kp, kr = getKeyFns()
+            if kp and kr then
+                local held = physSpace or UIS:IsKeyDown(Enum.KeyCode.Space)
+                if held then
+                    pendingSynthSpaceUp += 1
+                    synthSpaceAt = clock()
+                    simSendingKey = true
+                    pcall(kr, 0x20)
+                    simSendingKey = false
+                    task.delay(0.016, function()
+                        if isUnloaded then return end
+                        simSendingKey = true
+                        pcall(kp, 0x20)
+                        simSendingKey = false
                     end)
-                end)
-            else
-                simSpaceIgnore = false
+                else
+                    simSpaceIgnore = true
+                    simSendingKey = true
+                    pcall(kp, 0x20)
+                    simSendingKey = false
+                    task.delay(0.025, function()
+                        simSendingKey = true
+                        pcall(kr, 0x20)
+                        simSendingKey = false
+                        simSpaceIgnore = false
+                    end)
+                end
             end
         end
     end
@@ -11016,56 +11360,73 @@ local Movement = (function()
         if not (M and M.DashEnabled) or M.FlyEnabled then return end
         local now = clock()
         if now - lastDashAt < clamp(M.DashCooldown or 0.8, 0.15, 5.0) then return end
-        local char = LP and LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local cam = workspace.CurrentCamera
-        if not (hum and hum.Parent and hrp and hrp.Parent and hum.Health > 0 and cam) then return end
-        local dir = camMoveDir(cam, false, false, true)
+        local _, hum, hrp, alive = resolveLocalRig(cam)
+        if not (alive and hrp and cam) then return end
+        local is3D = (M.DashMode == "По камере (3D / Воздух)")
+        local dir = camMoveDir(cam, is3D, false, true)
         if dir.Magnitude < 0.05 then
             local lv = cam.CFrame.LookVector
-            local xz = v3(lv.X, 0, lv.Z)
-            dir = xz.Magnitude > 1e-4 and (xz / xz.Magnitude) or hrp.CFrame.LookVector
+            if is3D then
+                dir = lv.Magnitude > 1e-4 and lv.Unit or hrp.CFrame.LookVector
+            else
+                local xz = v3(lv.X, 0, lv.Z)
+                dir = xz.Magnitude > 1e-4 and (xz / xz.Magnitude) or hrp.CFrame.LookVector
+            end
         end
+        local pwr = clamp(M.DashPower or 68, 20, 180)
         lastDashAt = now
-        dashUntil = now + 0.13
+        dashUntil = now + 0.14
         dashDir = dir
-        hrp.AssemblyLinearVelocity = dir * clamp(M.DashPower or 68, 20, 180) + v3(0, 12, 0)
+        if hum and hum.Parent and not hum.PlatformStand then
+            hrp.AssemblyLinearVelocity = dir * pwr + v3(0, is3D and 4 or 12, 0)
+        else
+            hrp.AssemblyLinearVelocity = dir * pwr + v3(0, is3D and 4 or 12, 0)
+        end
     end
 
     local function triggerClickTP()
         local M = cfg().Movement
         if not (M and M.ClickTPEnabled) then return end
-        local char = LP and LP.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local cam = workspace.CurrentCamera
-        if not (hrp and hrp.Parent and cam) then return end
+        local char, _, hrp, alive = resolveLocalRig(cam)
+        if not (alive and hrp and cam) then return end
         local mp = UIS:GetMouseLocation()
         local ray = cam:ViewportPointToRay(mp.X, mp.Y)
-        tclear(movRayIgnore)
-        movRayIgnore[1] = char
-        movRayIgnore[2] = cam
-        movRayParams.FilterDescendantsInstances = movRayIgnore
-        local res = rawRay(ray.Origin, ray.Direction * 1500, movRayParams)
+        fillRayIgnore(char, cam)
+        local res = rawRay(ray.Origin, ray.Direction * 14500, movRayParams)
+            or rawRay(ray.Origin + ray.Direction * 14500, ray.Direction * 10500, movRayParams)
         if res and res.Position then
             local rot = hrp.CFrame - hrp.CFrame.Position
+            local nrm = res.Normal or UP_AXIS
+            local dest = res.Position + nrm * 2.4 + v3(0, nrm.Y >= 0 and 1.2 or -1.4, 0)
             hrp.AssemblyLinearVelocity = ZERO_VEC
             hrp.AssemblyAngularVelocity = ZERO_VEC
-            hrp.CFrame = cfNew(res.Position + v3(0, 3.2, 0)) * rot
+            hrp.CFrame = cfNew(dest) * rot
         end
     end
 
     local function onInputBegan(inp)
         if isUnloaded or simSendingKey then return end
+        ensureFocusConn()
         local kc = inp.KeyCode
         if not simSpaceIgnore and kc == Enum.KeyCode.Space then
             physSpace = true
             local M = cfg().Movement
             if M and M.InfJump and not M.FlyEnabled then
-                local char = LP and LP.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then
-                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                local _, hum, hrp, alive = resolveLocalRig(workspace.CurrentCamera)
+                if alive and hrp then
+                    if hum and hum.Parent then
+                        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+                    end
+                    local v = hrp.AssemblyLinearVelocity
+                    local jv = max((hum and hum.UseJumpPower ~= false and hum.JumpPower) or 50, 50)
+                    if v.Y < jv * 0.7 then
+                        hrp.AssemblyLinearVelocity = v3(v.X, jv, v.Z)
+                    end
+                    if not hum or hum.PlatformStand then
+                        hrp.CFrame = hrp.CFrame + v3(0, 1.4, 0)
+                    end
                 end
             end
         elseif not simWIgnore and kc == Enum.KeyCode.W then
@@ -11076,12 +11437,34 @@ local Movement = (function()
     local function onInputEnded(inp)
         if isUnloaded or simSendingKey then return end
         local kc = inp.KeyCode
-        if not simSpaceIgnore and kc == Enum.KeyCode.Space then
-            physSpace = false
+        if kc == Enum.KeyCode.Space then
+            if pendingSynthSpaceUp > 0 and (clock() - synthSpaceAt) < 0.08 then
+                pendingSynthSpaceUp -= 1
+            elseif not simSpaceIgnore then
+                physSpace = false
+            end
         elseif not simWIgnore and kc == Enum.KeyCode.W then
             physW = false
             simWReleased = false
         end
+    end
+
+    local function pushSafePos(cf, hrpPos, char, cam)
+        fillRayIgnore(char, cam)
+        local gHit = rawRay(hrpPos, v3(0, -14, 0), movRayParams)
+        if gHit and gHit.Instance and gHit.Instance.CanCollide then
+            local h = (safeRing.head % 6) + 1
+            safeRing.head = h
+            safeRing.buf[h] = cf
+        end
+    end
+
+    local function getBestSafeCF()
+        local idx = safeRing.head
+        if idx == 0 then return nil end
+        local fallback = safeRing.buf[idx]
+        local olderIdx = ((idx - 3) % 6) + 1
+        return safeRing.buf[olderIdx] or fallback
     end
 
     local function update(dt)
@@ -11093,18 +11476,17 @@ local Movement = (function()
             or M.JumpEnabled or M.GravityEnabled or M.BhopEnabled
             or M.SpiderEnabled or M.AntiVoid or M.NoSlowdown or (now <= dashUntil)
         local hasPending = (origGravity ~= nil) or (origWalkSpeed ~= nil) or (origJumpPower ~= nil)
-            or (origJumpHeight ~= nil) or (flyHum ~= nil) or (noclipChar ~= nil)
-            or simHeldA or simHeldD or simWReleased or (stepConn ~= nil)
+            or (origJumpHeight ~= nil) or (flyHum ~= nil) or (noclipChar ~= nil) or ctrlState.flyActive
+            or simHeldA or simHeldD or simWReleased or (stepConn ~= nil) or (preSimConn ~= nil) or (hbConn ~= nil)
         if not anyActive and not hasPending then
             return
         end
 
-        syncStepConn(M.NoClip or (M.FlyEnabled and (M.FlyNoClip or M.FlyMode == "CFrame (Обход)")))
+        ensureFocusConn()
+        syncStepConn(M.NoClip or (M.FlyEnabled and M.FlyNoClip))
 
-        local char = LP and LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local cam = workspace.CurrentCamera
+        local char, hum, hrp, alive = resolveLocalRig(cam)
         local typing = UIS:GetFocusedTextBox() ~= nil
         local menuOpen = Library and Library._window and Library._window._visible
         local stepDt = clamp(dt or 0.016, 0.001, 0.06)
@@ -11119,70 +11501,239 @@ local Movement = (function()
             restoreGravity()
         end
 
-        if not (hum and hum.Parent and hrp and hrp.Parent and hum.Health > 0) then
-            restoreFly(nil, nil)
+        if not alive or not hrp then
+            syncPhysConn(false)
+            spdState.velActive = false
+            spdState.prevPos = nil
+            spdState.cfFallback = false
+            spdState.velAppliedFrames = 0
+            restoreFly(hum, hrp)
             restoreSpeed(nil)
             restoreJump(nil)
             setStrafeKey(0, nil)
             setBhopWReleased(false)
             lastCamYaw, yawAccum = nil, 0
             wasGrounded = false
+            rigState.prevVelY = 0
             return
         end
 
         local curVel = hrp.AssemblyLinearVelocity
-        if M.AntiVoid then
-            local voidLimit = (workspace.FallenPartsDestroyHeight or -500) + 32
-            if hum.FloorMaterial ~= Enum.Material.Air and curVel.Y > -6 and hrp.Position.Y > voidLimit + 25 then
-                lastSafeCF = hrp.CFrame
+        local grav = max(workspace.Gravity or 196.2, 10)
+        local realHorizSpd = sqrt(curVel.X * curVel.X + curVel.Z * curVel.Z)
+
+        -- Anti-Rubberband / Rollback Detector
+        if (M.SpeedEnabled or M.TPSpeedEnabled) and M.SpeedAntiRubberband ~= false and not M.FlyEnabled then
+            if stepDt < 0.08 and spdState.prevPos and spdState.prevDir.Magnitude > 0.1 and spdState.prevSpeedOut > 22 then
+                local actualDelta = hrp.Position - spdState.prevPos
+                local horizActual = v3(actualDelta.X, 0, actualDelta.Z)
+                local proj = horizActual:Dot(spdState.prevDir)
+                if proj < -4.0 and horizActual.Magnitude > 4.5 and horizActual.Magnitude < 80 then
+                    spdState.rollbackUntil = now + 0.35
+                    spdState.pulsePhase = false
+                    spdState.pulseTimer = 0
+                    hrp.AssemblyLinearVelocity = v3(0, curVel.Y, 0)
+                    curVel = hrp.AssemblyLinearVelocity
+                end
             end
-            if hrp.Position.Y < voidLimit and lastSafeCF then
+        else
+            spdState.rollbackUntil = 0
+        end
+
+        if spdState.prevPos and spdState.prevDt > 0.001 then
+            local hd = (hrp.Position - spdState.prevPos) - spdState.lastCFDelta
+            local worldHoriz = sqrt(hd.X * hd.X + hd.Z * hd.Z) / spdState.prevDt
+            if worldHoriz > realHorizSpd and worldHoriz < 300 then
+                realHorizSpd = worldHoriz
+            end
+        end
+        spdState.prevPos = hrp.Position
+        spdState.prevDt = stepDt
+        spdState.lastCFDelta = ZERO_VEC
+
+        -- Ground probe (supports both standard Humanoid and full custom controllers)
+        local flyCoolOk = (now - rigState.lastFlyAt) > 0.25
+        local grounded, isCustomHum, humSt = probeGrounded(char, hum, hrp, cam, curVel, now, flyCoolOk)
+
+        -- Smart Anti-Void
+        if M.AntiVoid then
+            local voidLimit = (workspace.FallenPartsDestroyHeight or -500) + 35
+            if grounded and curVel.Y > -6 and hrp.Position.Y > voidLimit + 20 then
+                if now - safeRing.lastAt >= 0.16 then
+                    safeRing.lastAt = now
+                    pushSafePos(hrp.CFrame, hrp.Position, char, cam)
+                end
+            end
+            local rescueCF = getBestSafeCF()
+            local smartTrip = false
+            if M.AntiVoidMode ~= "Только порог карты" and rescueCF then
+                local drop = rescueCF.Position.Y - hrp.Position.Y
+                if drop >= clamp(M.AntiVoidDropDist or 65, 25, 250) and curVel.Y < -42 then
+                    fillRayIgnore(char, cam)
+                    local floorBelow = rawRay(hrp.Position, v3(0, -45, 0), movRayParams)
+                    if not floorBelow then smartTrip = true end
+                end
+            end
+            if (hrp.Position.Y < voidLimit or smartTrip) and rescueCF then
                 hrp.AssemblyLinearVelocity = ZERO_VEC
                 hrp.AssemblyAngularVelocity = ZERO_VEC
-                hrp.CFrame = lastSafeCF + v3(0, 3, 0)
+                hrp.CFrame = rescueCF + v3(0, 3.2, 0)
+                if ctrlState.flyActive then ctrlState.flyAnchor = hrp.Position end
+                rigState.prevVelY = 0
                 return
             end
         end
 
-        if speedHum and speedHum ~= hum then restoreSpeed(speedHum) end
-        if M.SpeedEnabled then
-            local spd = clamp(M.SpeedValue or 32, 4, 250)
-            if M.SpeedMode == "Velocity (Обход WalkSpeed)" then
-                if origWalkSpeed ~= nil then restoreSpeed(hum) end
-                if not M.FlyEnabled and not typing then
-                    local md = hum.MoveDirection
-                    local dir = v3(md.X, 0, md.Z)
-                    if dir.Magnitude > 0.05 then
-                        dir = dir / dir.Magnitude
-                    elseif not menuOpen then
-                        dir = camMoveDir(cam, false, false, true)
-                    else
-                        dir = ZERO_VEC
-                    end
-                    if dir.Magnitude > 0.05 and clock() > dashUntil then
-                        hrp.AssemblyLinearVelocity = v3(dir.X * spd, curVel.Y, dir.Z * spd)
-                    end
+        -- Independent NoSlowdown + Base Speed Tracking
+        local wsMode = (M.SpeedEnabled and M.SpeedMode == "WalkSpeed (Стандарт)")
+        if hum and hum.Parent then
+            if M.NoSlowdown and not wsMode then
+                if hum.WalkSpeed > 0.1 and hum.WalkSpeed < 16 then
+                    hum.WalkSpeed = 16
                 end
-            else
+            end
+            if hum.WalkSpeed >= 12 and not wsMode then
+                spdState.baseWS = hum.WalkSpeed
+            end
+        end
+        if (isCustomHum or not hum or hum.WalkSpeed < 12) and not M.SpeedEnabled and not M.TPSpeedEnabled and grounded then
+            if realHorizSpd >= 12 and realHorizSpd <= 32 then
+                spdState.baseWS = realHorizSpd
+            end
+        end
+
+        -- SpeedHack with Interval Bypass + Custom Controller Fallback
+        if speedHum and speedHum ~= hum then restoreSpeed(speedHum) end
+        if spdState.velActive and spdState.velAppliedFrames >= 2 and spdState.velLastSpd > 8 then
+            if realHorizSpd < spdState.velLastSpd * 0.72 and (spdState.velLastSpd - realHorizSpd) > 3.5 then
+                spdState.cfFallback = true
+            end
+        elseif not M.SpeedEnabled then
+            spdState.cfFallback = false
+            spdState.velAppliedFrames = 0
+        end
+
+        spdState.velActive = false
+        spdState.prevDir = ZERO_VEC
+        spdState.prevSpeedOut = 0
+
+        local inRollback = (now < spdState.rollbackUntil)
+        if M.SpeedEnabled and not M.FlyEnabled and not inRollback then
+            local mode = M.SpeedMode or "Pulse (Обход интервалов)"
+            local rawSpd = clamp(M.SpeedValue or 32, 4, 250)
+            local dir = resolveMoveXZ(hum, cam, typing, menuOpen)
+
+            if mode == "WalkSpeed (Стандарт)" and hum and hum.Parent and not isCustomHum then
                 if speedHum ~= hum or origWalkSpeed == nil then
                     speedHum = hum
                     origWalkSpeed = hum.WalkSpeed
                 end
-                if abs(hum.WalkSpeed - spd) > 0.05 then
-                    hum.WalkSpeed = spd
+                if abs(hum.WalkSpeed - rawSpd) > 0.05 then
+                    hum.WalkSpeed = rawSpd
+                end
+                if dir.Magnitude > 0.05 then
+                    spdState.prevDir = dir
+                    spdState.prevSpeedOut = rawSpd
+                end
+            else
+                if origWalkSpeed ~= nil then restoreSpeed(hum) end
+                if dir.Magnitude > 0.05 and now > dashUntil then
+                    local useVel = false
+                    local forceCF = (mode == "CFrame (Кастом мувмент)") or (mode == "WalkSpeed (Стандарт)" and isCustomHum)
+                    local outSpd = spdState.baseWS or 16
+                    if mode == "Safe +35% (Без флага)" then
+                        local mult = clamp(M.SpeedSafeMult or 1.34, 1.12, 1.70)
+                        outSpd = (spdState.baseWS or 16) * mult
+                        useVel = true
+                    elseif mode == "Velocity (Обход WalkSpeed)" or mode == "CFrame (Кастом мувмент)" or mode == "WalkSpeed (Стандарт)" then
+                        outSpd = rawSpd
+                        useVel = not forceCF
+                    elseif mode == "Pulse (Обход интервалов)" then
+                        local onT = clamp(M.SpeedPulseOn or 0.11, 0.04, 0.45)
+                        local offT = clamp(M.SpeedPulseOff or 0.24, 0.08, 0.80)
+                        spdState.pulseTimer += stepDt
+                        if spdState.pulsePhase and spdState.pulseTimer >= onT then
+                            spdState.pulsePhase = false
+                            spdState.pulseTimer = 0
+                        elseif (not spdState.pulsePhase) and spdState.pulseTimer >= offT then
+                            spdState.pulsePhase = true
+                            spdState.pulseTimer = 0
+                        end
+                        if spdState.pulsePhase then
+                            outSpd = rawSpd
+                            useVel = true
+                        end
+                    elseif mode == "LowHop (Прыжки + Воздух)" then
+                        if grounded and (now - spdState.lowHopLast) >= 0.12 then
+                            spdState.lowHopLast = now
+                            hrp.AssemblyLinearVelocity = v3(curVel.X, 23, curVel.Z)
+                            curVel = hrp.AssemblyLinearVelocity
+                        end
+                        if not grounded or (now - spdState.lowHopLast) < 0.06 then
+                            outSpd = rawSpd
+                            useVel = true
+                        end
+                    end
+
+                    if forceCF or (useVel and (spdState.cfFallback or isCustomHum)) then
+                        local curMoveSpd = min(realHorizSpd, outSpd)
+                        local deltaSpd = forceCF and max(0, outSpd - (isCustomHum and curMoveSpd or 0)) or max(0, outSpd - curMoveSpd)
+                        if deltaSpd > 0.5 then
+                            local sDist, lift = wallSafeStep(char, cam, hrp.Position, dir, deltaSpd * stepDt)
+                            if sDist > 0.001 then
+                                local stepVec = dir * sDist + v3(0, lift, 0)
+                                hrp.CFrame = hrp.CFrame + stepVec
+                                spdState.lastCFDelta = spdState.lastCFDelta + stepVec
+                            end
+                        end
+                        spdState.prevDir = dir
+                        spdState.prevSpeedOut = outSpd
+                    end
+
+                    if useVel then
+                        spdState.velTarget = dir * outSpd
+                        spdState.velActive = true
+                        spdState.velAppliedFrames += 1
+                        spdState.velLastSpd = outSpd
+                        spdState.prevDir = dir
+                        spdState.prevSpeedOut = outSpd
+                        hrp.AssemblyLinearVelocity = v3(spdState.velTarget.X, curVel.Y, spdState.velTarget.Z)
+                        curVel = hrp.AssemblyLinearVelocity
+                    else
+                        spdState.velAppliedFrames = 0
+                    end
+                else
+                    spdState.pulsePhase = true
+                    spdState.pulseTimer = 0
+                    spdState.velAppliedFrames = 0
                 end
             end
         else
             if origWalkSpeed ~= nil then
                 restoreSpeed(hum)
             end
-            if M.NoSlowdown and hum.WalkSpeed > 0.1 and hum.WalkSpeed < 16 then
-                hum.WalkSpeed = 16
+            if M.NoSlowdown and not M.FlyEnabled and not typing then
+                local dir = resolveMoveXZ(hum, cam, typing, menuOpen)
+                if dir.Magnitude > 0.05 and realHorizSpd < 15.5 and grounded then
+                    if isCustomHum then
+                        local extra = max(0, 16 - realHorizSpd) * stepDt
+                        local sDist, lift = wallSafeStep(char, cam, hrp.Position, dir, extra)
+                        if sDist > 0.001 then
+                            local stepVec = dir * sDist + v3(0, lift, 0)
+                            hrp.CFrame = hrp.CFrame + stepVec
+                            spdState.lastCFDelta = spdState.lastCFDelta + stepVec
+                        end
+                    else
+                        hrp.AssemblyLinearVelocity = v3(dir.X * 16, curVel.Y, dir.Z * 16)
+                        curVel = hrp.AssemblyLinearVelocity
+                    end
+                end
             end
         end
 
+        -- Jump Power / Jump Height
         if jumpHum and jumpHum ~= hum then restoreJump(jumpHum) end
-        if M.JumpEnabled then
+        if M.JumpEnabled and hum and hum.Parent then
             if jumpHum ~= hum or origJumpPower == nil then
                 jumpHum = hum
                 origJumpPower = hum.JumpPower
@@ -11194,8 +11745,7 @@ local Movement = (function()
                     hum.JumpPower = jp
                 end
             else
-                local g = max(workspace.Gravity or 196.2, 10)
-                local targetH = clamp((jp * jp) / (2 * g), 1, 250)
+                local targetH = clamp((jp * jp) / (2 * grav), 1, 250)
                 if abs(hum.JumpHeight - targetH) > 0.05 then
                     hum.JumpHeight = targetH
                 end
@@ -11204,105 +11754,174 @@ local Movement = (function()
             restoreJump(hum)
         end
 
+        -- Fly (Physics / Stealth / CFrame + Custom Controller Auto-Anchor)
         if flyHum and flyHum ~= hum then restoreFly(flyHum, nil) end
         if M.FlyEnabled then
-            if flyHum ~= hum or origPlatformStand == nil then
+            rigState.lastFlyAt = now
+            local stealthFly = (M.FlyMode == "Стелс (Без PlatformStand)")
+            if hum and hum.Parent and flyHum ~= hum then
                 flyHum = hum
                 origPlatformStand = hum.PlatformStand
                 flyCurVel = ZERO_VEC
             end
-            if not hum.PlatformStand then hum.PlatformStand = true end
+            if not ctrlState.flyActive then
+                ctrlState.flyActive = true
+                ctrlState.flyAnchor = hrp.Position
+                ctrlState.flyFailFrames = 0
+                ctrlState.flyUseCF = (M.FlyMode == "CFrame (Обход)") or isCustomHum
+            end
+            if hum and hum.Parent then
+                if stealthFly then
+                    if origPlatformStand ~= nil and hum.PlatformStand ~= origPlatformStand then
+                        pcall(function() hum.PlatformStand = origPlatformStand end)
+                    end
+                    if hum:GetState() == Enum.HumanoidStateType.Freefall then
+                        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+                    end
+                elseif not hum.PlatformStand then
+                    hum.PlatformStand = true
+                end
+            end
+
             local dir = camMoveDir(cam, true, typing or menuOpen, false)
             local spd = clamp(M.FlySpeed or 52, 8, 300)
             if M.FlyBoost and not typing and not menuOpen and UIS:IsKeyDown(Enum.KeyCode.LeftShift) then
                 spd *= clamp(M.FlyBoostMult or 1.8, 1.1, 4.0)
             end
-            local targetVel = dir.Magnitude > 0.01 and (dir * spd) or ZERO_VEC
-            if M.FlyMode == "CFrame (Обход)" then
-                hrp.AssemblyLinearVelocity = ZERO_VEC
-                hrp.AssemblyAngularVelocity = ZERO_VEC
-                if dir.Magnitude > 0.01 then
-                    local dist = spd * stepDt
-                    if not M.FlyNoClip and not M.NoClip then
-                        dist = wallSafeStep(char, cam, hrp.Position, dir, dist)
-                    end
-                    if dist > 0.001 then
-                        hrp.CFrame = hrp.CFrame + dir * dist
+            local hoverY = grav * stepDt * 0.55
+            local targetVel = dir.Magnitude > 0.01 and (dir * spd + v3(0, hoverY, 0)) or v3(0, hoverY, 0)
+
+            -- Detect if game's custom controller overrode our velocity on previous frame
+            if M.FlyMode ~= "CFrame (Обход)" and not ctrlState.flyUseCF then
+                if ctrlState.flyLastWritten.Magnitude > 0.01 then
+                    local velDiff = (curVel - ctrlState.flyLastWritten).Magnitude
+                    if velDiff > 8.0 or (dir.Magnitude < 0.05 and curVel.Y < -5.0) then
+                        ctrlState.flyFailFrames += 1
+                        if ctrlState.flyFailFrames >= 2 then
+                            ctrlState.flyUseCF = true
+                            ctrlState.flyAnchor = hrp.Position
+                        end
+                    else
+                        ctrlState.flyFailFrames = 0
                     end
                 end
+            end
+
+            if M.FlyMode == "CFrame (Обход)" or ctrlState.flyUseCF then
+                if not ctrlState.flyAnchor or (hrp.Position - ctrlState.flyAnchor).Magnitude > 35 then
+                    ctrlState.flyAnchor = hrp.Position
+                end
+                if dir.Magnitude > 0.01 then
+                    local dist = spd * stepDt
+                    local lift = 0
+                    if not M.FlyNoClip and not M.NoClip then
+                        dist, lift = wallSafeStep(char, cam, ctrlState.flyAnchor, dir, dist)
+                    end
+                    if dist > 0.001 then
+                        ctrlState.flyAnchor = ctrlState.flyAnchor + dir * dist + v3(0, lift, 0)
+                    end
+                end
+                hrp.AssemblyLinearVelocity = ZERO_VEC
+                hrp.AssemblyAngularVelocity = ZERO_VEC
+                hrp.CFrame = cfNew(ctrlState.flyAnchor) * (hrp.CFrame - hrp.CFrame.Position)
             else
                 hrp.AssemblyAngularVelocity = ZERO_VEC
+                local outVel = targetVel
                 if M.FlySmooth then
                     local alpha = clamp(stepDt * 16, 0, 1)
                     flyCurVel = flyCurVel:Lerp(targetVel, alpha)
-                    hrp.AssemblyLinearVelocity = dir.Magnitude > 0.01 and flyCurVel or (flyCurVel * 0.85 + v3(0, 0.05, 0))
-                else
-                    hrp.AssemblyLinearVelocity = dir.Magnitude > 0.01 and targetVel or v3(0, 0.05, 0)
+                    outVel = flyCurVel
                 end
+                ctrlState.flyTargetVel = outVel
+                ctrlState.flyLastWritten = outVel
+                hrp.AssemblyLinearVelocity = outVel
             end
-        elseif flyHum ~= nil then
+        elseif ctrlState.flyActive or flyHum ~= nil then
             restoreFly(hum, hrp)
         end
 
-        if clock() <= dashUntil and not M.FlyEnabled then
+        syncPhysConn(spdState.velActive or M.FlyEnabled)
+
+        -- Dash Motion
+        if now <= dashUntil and not M.FlyEnabled then
             local p = clamp(M.DashPower or 68, 20, 180)
-            local dStep = wallSafeStep(char, cam, hrp.Position, dashDir, p * 0.25 * stepDt)
+            local dStep, lift = wallSafeStep(char, cam, hrp.Position, dashDir, p * 0.28 * stepDt)
             if dStep > 0.001 then
-                hrp.CFrame = hrp.CFrame + dashDir * dStep
+                hrp.CFrame = hrp.CFrame + dashDir * dStep + v3(0, lift, 0)
             end
         end
 
-        if M.TPSpeedEnabled and not M.FlyEnabled and not typing then
-            local md = hum.MoveDirection
-            local moveXZ = v3(md.X, 0, md.Z)
+        -- TP SpeedHack (Continuous or Interval Pulse + Slope Climbing + Walk Subtract)
+        if M.TPSpeedEnabled and not M.FlyEnabled and not typing and not inRollback then
+            local moveXZ = resolveMoveXZ(hum, cam, typing, menuOpen)
             if moveXZ.Magnitude > 0.05 then
-                moveXZ = moveXZ / moveXZ.Magnitude
-            elseif not menuOpen then
-                moveXZ = camMoveDir(cam, false, false, true)
+                local rawTP = clamp(M.TPSpeedValue or 36, 4, 250)
+                local netSpd = (M.TPSubtractWalk ~= false) and max(2, rawTP - (spdState.baseWS or 16)) or rawTP
+                local stepDist = 0
+                if M.TPSpeedMode == "Импульсный (Interval Step)" then
+                    local iv = clamp(M.TPSpeedInterval or 0.16, 0.05, 0.60)
+                    spdState.tpAccum += stepDt
+                    spdState.tpDistAccum += netSpd * stepDt
+                    if spdState.tpAccum >= iv then
+                        stepDist = spdState.tpDistAccum
+                        spdState.tpAccum = 0
+                        spdState.tpDistAccum = 0
+                    end
+                else
+                    spdState.tpAccum, spdState.tpDistAccum = 0, 0
+                    stepDist = netSpd * stepDt
+                end
+                if stepDist > 0.001 then
+                    local lift = 0
+                    if M.TPWallCheck ~= false and not M.NoClip then
+                        stepDist, lift = wallSafeStep(char, cam, hrp.Position, moveXZ, stepDist)
+                    end
+                    if stepDist > 0.001 then
+                        hrp.CFrame = hrp.CFrame + moveXZ * stepDist + v3(0, lift, 0)
+                        spdState.prevDir = moveXZ
+                        spdState.prevSpeedOut = rawTP
+                    end
+                end
             else
-                moveXZ = ZERO_VEC
+                spdState.tpAccum, spdState.tpDistAccum = 0, 0
             end
-            if moveXZ.Magnitude > 0.05 then
-                local dist = clamp(M.TPSpeedValue or 36, 4, 250) * stepDt
-                if M.TPWallCheck and not M.NoClip then
-                    dist = wallSafeStep(char, cam, hrp.Position, moveXZ, dist)
-                end
-                if dist > 0.001 then
-                    hrp.CFrame = hrp.CFrame + moveXZ * dist
-                end
-            end
+        else
+            spdState.tpAccum, spdState.tpDistAccum = 0, 0
         end
 
+        -- Smart Multi-Direction Spider + Ledge Vault
         if M.SpiderEnabled and not M.FlyEnabled and not M.NoClip and not typing and not menuOpen then
-            if UIS:IsKeyDown(Enum.KeyCode.W) or hum.MoveDirection.Magnitude > 0.1 then
-                local lookXZ = v3(cam and cam.CFrame.LookVector.X or 0, 0, cam and cam.CFrame.LookVector.Z or -1)
-                if lookXZ.Magnitude > 1e-4 then
-                    lookXZ = lookXZ / lookXZ.Magnitude
-                    tclear(movRayIgnore)
-                    movRayIgnore[1] = char
-                    if cam then movRayIgnore[2] = cam end
-                    movRayParams.FilterDescendantsInstances = movRayIgnore
-                    local hit = rawRay(hrp.Position, lookXZ * 2.5, movRayParams)
-                    if hit and hit.Instance and hit.Instance.CanCollide and abs(hit.Normal.Y) < 0.45 then
-                        local vNow = hrp.AssemblyLinearVelocity
-                        hrp.AssemblyLinearVelocity = v3(vNow.X, clamp(M.SpiderSpeed or 32, 10, 80), vNow.Z)
+            local probeDir = resolveMoveXZ(hum, cam, typing, menuOpen)
+            if probeDir.Magnitude < 0.05 then
+                local lv = hrp.CFrame.LookVector
+                local lxz = v3(lv.X, 0, lv.Z)
+                probeDir = lxz.Magnitude > 1e-4 and (lxz / lxz.Magnitude) or ZERO_VEC
+            end
+            if probeDir.Magnitude > 0.05 then
+                fillRayIgnore(char, cam)
+                local hitMid = rawRay(hrp.Position, probeDir * 2.6, movRayParams)
+                local hitLow = hitMid or rawRay(hrp.Position - v3(0, 1.5, 0), probeDir * 2.6, movRayParams)
+                if hitLow and hitLow.Instance and hitLow.Instance.CanCollide and abs(hitLow.Normal.Y) < 0.48 then
+                    local hitTop = rawRay(hrp.Position + v3(0, 2.2, 0), probeDir * 2.8, movRayParams)
+                    local vNow = hrp.AssemblyLinearVelocity
+                    local upSpd = clamp(M.SpiderSpeed or 32, 10, 80)
+                    if not hitTop then
+                        hrp.AssemblyLinearVelocity = v3(probeDir.X * 22, max(upSpd * 0.85, 24), probeDir.Z * 22)
+                    else
+                        hrp.AssemblyLinearVelocity = v3(vNow.X, upSpd, vNow.Z)
                     end
                 end
             end
         end
 
-        -- Pure CS-Clone BunnyHop (NO artificial WalkSpeed / velocity / CFrame boost)
+        -- Pure CS-Clone BunnyHop (NO artificial WalkSpeed / horizontal velocity / CFrame boost)
         local spaceHeld = physSpace or ((not simSpaceIgnore) and not typing and UIS:IsKeyDown(Enum.KeyCode.Space))
         local bhopActive = M.BhopEnabled and (not M.FlyEnabled) and (not typing) and (not menuOpen)
             and ((not M.BhopRequireSpace) or spaceHeld)
 
         if bhopActive then
-            local st = hum:GetState()
-            local grounded = (hum.FloorMaterial ~= Enum.Material.Air)
-                or st == Enum.HumanoidStateType.Running
-                or st == Enum.HumanoidStateType.Landed
-                or st == Enum.HumanoidStateType.RunningNoPhysics
             local nowHop = clock()
+            local retryCD = (M.BhopTiming == "Точный (Frame-Perfect)") and 0.055 or 0.075
 
             if grounded then
                 setStrafeKey(0, hum)
@@ -11313,19 +11932,19 @@ local Movement = (function()
                     groundedAt = nowHop
                     hopDelay = rollHopDelay(M.BhopTiming)
                 end
-                if nowHop - groundedAt >= hopDelay and nowHop - lastHopAt >= 0.085 then
-                    triggerBhopJump(hum, M)
+                if nowHop - groundedAt >= hopDelay and nowHop - lastHopAt >= retryCD and curVel.Y <= 8.5 then
+                    triggerBhopJump(hum, M, isCustomHum)
                 end
             else
-                if wasGrounded and M.BhopEdgeJump and curVel.Y <= 0.5 and (nowHop - lastHopAt) > 0.16 then
+                if wasGrounded and M.BhopEdgeJump and curVel.Y <= 0.5 and (nowHop - lastHopAt) > 0.14 then
                     wasGrounded = false
-                    triggerBhopJump(hum, M)
+                    triggerBhopJump(hum, M, isCustomHum)
                 end
                 wasGrounded = false
-                local inAir = (hum.FloorMaterial == Enum.Material.Air)
-                    and st ~= Enum.HumanoidStateType.Climbing
-                    and st ~= Enum.HumanoidStateType.Swimming
-                    and st ~= Enum.HumanoidStateType.Seated
+                local inAir = (not grounded)
+                    and humSt ~= Enum.HumanoidStateType.Climbing
+                    and humSt ~= Enum.HumanoidStateType.Swimming
+                    and humSt ~= Enum.HumanoidStateType.Seated
 
                 if inAir and cam then
                     local mode = M.BhopStrafeMode
@@ -11389,6 +12008,8 @@ local Movement = (function()
             setStrafeKey(0, hum)
             setBhopWReleased(false)
         end
+
+        rigState.prevVelY = curVel.Y
     end
 
     local function cleanup()
@@ -11396,14 +12017,20 @@ local Movement = (function()
         setBhopWReleased(false)
         physSpace, physW = false, false
         simSpaceIgnore, simWIgnore = false, false
+        pendingSynthSpaceUp = 0
         dashUntil = 0
-        lastSafeCF = nil
+        tclear(safeRing.buf); safeRing.head = 0; safeRing.lastAt = 0
+        spdState.velActive = false; spdState.prevPos = nil; spdState.rollbackUntil = 0
+        spdState.tpAccum = 0; spdState.tpDistAccum = 0
+        spdState.cfFallback = false; spdState.velAppliedFrames = 0
+        rigState.footChar = nil; rigState.prevVelY = 0
+        if focusConn then safeDestroy(focusConn); focusConn = nil end
         if stepConn then safeDestroy(stepConn); stepConn = nil end
+        if preSimConn then safeDestroy(preSimConn); preSimConn = nil end
+        if hbConn then safeDestroy(hbConn); hbConn = nil end
         restoreNoClip()
         restoreGravity()
-        local char = LP and LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local _, hum, hrp = resolveLocalRig(workspace.CurrentCamera)
         restoreFly(hum, hrp)
         restoreSpeed(hum)
         restoreJump(hum)
@@ -11419,104 +12046,45 @@ local Movement = (function()
     }
 end)()
 
-local DaHood = (function()
-    local RepStorage = game:GetService("ReplicatedStorage")
+local Combat = (function()
     local StarterGui = game:GetService("StarterGui")
     local ZERO_VEC = v3(0, 0, 0)
-    local KNIFE_HB_SIZE = v3(50, 50, 50)
-    local FOOD_SET = {
-        ["[pizza]"] = true, ["[chicken]"] = true, ["[taco]"] = true,
-        ["[popcorn]"] = true, ["[hamburger]"] = true, ["[hotdog]"] = true, ["[lettuce]"] = true,
-    }
 
     local setHiddenProp = (type(sethiddenproperty) == "function") and sethiddenproperty or nil
-    local kp = (type(keypress) == "function") and keypress or nil
-    local kr = (type(keyrelease) == "function") and keyrelease or nil
     local repSig = (type(replicatesignal) == "function") and replicatesignal or nil
 
-    local mainEvRef = nil
-    local function getMainEvent()
-        if mainEvRef and mainEvRef.Parent then return mainEvRef end
-        local ev = RepStorage:FindFirstChild("MainEvent")
-        mainEvRef = (ev and ev:IsA("RemoteEvent")) and ev or nil
-        return mainEvRef
-    end
-
-    local function fireMain(...)
-        local ev = getMainEvent()
-        if ev then pcall(ev.FireServer, ev, ...) end
-    end
-
-    local dhRayParams = RaycastParams.new()
-    dhRayParams.FilterType = Enum.RaycastFilterType.Exclude
-    dhRayParams.IgnoreWater = true
-    local dhRayIgnore = {}
-
-    local shootArgs = { {}, {}, ZERO_VEC, ZERO_VEC, 0 }
-    for i = 1, 5 do
-        shootArgs[1][i] = { Normal = ZERO_VEC, Instance = nil, Position = ZERO_VEC }
-        shootArgs[2][i] = { thePart = nil, theOffset = ZERO_VEC }
-    end
-
     local lockedTarget, manualTargetName = nil, nil
-    local dhHbConn = nil
+    local cmbHbConn = nil
     local setbackPart = nil
     local spoofSavedCF, spoofRoot = nil, nil
     local savedNeck, savedNeckC0 = nil, nil
     local currentStrafeCF, desyncTargetCF = nil, nil
     local strafeTime, voidTimer, voidPhase = 0, 0, false
-    local lastShotAt, lastStompAt, lastGrabAt, lastReloadAt, lastFoodAt = 0, 0, 0, 0, 0
     local autoVoidUntil, lastSelfHealth = 0, nil
-    local lastAutoResetChar = nil
+    local lastMeleeAct = 0
     local ghostSlots = {}
-    local knifeOrig = setmetatable({}, { __mode = "k" })
     local gluedRoot = nil
     local tracerOut, tracerLine = nil, nil
 
-    local function isKO(char)
-        if not char then return false end
-        local be = char:FindFirstChild("BodyEffects")
-        local ko = (be and be:FindFirstChild("K.O")) or char:FindFirstChild("KO")
-        return (ko and ko:IsA("BoolValue") and ko.Value == true) or false
-    end
-
-    local function isSDeath(char)
-        if not char then return true end
+    local function isTargetAlive(plr, char)
+        if not char or not char.Parent then return false end
         local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then return true end
-        local be = char:FindFirstChild("BodyEffects")
-        local sd = be and be:FindFirstChild("SDeath")
-        return (sd and sd:IsA("BoolValue") and sd.Value == true) or false
-    end
-
-    local function hasFF(char)
-        return char and char:FindFirstChildOfClass("ForceField") ~= nil or false
+        local _, _, alive = Module.getHealth(char, hum)
+        return alive == true
     end
 
     local function resolvePart(char, name)
         if not char then return nil end
-        if name == "UpperTorso" then
-            return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+        if name == "Head" then
+            return Module.findHead(char) or char:FindFirstChild("HumanoidRootPart")
+        elseif name == "HumanoidRootPart" then
+            return getRootPart(char) or Module.findHead(char)
+        elseif name == "UpperTorso" then
+            return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("Chest") or getRootPart(char)
         elseif name == "LowerTorso" then
-            return char:FindFirstChild("LowerTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+            return char:FindFirstChild("LowerTorso") or char:FindFirstChild("Torso") or getRootPart(char)
         end
-        return char:FindFirstChild(name) or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
-    end
-
-    local function isWallClear(origin, hitPos, myChar, targetChar)
-        tclear(dhRayIgnore)
-        if myChar then dhRayIgnore[1] = myChar end
-        if targetChar then dhRayIgnore[#dhRayIgnore + 1] = targetChar end
-        if setbackPart then dhRayIgnore[#dhRayIgnore + 1] = setbackPart end
-        local cam = workspace.CurrentCamera
-        if cam then dhRayIgnore[#dhRayIgnore + 1] = cam end
-        dhRayParams.FilterDescendantsInstances = dhRayIgnore
-        local res = rawRay(origin, hitPos - origin, dhRayParams)
-        if not res or not res.Instance then return true end
-        if res.Instance.CanCollide and not res.Instance:IsDescendantOf(Players) then
-            return false
-        end
-        return true
+        return char:FindFirstChild(name) or getRootPart(char) or Module.findHead(char)
     end
 
     local function restoreNeck()
@@ -11629,12 +12197,12 @@ local DaHood = (function()
         if tracerOut then tracerOut.Visible = false end
     end
 
-    local function drawTracer(cam, tPart, D)
-        if not (D.ForceHit and D.Tracer and tPart and tPart.Parent) then
+    local function drawTracer(cam, tPart, C)
+        if not (C.Tracer and tPart and tPart.Parent) then
             hideTracer()
             return
         end
-        local sp, onScr = cam:WorldToViewportPoint(tPart.Position)
+        local sp, onScr = cam:WorldToViewportPoint(partPos(tPart))
         if not onScr or sp.Z <= 0 then
             hideTracer()
             return
@@ -11652,70 +12220,39 @@ local DaHood = (function()
             tracerLine.ZIndex = 3
             tracerLine.Visible = false
         end
-        local mp = UIS:GetMouseLocation()
+        local mp = (UIS.MouseBehavior == Enum.MouseBehavior.Default)
+            and UIS:GetMouseLocation()
+            or v2(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
         local toPt = v2(sp.X, sp.Y)
         tracerOut.From, tracerOut.To, tracerOut.Visible = mp, toPt, true
-        tracerLine.From, tracerLine.To, tracerLine.Color, tracerLine.Visible = mp, toPt, D.TracerColor or rgb(255, 70, 95), true
+        tracerLine.From, tracerLine.To, tracerLine.Color, tracerLine.Visible = mp, toPt, C.TracerColor or rgb(255, 70, 95), true
     end
 
-    local function clearKnifeGlue()
+    local function clearGlue()
         if setHiddenProp and gluedRoot and gluedRoot.Parent then
             pcall(setHiddenProp, gluedRoot, "PhysicsRepRootPart", nil)
         end
         gluedRoot = nil
     end
 
-    local function restoreKnives()
-        for hb, orig in pairs(knifeOrig) do
-            if hb and hb.Parent then
-                pcall(function()
-                    hb.Size = orig.size
-                    hb.CanCollide = orig.collide
-                    hb.Transparency = orig.trans
-                    hb.Material = orig.mat
-                    hb.Color = orig.col
-                end)
-            end
-        end
-        tclear(knifeOrig)
-    end
-
-    local function findToolMatch(parent, fn)
-        if not parent then return nil end
-        for _, c in ipairs(parent:GetChildren()) do
-            if c:IsA("Tool") and fn(c) then return c end
-        end
-        return nil
-    end
-
-    local function isKnifeTool(t)
-        local lo = string.lower(t.Name)
-        return lo == "[knife]" or lo == "knife"
-    end
-
-    local function isFoodTool(t)
-        local lo = string.lower(t.Name)
-        if FOOD_SET[lo] then return true end
-        return lo:find("pizza", 1, true) or lo:find("chicken", 1, true) or lo:find("taco", 1, true)
-            or lo:find("burger", 1, true) or lo:find("hotdog", 1, true) or lo:find("lettuce", 1, true)
-            or lo:find("popcorn", 1, true)
-    end
-
-    local function pickClosestToCursor(D, cam, maxFov)
+    local function pickClosestToCursor(C, cam, maxFov)
         if not cam then return nil end
-        local mp = UIS:GetMouseLocation()
-        local best, bestDist = nil, maxFov or (D.FOV or 220)
-        local myChar = LP and LP.Character
-        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        local maxD = D.MaxDistance or 450
+        local mp = (UIS.MouseBehavior == Enum.MouseBehavior.Default)
+            and UIS:GetMouseLocation()
+            or v2(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+        local best, bestDist = nil, maxFov or (C.FOV or 220)
+        local myChar = LP and (getChar(LP) or LP.Character)
+        local myRoot = myChar and getRootPart(myChar)
+        local maxD = C.MaxDistance or 600
         for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LP and plr.Character then
-                local ch = plr.Character
-                if not isSDeath(ch) and not (D.KOCheck and isKO(ch) and not D.AutoStomp and not D.AutoGrab) then
-                    local pt = resolvePart(ch, D.TargetPart or "Head")
-                    if pt then
-                        if not myRoot or (pt.Position - myRoot.Position).Magnitude <= maxD then
-                            local sp, vis = cam:WorldToViewportPoint(pt.Position)
+            if plr ~= LP then
+                local ch = getChar(plr) or plr.Character
+                if ch and isTargetAlive(plr, ch) and not (C.TeamCheck and Module.isEntryTeammate(plr, ch)) then
+                    local pt = resolvePart(ch, C.TargetPart or "Head")
+                    if isPartValid(pt) then
+                        local pPos = partPos(pt)
+                        if not myRoot or (pPos - partPos(myRoot)).Magnitude <= maxD then
+                            local sp, vis = cam:WorldToViewportPoint(pPos)
                             if vis and sp.Z > 0 then
                                 local d = (v2(sp.X, sp.Y) - mp).Magnitude
                                 if d < bestDist then
@@ -11730,23 +12267,28 @@ local DaHood = (function()
         return best
     end
 
-    local function pickKnifeTarget(D, myRoot)
-        local maxC = D.KnifeMaxConn or 120
+    local function pickCombatPart(C, myRoot, maxDistLimit)
         local t = lockedTarget
-        if t and t.Parent == Players and t ~= LP and t.Character and not isSDeath(t.Character) then
-            local pt = resolvePart(t.Character, D.KnifePart or "HumanoidRootPart")
-            if pt and (maxC <= 0 or (pt.Position - myRoot.Position).Magnitude <= maxC) then
-                return t, pt
+        if t and t.Parent == Players and t ~= LP then
+            local ch = getChar(t) or t.Character
+            if ch and isTargetAlive(t, ch) and not (C.TeamCheck and Module.isEntryTeammate(t, ch)) then
+                local pt = resolvePart(ch, C.TargetPart or "HumanoidRootPart")
+                if isPartValid(pt) and (maxDistLimit <= 0 or (partPos(pt) - partPos(myRoot)).Magnitude <= maxDistLimit) then
+                    return t, pt
+                end
             end
         end
-        local bestPlr, bestPt, bestD = nil, nil, (maxC > 0 and maxC or 2500)
+        local bestPlr, bestPt, bestD = nil, nil, (maxDistLimit > 0 and maxDistLimit or math.huge)
         for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LP and plr.Character and not isSDeath(plr.Character) and not (D.KOCheck and isKO(plr.Character)) then
-                local pt = resolvePart(plr.Character, D.KnifePart or "HumanoidRootPart")
-                if pt then
-                    local dist = (pt.Position - myRoot.Position).Magnitude
-                    if dist < bestD then
-                        bestD, bestPlr, bestPt = dist, plr, pt
+            if plr ~= LP then
+                local ch = getChar(plr) or plr.Character
+                if ch and isTargetAlive(plr, ch) and not (C.TeamCheck and Module.isEntryTeammate(plr, ch)) then
+                    local pt = resolvePart(ch, C.TargetPart or "HumanoidRootPart")
+                    if isPartValid(pt) then
+                        local dist = (partPos(pt) - partPos(myRoot)).Magnitude
+                        if dist < bestD then
+                            bestD, bestPlr, bestPt = dist, plr, pt
+                        end
                     end
                 end
             end
@@ -11771,16 +12313,16 @@ local DaHood = (function()
         end
     end
 
-    local function computeDesyncCF(D, root, dt, now, forceVoid)
-        local mode = forceVoid and "Void" or (D.DesyncMode or "Void")
+    local function computeDesyncCF(C, root, dt, now, forceVoid)
+        local mode = forceVoid and "Void" or (C.DesyncMode or "Void")
         local baseCF = root.CFrame
         local pos = root.Position
         if mode == "Void" then
             return cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
         elseif mode == "Spam Void" then
             voidTimer += dt
-            local vt = clamp(D.VoidTime or 0.4, 0.05, 2)
-            local gt = clamp(D.GroundTime or 0.13, 0.05, 2)
+            local vt = clamp(C.VoidTime or 0.4, 0.05, 2)
+            local gt = clamp(C.GroundTime or 0.13, 0.05, 2)
             local out = (voidTimer < vt)
                 and cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
                 or nil
@@ -11795,19 +12337,19 @@ local DaHood = (function()
         elseif mode == "Underground" then
             return cfNew(pos - v3(0, 6, 0)) * cfAng(math.pi * 0.5, 0, 0)
         elseif mode == "Custom" then
-            return baseCF + v3(D.CustomX or 0, D.CustomY or 0, D.CustomZ or 0)
+            return baseCF + v3(C.CustomX or 0, C.CustomY or 0, C.CustomZ or 0)
         end
         return nil
     end
 
     local function onHeartbeat(dt)
         if isUnloaded then return end
-        local D = cfg().DaHood
+        local C = cfg().Combat
         local char = LP and LP.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local root = char and char:FindFirstChild("HumanoidRootPart")
         if not char or not hum or not root or hum.Health <= 0 then
-            clearKnifeGlue()
+            clearGlue()
             restoreNeck()
             currentStrafeCF, desyncTargetCF = nil, nil
             return
@@ -11816,59 +12358,29 @@ local DaHood = (function()
         local now = clock()
         local menuOpen = (Library and Library._window and Library._window._visible) == true
 
-        -- Knife Glue
-        if D.KnifeEnabled and D.KnifeGlue and setHiddenProp then
-            local _, kPt = pickKnifeTarget(D, root)
-            if kPt then
-                pcall(setHiddenProp, root, "PhysicsRepRootPart", kPt)
+        -- Target Glue (PhysicsRepRootPart)
+        if C.TargetGlue and setHiddenProp then
+            local _, gPt = pickCombatPart(C, root, C.GlueMaxDist or 250)
+            if gPt then
+                pcall(setHiddenProp, root, "PhysicsRepRootPart", gPt)
                 gluedRoot = root
             else
-                clearKnifeGlue()
+                clearGlue()
             end
         elseif gluedRoot then
-            clearKnifeGlue()
+            clearGlue()
         end
 
-        local busyTP = false
-        local stompTarget = lockedTarget
-        local targetChar = stompTarget and stompTarget.Parent == Players and stompTarget.Character or nil
+        local targetPlr = lockedTarget
+        local targetChar = (targetPlr and targetPlr.Parent == Players) and (getChar(targetPlr) or targetPlr.Character) or nil
+        local targetAlive = targetChar and isTargetAlive(targetPlr, targetChar) and not (C.TeamCheck and Module.isEntryTeammate(targetPlr, targetChar))
 
-        -- AutoStomp / AutoGrab momentary spoof TP
-        if D.AutoStomp and targetChar and isKO(targetChar) and not isSDeath(targetChar) and now - lastStompAt >= 0.10 then
-            local torso = targetChar:FindFirstChild("UpperTorso") or targetChar:FindFirstChild("Torso") or targetChar:FindFirstChild("HumanoidRootPart")
-            if torso then
-                lastStompAt = now
-                busyTP = true
-                local realCF = root.CFrame
-                local cam = workspace.CurrentCamera
-                if cam then cam.CameraSubject = getSetback(realCF) end
-                root.CFrame = cfNew(torso.Position + v3(0, 3, 0))
-                spoofSavedCF, spoofRoot = realCF, root
-                fireMain("Stomp")
-            end
-        elseif D.AutoGrab and targetChar and isKO(targetChar) and not isSDeath(targetChar) and now - lastGrabAt >= clamp(D.GrabCooldown or 0.8, 0.1, 5) then
-            local tRoot = targetChar:FindFirstChild("HumanoidRootPart")
-            if tRoot then
-                lastGrabAt = now
-                busyTP = true
-                local realCF = root.CFrame
-                local cam = workspace.CurrentCamera
-                if cam then cam.CameraSubject = getSetback(realCF) end
-                root.CFrame = cfNew(tRoot.Position + v3(0, 3, 0))
-                spoofSavedCF, spoofRoot = realCF, root
-                fireMain("Grabbing")
-            end
-        end
-
-        if busyTP then
-            currentStrafeCF, desyncTargetCF = nil, nil
-            return
-        end
-
-        if D.LookAtTarget and targetChar and not isSDeath(targetChar) then
-            local lpPt = resolvePart(targetChar, D.TargetPart or "Head")
-            if lpPt then
-                local flat = v3(lpPt.Position.X - root.Position.X, 0, lpPt.Position.Z - root.Position.Z)
+        -- LookAt Target
+        if C.LookAtTarget and targetAlive then
+            local lpPt = resolvePart(targetChar, C.TargetPart or "Head")
+            if isPartValid(lpPt) then
+                local lpPos = partPos(lpPt)
+                local flat = v3(lpPos.X - root.Position.X, 0, lpPos.Z - root.Position.Z)
                 if flat.Magnitude > 1e-3 then
                     root.CFrame = cfNew(root.Position, root.Position + flat.Unit)
                 end
@@ -11881,7 +12393,7 @@ local DaHood = (function()
                         restoreNeck()
                         savedNeck, savedNeckC0 = neck, neck.C0
                     end
-                    local dir = lpPt.Position - head.Position
+                    local dir = lpPos - head.Position
                     if dir.Magnitude > 1e-3 then
                         local u = dir.Unit
                         neck.C0 = cfNew(savedNeckC0.Position) * cfAng(-math.asin(clamp(u.Y, -1, 1)), math.atan2(-u.X, -u.Z), 0)
@@ -11892,32 +12404,56 @@ local DaHood = (function()
             restoreNeck()
         end
 
+        -- Universal Melee Back-TP
+        local meleeActive = false
+        if C.MeleeBackTP and not menuOpen then
+            local _, mPt = pickCombatPart(C, root, C.MeleeMaxDist or 250)
+            if isPartValid(mPt) then
+                meleeActive = true
+                local mPos = partPos(mPt)
+                local mLook = mPt.CFrame.LookVector
+                local back = v3(-mLook.X, 0, -mLook.Z)
+                if back.Magnitude < 0.05 then
+                    local fb = root.Position - mPos
+                    back = v3(fb.X, 0, fb.Z)
+                end
+                back = (back.Magnitude > 0.05) and back.Unit or v3(0, 0, 1)
+                local dist = clamp(C.MeleeDistance or 3, 1, 15)
+                root.CFrame = CFrame.lookAt(mPos + back * dist, mPos)
+                root.AssemblyLinearVelocity = ZERO_VEC
+                local tool = char:FindFirstChildOfClass("Tool")
+                if tool and (now - lastMeleeAct) >= 0.06 then
+                    lastMeleeAct = now
+                    pcall(function() tool:Activate() end)
+                end
+            end
+        end
+
         -- Target Strafe
         local strafeCF = nil
-        if D.StrafeEnabled and not menuOpen and targetChar and not isSDeath(targetChar) then
-            local tRoot = targetChar:FindFirstChild("HumanoidRootPart")
-            if tRoot then
+        if (not meleeActive) and C.StrafeEnabled and not menuOpen and targetAlive then
+            local tRoot = getRootPart(targetChar) or resolvePart(targetChar, "HumanoidRootPart")
+            if isPartValid(tRoot) then
                 strafeTime += dt
-                local tPos = tRoot.Position
-                local mode = D.StrafeMode or "Orbit"
+                local tPos = partPos(tRoot)
+                local mode = C.StrafeMode or "Orbit"
                 if mode == "Orbit" then
-                    local spd = D.StrafeSpeed or 12
-                    local dst = D.StrafeDistance or 12
-                    local h = D.StrafeHeight or 4
+                    local spd = C.StrafeSpeed or 12
+                    local dst = C.StrafeDistance or 12
+                    local h = C.StrafeHeight or 4
                     strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * spd) * dst, h, sin(strafeTime * spd) * dst), tPos)
                 elseif mode == "Random" then
                     local t = strafeTime * 20
-                    local off = v3(math.noise(t, 0, 0) * 15, D.StrafeHeight or 4, math.noise(0, 0, t) * 15)
+                    local off = v3(math.noise(t, 0, 0) * 15, C.StrafeHeight or 4, math.noise(0, 0, t) * 15)
                     strafeCF = CFrame.lookAt(tPos + off, tPos)
                 elseif mode == "Void Shoot" then
                     voidTimer += dt
-                    local firing = (now - lastShotAt) < 0.18
-                        or (UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and char:FindFirstChildWhichIsA("Tool") ~= nil)
+                    local firing = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and char:FindFirstChildWhichIsA("Tool") ~= nil
                     if firing then
                         if voidTimer >= 0.13 then voidPhase = not voidPhase; voidTimer = 0 end
                         strafeCF = voidPhase and cfNew(tPos + v3(0, 1000, 0)) or CFrame.lookAt(tPos + v3(0, 3, 3), tPos)
                     else
-                        strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * 10) * 10, D.StrafeHeight or 4, sin(strafeTime * 10) * 10), tPos)
+                        strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * 10) * 10, C.StrafeHeight or 4, sin(strafeTime * 10) * 10), tPos)
                     end
                 end
             end
@@ -11925,16 +12461,16 @@ local DaHood = (function()
         currentStrafeCF = strafeCF
 
         -- Desync
-        local autoVoidActive = D.AutoVoidOnHit and (now < autoVoidUntil)
-        local desyncWant = (D.DesyncEnabled or autoVoidActive) and (not menuOpen)
-        if desyncWant and D.DesyncToolCheck and not autoVoidActive and char:FindFirstChildWhichIsA("Tool") then
+        local autoVoidActive = C.AutoVoidOnHit and (now < autoVoidUntil)
+        local desyncWant = (C.DesyncEnabled or autoVoidActive) and (not menuOpen)
+        if desyncWant and C.DesyncToolCheck and not autoVoidActive and char:FindFirstChildWhichIsA("Tool") then
             desyncWant = false
         end
-        local dCF = desyncWant and computeDesyncCF(D, root, dt, now, autoVoidActive and not D.DesyncEnabled) or nil
+        local dCF = desyncWant and computeDesyncCF(C, root, dt, now, autoVoidActive and not C.DesyncEnabled) or nil
         desyncTargetCF = dCF
 
         if strafeCF then
-            if D.StrafeSpoof then
+            if C.StrafeSpoof then
                 local realCF = root.CFrame
                 local cam = workspace.CurrentCamera
                 if cam then cam.CameraSubject = getSetback(realCF) end
@@ -11968,182 +12504,81 @@ local DaHood = (function()
     end
 
     local function syncHb(want)
-        if want and not dhHbConn then
-            dhHbConn = RunService.Heartbeat:Connect(onHeartbeat)
-        elseif not want and dhHbConn then
-            safeDestroy(dhHbConn)
-            dhHbConn = nil
+        if want and not cmbHbConn then
+            cmbHbConn = RunService.Heartbeat:Connect(onHeartbeat)
+        elseif not want and cmbHbConn then
+            safeDestroy(cmbHbConn)
+            cmbHbConn = nil
         end
     end
 
     local function update(dt)
         if isUnloaded then return end
-        local D = cfg().DaHood
+        local C = cfg().Combat
         local cam = workspace.CurrentCamera
         local char = LP and LP.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local root = char and char:FindFirstChild("HumanoidRootPart")
 
         local now = clock()
-        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and D.StrafeSpoof)
+        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and C.StrafeSpoof)
         restoreSpoof(not keepCamSpoof)
 
         local menuOpen = (Library and Library._window and Library._window._visible) == true
 
         -- AutoVoidOnHit health monitor
-        if hum and hum.Health > 0 then
-            if D.AutoVoidOnHit and lastSelfHealth ~= nil and hum.Health < lastSelfHealth then
-                autoVoidUntil = now + clamp(D.AutoVoidDuration or 2.0, 0.2, 8.0)
+        if char then
+            local hp, _, alive = Module.getHealth(char, hum)
+            if alive and hp and hp > 0 then
+                if C.AutoVoidOnHit and lastSelfHealth ~= nil and hp < lastSelfHealth then
+                    autoVoidUntil = now + clamp(C.AutoVoidDuration or 2.0, 0.2, 8.0)
+                end
+                lastSelfHealth = hp
+            else
+                lastSelfHealth = nil
             end
-            lastSelfHealth = hum.Health
         else
             lastSelfHealth = nil
-        end
-
-        -- AntiStomp (reset when KO'd so enemies can't stomp)
-        if D.AntiStomp and char and hum and hum.Health > 0 and isKO(char) and lastAutoResetChar ~= char then
-            lastAutoResetChar = char
-            forceReset()
-        elseif char and not isKO(char) then
-            lastAutoResetChar = nil
-        end
-
-        -- AutoFood
-        if D.AutoFood and char and hum and hum.Health > 0 and hum.Health <= clamp(D.AutoFoodHP or 60, 10, 95) and now - lastFoodAt >= 0.35 then
-            local food = findToolMatch(char, isFoodTool)
-            if not food then
-                local bp = LP:FindFirstChildOfClass("Backpack")
-                food = findToolMatch(bp, isFoodTool)
-                if food then pcall(function() hum:EquipTool(food) end) end
-            end
-            if food and food.Parent == char then
-                lastFoodAt = now
-                pcall(function() food:Activate() end)
-            end
-        end
-
-        -- AutoReload (no VIM - uses lazy keypress/keyrelease 0x52 or MainEvent Reload)
-        if D.AutoReload and char and hum and hum.Health > 0 and (not menuOpen) and not UIS:GetFocusedTextBox() and (now - lastReloadAt) >= 0.9 then
-            local tool = char:FindFirstChildOfClass("Tool")
-            if tool then
-                local sc = tool:FindFirstChild("Script")
-                local ammo = tool:FindFirstChild("Ammo") or (sc and sc:FindFirstChild("Ammo"))
-                if ammo and (ammo:IsA("IntValue") or ammo:IsA("NumberValue")) and ammo.Value == 0 then
-                    lastReloadAt = now
-                    if kp then
-                        pcall(kp, 0x52)
-                        if kr then task.delay(0.03, function() pcall(kr, 0x52) end) end
-                    else
-                        fireMain("Reload")
-                    end
-                end
-            end
         end
 
         -- Target validation & AutoClosest
         if lockedTarget and (lockedTarget.Parent ~= Players or lockedTarget == LP) then
             lockedTarget = nil
         end
-        local needTarget = D.ForceHit or D.AutoClosest or D.StrafeEnabled or D.LookAtTarget or D.AutoStomp or D.AutoGrab
-        if D.AutoClosest and not manualTargetName and needTarget and cam and not menuOpen then
-            local cl = pickClosestToCursor(D, cam, D.FOV or 220)
-            if cl then
-                lockedTarget = cl
-            elseif lockedTarget and (not lockedTarget.Character or isSDeath(lockedTarget.Character)) then
-                lockedTarget = nil
+        if lockedTarget then
+            local lChar = getChar(lockedTarget) or lockedTarget.Character
+            if not isTargetAlive(lockedTarget, lChar) or (C.TeamCheck and Module.isEntryTeammate(lockedTarget, lChar)) then
+                if not manualTargetName then lockedTarget = nil end
             end
         end
 
-        -- KnifeBot
-        if D.KnifeEnabled and char and hum and hum.Health > 0 then
-            local knife = findToolMatch(char, isKnifeTool) or findToolMatch(LP:FindFirstChildOfClass("Backpack"), isKnifeTool)
-            local handle = knife and knife:FindFirstChild("Handle")
-            local hb = (handle and handle:FindFirstChild("HITBOX_PART")) or handle
-            if hb and hb:IsA("BasePart") then
-                if not knifeOrig[hb] then
-                    knifeOrig[hb] = { size = hb.Size, collide = hb.CanCollide, trans = hb.Transparency, mat = hb.Material, col = hb.Color }
-                end
-                if D.KnifeHitbox then
-                    hb.Size = KNIFE_HB_SIZE
-                    hb.CanCollide = false
-                else
-                    hb.Size = knifeOrig[hb].size
-                    hb.CanCollide = knifeOrig[hb].collide
-                end
-                if D.KnifeHitboxVis then
-                    hb.Transparency = 0.6
-                    hb.Material = Enum.Material.ForceField
-                    hb.Color = rgb(0, 175, 255)
-                else
-                    hb.Transparency = knifeOrig[hb].trans
-                    hb.Material = knifeOrig[hb].mat
-                    hb.Color = knifeOrig[hb].col
-                end
-            end
-            if D.KnifeAutoSwing and root and not menuOpen then
-                if knife and knife.Parent ~= char then pcall(function() hum:EquipTool(knife) end) end
-                local _, kPt = pickKnifeTarget(D, root)
-                if kPt then
-                    local tLook = kPt.CFrame.LookVector
-                    local back = v3(-tLook.X, 0, -tLook.Z)
-                    if back.Magnitude < 0.05 then
-                        local fallback = root.Position - kPt.Position
-                        back = v3(fallback.X, 0, fallback.Z)
-                    end
-                    back = (back.Magnitude > 0.05) and back.Unit or v3(0, 0, 1)
-                    local dist = clamp(D.KnifeDistance or 3, 1, 15)
-                    root.CFrame = CFrame.lookAt(kPt.Position + back * dist, kPt.Position)
-                    root.AssemblyLinearVelocity = ZERO_VEC
-                    if knife and knife.Parent == char then pcall(function() knife:Activate() end) end
-                end
-            end
-        elseif next(knifeOrig) ~= nil then
-            restoreKnives()
+        local needTarget = C.AutoClosest or C.StrafeEnabled or C.LookAtTarget or C.Tracer or C.TargetGlue or C.MeleeBackTP
+        if C.AutoClosest and not manualTargetName and needTarget and cam and not menuOpen then
+            local cl = pickClosestToCursor(C, cam, C.FOV or 220)
+            if cl then lockedTarget = cl end
         end
 
         -- Ghost Visualizers
-        syncGhost("desync", (D.DesyncEnabled or now < autoVoidUntil) and D.DesyncRig, char, root, desyncTargetCF, D.DesyncRigColor or rgb(90, 175, 255), D.DesyncRigTrans or 0.5)
-        syncGhost("strafe", D.StrafeEnabled and D.StrafeVis, char, root, currentStrafeCF, D.StrafeVisColor or rgb(255, 90, 120), 0.35)
+        syncGhost("desync", (C.DesyncEnabled or now < autoVoidUntil) and C.DesyncRig, char, root, desyncTargetCF, C.DesyncRigColor or rgb(90, 175, 255), C.DesyncRigTrans or 0.5)
+        syncGhost("strafe", C.StrafeEnabled and C.StrafeVis, char, root, currentStrafeCF, C.StrafeVisColor or rgb(255, 90, 120), 0.35)
 
-        local wantHb = (D.DesyncEnabled or (D.AutoVoidOnHit and now < autoVoidUntil) or D.StrafeEnabled
-            or D.LookAtTarget or D.AutoStomp or D.AutoGrab or (D.KnifeEnabled and D.KnifeGlue))
+        local wantHb = (C.DesyncEnabled or (C.AutoVoidOnHit and now < autoVoidUntil) or C.StrafeEnabled
+            or C.LookAtTarget or C.TargetGlue or C.MeleeBackTP)
             and (hum ~= nil and hum.Health > 0)
         syncHb(wantHb)
         if not wantHb then
             currentStrafeCF, desyncTargetCF = nil, nil
             restoreNeck()
+            clearGlue()
             if setbackPart then destroySetback(hum) end
-        elseif not keepCamSpoof and not D.AutoStomp and not D.AutoGrab and setbackPart and cam and cam.CameraSubject == setbackPart and hum then
+        elseif not keepCamSpoof and setbackPart and cam and cam.CameraSubject == setbackPart and hum then
             cam.CameraSubject = hum
         end
 
-        -- ForceHit Auto-Fire
-        local tChar = lockedTarget and lockedTarget.Character or nil
-        local tPart = tChar and resolvePart(tChar, D.TargetPart or "Head") or nil
-        if D.ForceHit and cam and tPart and root and not menuOpen then
-            drawTracer(cam, tPart, D)
-            local koOk = not (D.KOCheck and isKO(tChar))
-            local ffOk = not (D.FFCheck and not D.Prefire and hasFF(tChar))
-            local pPos = (D.StrafeEnabled and currentStrafeCF) and currentStrafeCF.Position or root.Position
-            local distOk = (pPos - tPart.Position).Magnitude <= (D.MaxDistance or 450)
-            local wallOk = (not D.WallCheck) or isWallClear(pPos, tPart.Position, char, tChar)
-            if not isSDeath(tChar) and koOk and ffOk and distOk and wallOk then
-                local iv = clamp(D.ShootInterval or 0.08, 0.02, 0.5)
-                if (now - lastShotAt) >= iv then
-                    local hitPos = tPart.Position
-                    for i = 1, 5 do
-                        shootArgs[1][i].Normal = hitPos
-                        shootArgs[1][i].Instance = tPart
-                        shootArgs[1][i].Position = hitPos
-                        shootArgs[2][i].thePart = tPart
-                    end
-                    shootArgs[3] = pPos
-                    shootArgs[4] = pPos
-                    shootArgs[5] = workspace:GetServerTimeNow()
-                    fireMain("Shoot", shootArgs)
-                    lastShotAt = now
-                end
-            end
+        local tChar = lockedTarget and (getChar(lockedTarget) or lockedTarget.Character) or nil
+        local tPart = (tChar and isTargetAlive(lockedTarget, tChar)) and resolvePart(tChar, C.TargetPart or "Head") or nil
+        if cam and C.Tracer and isPartValid(tPart) and not menuOpen then
+            drawTracer(cam, tPart, C)
         else
             hideTracer()
         end
@@ -12154,15 +12589,15 @@ local DaHood = (function()
             lockedTarget = nil
             manualTargetName = nil
             hideTracer()
-            pcall(function() Library:Notify({ Title = "Da Hood HvH", Description = "Цель сброшена", Time = 1.5 }) end)
+            pcall(function() Library:Notify({ Title = "Anti-Aim и PvP", Description = "Цель сброшена", Time = 1.5 }) end)
         else
-            local D = cfg().DaHood
+            local C = cfg().Combat
             local cam = workspace.CurrentCamera
-            local tgt = pickClosestToCursor(D, cam, max(D.FOV or 220, 260))
+            local tgt = pickClosestToCursor(C, cam, max(C.FOV or 220, 260))
             if tgt then
                 lockedTarget = tgt
                 manualTargetName = nil
-                pcall(function() Library:Notify({ Title = "Da Hood HvH", Description = "Захвачен: " .. tgt.Name, Time = 1.8 }) end)
+                pcall(function() Library:Notify({ Title = "Anti-Aim и PvP", Description = "Захвачен: " .. tgt.Name, Time = 1.8 }) end)
             end
         end
     end
@@ -12177,7 +12612,7 @@ local DaHood = (function()
         if plr and plr ~= LP then
             manualTargetName = plr.Name
             lockedTarget = plr
-            pcall(function() Library:Notify({ Title = "Da Hood HvH", Description = "Цель: " .. plr.Name, Time = 1.5 }) end)
+            pcall(function() Library:Notify({ Title = "Anti-Aim и PvP", Description = "Цель: " .. plr.Name, Time = 1.5 }) end)
         end
     end
 
@@ -12189,14 +12624,13 @@ local DaHood = (function()
         destroySetback(char and char:FindFirstChildOfClass("Humanoid"))
         clearGhost("desync")
         clearGhost("strafe")
-        clearKnifeGlue()
-        restoreKnives()
+        clearGlue()
         hideTracer()
         if tracerLine then safeDestroy(tracerLine); tracerLine = nil end
         if tracerOut then safeDestroy(tracerOut); tracerOut = nil end
         lockedTarget, manualTargetName = nil, nil
         currentStrafeCF, desyncTargetCF = nil, nil
-        autoVoidUntil, lastSelfHealth = 0, nil
+        autoVoidUntil, lastSelfHealth, lastMeleeAct = 0, nil, 0
     end
 
     return {
@@ -12230,13 +12664,13 @@ Library, SaveManager = (function()
         if ok and typeof(f) == "EnumItem" then return f end
         return Enum.Font[fallback]
     end
-    local F_REG  = pickFont("BuilderSans", "SourceSans")
-    local F_MED  = pickFont("BuilderSansMedium", "SourceSansSemibold")
-    local F_BOLD = pickFont("BuilderSansBold", "SourceSansBold")
+    local F_REG  = pickFont("GothamMedium", "SourceSansSemibold")
+    local F_MED  = pickFont("GothamMedium", "SourceSansSemibold")
+    local F_BOLD = pickFont("GothamBold", "SourceSansBold")
     local F_MONO = pickFont("RobotoMono", "Code")
 
     local THEME_ORDER = {
-        "Crimson Eris", "Obsidian Dark", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light",
+        "Crimson Eris", "Neverlose", "Obsidian Dark", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light",
     }
     local LEGACY_THEME_MAP = {
         ["Obsidian Glass"] = "Obsidian Dark",
@@ -12245,6 +12679,17 @@ Library, SaveManager = (function()
         ["Frost Pearl"] = "Frost Light",
     }
     local GUI_THEMES = {
+        ["Neverlose"] = {
+            IsDark = true,
+            WinBg = rgb(9, 13, 21), SideBg = rgb(13, 18, 28), TopBg = rgb(11, 16, 25),
+            CardBg = rgb(14, 20, 31), CardHead = rgb(17, 24, 37), DropBg = rgb(12, 17, 27),
+            CtrlBg = rgb(8, 12, 20), CtrlHover = rgb(20, 29, 45),
+            Border = rgb(26, 37, 56), BorderStrong = rgb(40, 56, 84),
+            Text = rgb(240, 246, 255), SubText = rgb(160, 176, 202), Muted = rgb(98, 116, 146),
+            Accent = rgb(0, 149, 255), Plexus = rgb(60, 145, 230), Wash = rgb(8, 11, 18),
+            StageTop = rgb(20, 28, 44), StageMid = rgb(13, 18, 29), StageBot = rgb(8, 12, 20), StageAmb = rgb(155, 172, 204),
+            CardAlpha = 0, CtrlAlpha = 0,
+        },
         ["Obsidian Dark"] = {
             IsDark = true,
             WinBg = rgb(14, 17, 24), SideBg = rgb(18, 22, 31), TopBg = rgb(20, 24, 34),
@@ -12258,13 +12703,13 @@ Library, SaveManager = (function()
         },
         ["Crimson Eris"] = {
             IsDark = true,
-            WinBg = rgb(16, 8, 12), SideBg = rgb(22, 11, 16), TopBg = rgb(25, 13, 19),
-            CardBg = rgb(28, 14, 21), CardHead = rgb(38, 19, 28), DropBg = rgb(23, 11, 17),
-            CtrlBg = rgb(44, 21, 31), CtrlHover = rgb(64, 30, 44),
-            Border = rgb(94, 42, 60), BorderStrong = rgb(162, 66, 94),
-            Text = rgb(255, 244, 247), SubText = rgb(224, 182, 196), Muted = rgb(162, 114, 132),
-            Accent = rgb(242, 66, 94), Plexus = rgb(236, 90, 122), Wash = rgb(15, 7, 11),
-            StageTop = rgb(46, 20, 30), StageMid = rgb(28, 13, 20), StageBot = rgb(16, 8, 12), StageAmb = rgb(214, 158, 174),
+            WinBg = rgb(12, 7, 11), SideBg = rgb(16, 9, 14), TopBg = rgb(14, 8, 13),
+            CardBg = rgb(19, 11, 17), CardHead = rgb(24, 14, 21), DropBg = rgb(16, 9, 14),
+            CtrlBg = rgb(10, 6, 10), CtrlHover = rgb(34, 17, 26),
+            Border = rgb(54, 24, 38), BorderStrong = rgb(126, 44, 70),
+            Text = rgb(252, 243, 246), SubText = rgb(210, 174, 188), Muted = rgb(146, 102, 120),
+            Accent = rgb(242, 66, 94), Plexus = rgb(236, 90, 122), Wash = rgb(13, 6, 10),
+            StageTop = rgb(36, 15, 25), StageMid = rgb(21, 10, 16), StageBot = rgb(12, 6, 10), StageAmb = rgb(214, 158, 174),
             CardAlpha = 0.04, CtrlAlpha = 0,
         },
         ["Midnight Violet"] = {
@@ -12433,8 +12878,8 @@ Library, SaveManager = (function()
         BackgroundTransparency = 0.02,
         ZIndex = 95,
     }, overlay), "BackgroundColor3", "DropBg")
-    corner(tipFrame, 7)
-    themedStroke(tipFrame, "BorderStrong", 1, 0.15)
+    corner(tipFrame, 4)
+    themedStroke(tipFrame, "BorderStrong", 1, 0.12)
     pad(tipFrame, 9, 9, 6, 6)
     local tipLbl = regTheme(mk("TextLabel", {
         AutomaticSize = Enum.AutomaticSize.XY,
@@ -12576,7 +13021,7 @@ Library, SaveManager = (function()
         if not iconTxt then
             local lowT = string.lower(ttl)
             if lowT:find("ошиб") or lowT:find("error") then iconTxt = "!"
-            elseif lowT:find("эрис") or lowT:find("eris") or lowT:find("пресет") then iconTxt = "✦"
+            elseif lowT:find("эрис") or lowT:find("eris") or lowT:find("пресет") then iconTxt = "i"
             else iconTxt = "✓" end
         end
 
@@ -12584,40 +13029,33 @@ Library, SaveManager = (function()
             Size = UDim2.fromOffset(280, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundColor3 = TH.DropBg,
-            BackgroundTransparency = 0.22,
+            BackgroundTransparency = 0.18,
             ClipsDescendants = true,
             ZIndex = 82,
         }, notifHolder)
-        corner(card, 9)
-        local cStroke = stroke(card, TH.BorderStrong, 1, 0.32)
-        mk("UIGradient", {
-            Rotation = 90,
-            Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, WHITE),
-                ColorSequenceKeypoint.new(1, rgb(228, 224, 230)),
-            }),
-        }, card)
-        local cScale = mk("UIScale", { Scale = 0.94 }, card)
+        corner(card, 4)
+        local cStroke = stroke(card, TH.BorderStrong, 1, 0.25)
+        local cScale = mk("UIScale", { Scale = 0.96 }, card)
         local bar = mk("Frame", {
-            Size = UDim2.new(0, 3, 1, 0),
+            Size = UDim2.new(0, 2, 1, 0),
             BackgroundColor3 = TH.Accent,
             BorderSizePixel = 0,
             ZIndex = 83,
         }, card)
         local badge = mk("Frame", {
-            Position = UDim2.fromOffset(11, 10),
+            Position = UDim2.fromOffset(10, 10),
             Size = UDim2.fromOffset(18, 18),
             BackgroundColor3 = TH.AccentSoft,
             BorderSizePixel = 0,
             ZIndex = 84,
         }, card)
-        corner(badge, 5)
-        stroke(badge, TH.Accent, 1, 0.28)
+        corner(badge, 3)
+        stroke(badge, TH.Accent, 1, 0.22)
         mk("TextLabel", {
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
             Font = F_BOLD,
-            TextSize = 11,
+            TextSize = 12,
             TextColor3 = TH.Accent,
             Text = tostring(iconTxt),
             ZIndex = 85,
@@ -12627,12 +13065,12 @@ Library, SaveManager = (function()
             Position = UDim2.fromScale(0, 1),
             Size = UDim2.new(1, 0, 0, 2),
             BackgroundColor3 = TH.Accent,
-            BackgroundTransparency = 0.18,
+            BackgroundTransparency = 0.12,
             BorderSizePixel = 0,
             ZIndex = 84,
         }, card)
         local inner = mk("Frame", {
-            Position = UDim2.fromOffset(48, 8),
+            Position = UDim2.fromOffset(44, 8),
             Size = UDim2.new(1, -44, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
@@ -12643,7 +13081,7 @@ Library, SaveManager = (function()
             Size = UDim2.new(1, 0, 0, 16),
             BackgroundTransparency = 1,
             Font = F_BOLD,
-            TextSize = 12,
+            TextSize = 13,
             TextColor3 = TH.Text,
             TextXAlignment = Enum.TextXAlignment.Left,
             Text = ttl,
@@ -12655,7 +13093,7 @@ Library, SaveManager = (function()
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             Font = F_REG,
-            TextSize = 11,
+            TextSize = 12,
             TextColor3 = TH.SubText,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextWrapped = true,
@@ -12665,10 +13103,10 @@ Library, SaveManager = (function()
         }, inner)
         mk("Frame", { Size = UDim2.fromOffset(1, 8), BackgroundTransparency = 1, LayoutOrder = 3 }, inner)
         local dur = clamp(tonumber(opts.Time) or 3, 1, 10)
-        tw(card, 0.18, { BackgroundTransparency = 0.05 })
-        tw(cStroke, 0.18, { Transparency = 0.08 })
-        twS(cScale, 0.22, Enum.EasingStyle.Back, { Scale = 1 })
-        twS(inner, 0.22, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(36, 8) })
+        tw(card, 0.14, { BackgroundTransparency = 0.02 })
+        tw(cStroke, 0.14, { Transparency = 0.06 })
+        twS(cScale, 0.16, Enum.EasingStyle.Quart, { Scale = 1 })
+        twS(inner, 0.16, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(36, 8) })
         pcall(function()
             TweenSvc:Create(prog, TweenInfo.new(dur, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) }):Play()
         end)
@@ -12928,50 +13366,43 @@ Library, SaveManager = (function()
             BackgroundTransparency = 1,
             ZIndex = 1,
         }, sg)
-        corner(mainGlow, 11)
-        local mainGlowOuter = stroke(mainGlow, TH.Accent, 7, 0.80)
-        regAccent(mainGlowOuter, "Color", "solid")
+        corner(mainGlow, 5)
+        stroke(mainGlow, BLACK, 4, 0.72)
         local mainGlowMid = mk("Frame", {
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
             ZIndex = 1,
         }, mainGlow)
-        corner(mainGlowMid, 10)
-        stroke(mainGlowMid, BLACK, 2.5, 0.56)
-        local mainGlowScale = mk("UIScale", { Scale = uiSc * 0.93 }, mainGlow)
-        twS(mainGlowScale, 0.24, Enum.EasingStyle.Back, { Scale = uiSc })
+        corner(mainGlowMid, 4)
+        stroke(mainGlowMid, BLACK, 1.5, 0.60)
+        local mainGlowScale = mk("UIScale", { Scale = uiSc * 0.96 }, mainGlow)
+        twS(mainGlowScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc })
 
         local main = regTheme(mk("Frame", {
             Name = "MainWindow",
             Position = UDim2.fromOffset(startX, startY),
             Size = UDim2.fromOffset(winW, winH),
             BackgroundColor3 = TH.WinBg,
-            BackgroundTransparency = 0.02,
+            BackgroundTransparency = 0,
             Active = true,
             ClipsDescendants = true,
             ZIndex = 2,
         }, sg), "BackgroundColor3", "WinBg")
-        corner(main, 10)
-        themedStroke(main, "BorderStrong", 1, 0.14)
-        local mainScale = mk("UIScale", { Scale = uiSc * 0.93 }, main)
-        twS(mainScale, 0.24, Enum.EasingStyle.Back, { Scale = uiSc })
+        corner(main, 4)
+        themedStroke(main, "BorderStrong", 1, 0.08)
+        local mainScale = mk("UIScale", { Scale = uiSc * 0.96 }, main)
+        twS(mainScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc })
 
-        -- Animated two-tone accent bar at top of MainWindow
+        -- Clean crisp 2px Neverlose accent bar at top of MainWindow
         local mainTopAccent = mk("Frame", {
             Name = "NoPanelBg",
-            Position = UDim2.fromOffset(8, 0),
-            Size = UDim2.new(1, -16, 0, 2),
-            BackgroundColor3 = WHITE,
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.new(1, 0, 0, 2),
+            BackgroundColor3 = TH.Accent,
             BorderSizePixel = 0,
             ZIndex = 10,
         }, main)
-        corner(mainTopAccent, 99)
-        local mainTopGrad = attachAccentGradient(mainTopAccent, 0)
-        mainTopGrad.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.55),
-            NumberSequenceKeypoint.new(0.5, 0),
-            NumberSequenceKeypoint.new(1, 0.55),
-        })
+        regAccent(mainTopAccent, "BackgroundColor3", "solid")
 
         local prevGlow = mk("Frame", {
             Name = "PrevGlow",
@@ -12981,44 +13412,42 @@ Library, SaveManager = (function()
             Visible = showPrev,
             ZIndex = 1,
         }, sg)
-        corner(prevGlow, 11)
-        local prevGlowOuter = stroke(prevGlow, TH.Accent, 7, 0.80)
-        regAccent(prevGlowOuter, "Color", "solid")
+        corner(prevGlow, 5)
+        stroke(prevGlow, BLACK, 4, 0.72)
         local prevGlowMid = mk("Frame", {
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
             ZIndex = 1,
         }, prevGlow)
-        corner(prevGlowMid, 10)
-        stroke(prevGlowMid, BLACK, 2.5, 0.56)
-        local prevGlowScale = mk("UIScale", { Scale = showPrev and (uiSc * 0.93) or uiSc }, prevGlow)
-        if showPrev then twS(prevGlowScale, 0.26, Enum.EasingStyle.Back, { Scale = uiSc }) end
+        corner(prevGlowMid, 4)
+        stroke(prevGlowMid, BLACK, 1.5, 0.60)
+        local prevGlowScale = mk("UIScale", { Scale = showPrev and (uiSc * 0.96) or uiSc }, prevGlow)
+        if showPrev then twS(prevGlowScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc }) end
 
         local previewWin = regTheme(mk("Frame", {
             Name = "PreviewWindow",
             Position = UDim2.fromOffset(startX + winW + 8, startY),
             Size = UDim2.fromOffset(prevW, winH),
             BackgroundColor3 = TH.WinBg,
-            BackgroundTransparency = 0.02,
+            BackgroundTransparency = 0,
             Visible = showPrev,
             Active = true,
             ClipsDescendants = true,
             ZIndex = 2,
         }, sg), "BackgroundColor3", "WinBg")
-        corner(previewWin, 10)
-        themedStroke(previewWin, "BorderStrong", 1, 0.14)
-        local previewScale = mk("UIScale", { Scale = showPrev and (uiSc * 0.93) or uiSc }, previewWin)
-        if showPrev then twS(previewScale, 0.26, Enum.EasingStyle.Back, { Scale = uiSc }) end
+        corner(previewWin, 4)
+        themedStroke(previewWin, "BorderStrong", 1, 0.08)
+        local previewScale = mk("UIScale", { Scale = showPrev and (uiSc * 0.96) or uiSc }, previewWin)
+        if showPrev then twS(previewScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc }) end
         local prevTopAccent = mk("Frame", {
             Name = "NoPanelBg",
-            Position = UDim2.fromOffset(8, 0),
-            Size = UDim2.new(1, -16, 0, 2),
-            BackgroundColor3 = WHITE,
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.new(1, 0, 0, 2),
+            BackgroundColor3 = TH.Accent,
             BorderSizePixel = 0,
             ZIndex = 10,
         }, previewWin)
-        corner(prevTopAccent, 99)
-        attachAccentGradient(prevTopAccent, 0)
+        regAccent(prevTopAccent, "BackgroundColor3", "solid")
 
         local function syncPreviewPos()
             local mx, my = main.Position.X.Offset, main.Position.Y.Offset
@@ -13032,40 +13461,26 @@ Library, SaveManager = (function()
             prevGlow.Size = previewWin.Size
         end
 
-        local sideW = 166
+        local sideW = 176
         local sidebar = regTheme(mk("Frame", {
             Name = "PanelBg",
             Size = UDim2.new(0, sideW, 1, 0),
             BackgroundColor3 = TH.SideBg,
-            BackgroundTransparency = 0.02,
+            BackgroundTransparency = 0,
             ZIndex = 4,
         }, main), "BackgroundColor3", "SideBg")
         regTheme(mk("Frame", {
             Position = UDim2.new(1, -1, 0, 0),
             Size = UDim2.new(0, 1, 1, 0),
             BackgroundColor3 = TH.Border,
-            BackgroundTransparency = 0.25,
+            BackgroundTransparency = 0.15,
             BorderSizePixel = 0,
             ZIndex = 5,
         }, sidebar), "BackgroundColor3", "Border")
 
-        -- Sliding active tab bar synced across sidebar switches
-        local sideActiveBar = mk("Frame", {
-            Name = "NoPanelBg",
-            AnchorPoint = v2(0, 0.5),
-            Position = UDim2.fromOffset(9, 64),
-            Size = UDim2.fromOffset(3, 16),
-            BackgroundColor3 = WHITE,
-            BorderSizePixel = 0,
-            Visible = false,
-            ZIndex = 9,
-        }, sidebar)
-        corner(sideActiveBar, 99)
-        attachAccentGradient(sideActiveBar, 90)
-
-        -- Clean Flat Brand Header (42px matching topbar)
+        -- Clean Flat Neverlose Brand Header (46px matching topbar)
         local brandHdr = mk("Frame", {
-            Size = UDim2.new(1, 0, 0, 42),
+            Size = UDim2.new(1, 0, 0, 46),
             BackgroundTransparency = 1,
             ZIndex = 5,
         }, sidebar)
@@ -13073,61 +13488,49 @@ Library, SaveManager = (function()
             Position = UDim2.new(0, 0, 1, -1),
             Size = UDim2.new(1, 0, 0, 1),
             BackgroundColor3 = TH.Border,
-            BackgroundTransparency = 0.25,
+            BackgroundTransparency = 0.15,
             BorderSizePixel = 0,
             ZIndex = 5,
         }, brandHdr), "BackgroundColor3", "Border")
-        local brandDot = mk("Frame", {
-            AnchorPoint = v2(0.5, 0.5),
-            Position = UDim2.new(0, 15, 0.5, 0),
-            Size = UDim2.fromOffset(8, 8),
+        local brandBadge = mk("Frame", {
+            Name = "NoPanelBg",
+            AnchorPoint = v2(0, 0.5),
+            Position = UDim2.new(0, 10, 0.5, 1),
+            Size = UDim2.fromOffset(22, 22),
             BackgroundColor3 = TH.Accent,
             BorderSizePixel = 0,
             ZIndex = 6,
         }, brandHdr)
-        corner(brandDot, 3)
-        regAccent(brandDot, "BackgroundColor3", "solid")
-        local brandDotScale = mk("UIScale", { Scale = 1 }, brandDot)
-        local brandTitleLbl = mk("TextLabel", {
-            Position = UDim2.fromOffset(25, 0),
-            Size = UDim2.new(1, -76, 1, 0),
+        corner(brandBadge, 4)
+        regAccent(brandBadge, "BackgroundColor3", "solid")
+        mk("TextLabel", {
+            Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
             Font = F_BOLD,
             TextSize = 13,
             TextColor3 = WHITE,
+            Text = "G",
+            ZIndex = 7,
+        }, brandBadge)
+        regTheme(mk("TextLabel", {
+            Position = UDim2.fromOffset(38, 0),
+            Size = UDim2.new(1, -86, 1, 0),
+            BackgroundTransparency = 1,
+            Font = F_BOLD,
+            TextSize = 14,
+            TextColor3 = TH.Text,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
             Text = tostring(winOpts.Title or "glupost hub"),
             ZIndex = 6,
-        }, brandHdr)
-        local brandShimmer = mk("UIGradient", {
-            Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, TH.Text),
-                ColorSequenceKeypoint.new(0.45, TH.Text),
-                ColorSequenceKeypoint.new(0.55, TH.Accent:Lerp(WHITE, 0.45)),
-                ColorSequenceKeypoint.new(1, TH.Text),
-            }),
-        }, brandTitleLbl)
-        local function syncBrandShimmer()
-            if brandShimmer and brandShimmer.Parent then
-                brandShimmer.Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, TH.Text),
-                    ColorSequenceKeypoint.new(0.42, TH.Text),
-                    ColorSequenceKeypoint.new(0.55, TH.Accent:Lerp(WHITE, 0.48)),
-                    ColorSequenceKeypoint.new(0.68, TH.Text),
-                    ColorSequenceKeypoint.new(1, TH.Text),
-                })
-            end
-        end
-        tinsert(lib._accentRefs, { fn = syncBrandShimmer })
-        regThemeFn(syncBrandShimmer)
+        }, brandHdr), "TextColor3", "Text")
         regTheme(mk("TextLabel", {
             AnchorPoint = v2(1, 0.5),
             Position = UDim2.new(1, -10, 0.5, 0),
-            Size = UDim2.fromOffset(48, 16),
+            Size = UDim2.fromOffset(44, 16),
             BackgroundTransparency = 1,
             Font = F_MONO,
-            TextSize = 10,
+            TextSize = 11,
             TextColor3 = TH.Muted,
             TextXAlignment = Enum.TextXAlignment.Right,
             Text = tostring(winOpts.Footer or VERSION),
@@ -13135,8 +13538,8 @@ Library, SaveManager = (function()
         }, brandHdr), "TextColor3", "Muted")
 
         local tabScroll = regTheme(mk("ScrollingFrame", {
-            Position = UDim2.fromOffset(8, 50),
-            Size = UDim2.new(1, -16, 1, -102),
+            Position = UDim2.fromOffset(8, 54),
+            Size = UDim2.new(1, -16, 1, -104),
             BackgroundTransparency = 1,
             ScrollBarThickness = 2,
             ScrollBarImageColor3 = TH.BorderStrong,
@@ -13157,7 +13560,7 @@ Library, SaveManager = (function()
         regTheme(mk("Frame", {
             Size = UDim2.new(1, 0, 0, 1),
             BackgroundColor3 = TH.Border,
-            BackgroundTransparency = 0.25,
+            BackgroundTransparency = 0.15,
             BorderSizePixel = 0,
             ZIndex = 5,
         }, profBar), "BackgroundColor3", "Border")
@@ -13165,24 +13568,16 @@ Library, SaveManager = (function()
             Name = "NoPanelBg",
             AnchorPoint = v2(0, 0.5),
             Position = UDim2.new(0, 10, 0.5, 0),
-            Size = UDim2.fromOffset(30, 30),
+            Size = UDim2.fromOffset(28, 28),
             BackgroundTransparency = 1,
             ZIndex = 6,
         }, profBar)
         corner(avatarRing, 99)
-        local avatarRingSt = stroke(avatarRing, TH.Accent, 1.5, 0.25)
-        regAccent(avatarRingSt, "Color", "solid")
-        local avatarRingGrad = mk("UIGradient", {
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0),
-                NumberSequenceKeypoint.new(0.55, 0.55),
-                NumberSequenceKeypoint.new(1, 0),
-            }),
-        }, avatarRingSt)
+        themedStroke(avatarRing, "BorderStrong", 1, 0.15)
         local avatarImg = regTheme(mk("ImageLabel", {
             AnchorPoint = v2(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(25, 25),
+            Size = UDim2.fromOffset(24, 24),
             BackgroundColor3 = TH.CtrlBg,
             BorderSizePixel = 0,
             Image = "",
@@ -13198,11 +13593,11 @@ Library, SaveManager = (function()
             end
         end)
         regTheme(mk("TextLabel", {
-            Position = UDim2.fromOffset(45, 8),
-            Size = UDim2.new(1, -54, 0, 15),
+            Position = UDim2.fromOffset(44, 7),
+            Size = UDim2.new(1, -52, 0, 15),
             BackgroundTransparency = 1,
             Font = F_BOLD,
-            TextSize = 11,
+            TextSize = 12,
             TextColor3 = TH.Text,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13210,11 +13605,11 @@ Library, SaveManager = (function()
             ZIndex = 6,
         }, profBar), "TextColor3", "Text")
         regTheme(mk("TextLabel", {
-            Position = UDim2.fromOffset(45, 23),
-            Size = UDim2.new(1, -54, 0, 13),
+            Position = UDim2.fromOffset(44, 23),
+            Size = UDim2.new(1, -52, 0, 14),
             BackgroundTransparency = 1,
             Font = F_MONO,
-            TextSize = 10,
+            TextSize = 11,
             TextColor3 = TH.Muted,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13242,26 +13637,26 @@ Library, SaveManager = (function()
 
         local topbar = regTheme(mk("Frame", {
             Name = "PanelBg",
-            Size = UDim2.new(1, 0, 0, 42),
+            Size = UDim2.new(1, 0, 0, 46),
             BackgroundColor3 = TH.TopBg,
-            BackgroundTransparency = 0.02,
+            BackgroundTransparency = 0,
             ZIndex = 5,
         }, contentWrap), "BackgroundColor3", "TopBg")
         regTheme(mk("Frame", {
             Position = UDim2.new(0, 0, 1, -1),
             Size = UDim2.new(1, 0, 0, 1),
             BackgroundColor3 = TH.Border,
-            BackgroundTransparency = 0.25,
+            BackgroundTransparency = 0.15,
             BorderSizePixel = 0,
             ZIndex = 6,
         }, topbar), "BackgroundColor3", "Border")
 
         local topTitle = regTheme(mk("TextLabel", {
             Position = UDim2.fromOffset(14, 0),
-            Size = UDim2.new(1, -308, 1, 0),
+            Size = UDim2.new(1, -304, 1, 0),
             BackgroundTransparency = 1,
             Font = F_BOLD,
-            TextSize = 14,
+            TextSize = 15,
             TextColor3 = TH.Text,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13271,20 +13666,20 @@ Library, SaveManager = (function()
 
         local searchWrap = regTheme(regTheme(mk("Frame", {
             AnchorPoint = v2(1, 0.5),
-            Position = UDim2.new(1, -118, 0.5, 0),
-            Size = UDim2.fromOffset(150, 26),
+            Position = UDim2.new(1, -120, 0.5, 0),
+            Size = UDim2.fromOffset(154, 26),
             BackgroundColor3 = TH.CtrlBg,
             BackgroundTransparency = TH.CtrlAlpha,
             ZIndex = 6,
         }, topbar), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
-        corner(searchWrap, 7)
-        local searchStroke = themedStroke(searchWrap, "Border", 1, 0.12)
+        corner(searchWrap, 4)
+        local searchStroke = themedStroke(searchWrap, "Border", 1, 0.08)
         local searchBox = regTheme(regTheme(mk("TextBox", {
             Position = UDim2.fromOffset(9, 0),
             Size = UDim2.new(1, -16, 1, 0),
             BackgroundTransparency = 1,
             Font = F_REG,
-            TextSize = 11,
+            TextSize = 12,
             TextColor3 = TH.Text,
             PlaceholderColor3 = TH.Muted,
             PlaceholderText = "Поиск...",
@@ -13297,18 +13692,18 @@ Library, SaveManager = (function()
         local prevBtn = mk("TextButton", {
             AnchorPoint = v2(1, 0.5),
             Position = UDim2.new(1, -40, 0.5, 0),
-            Size = UDim2.fromOffset(70, 26),
+            Size = UDim2.fromOffset(74, 26),
             BackgroundColor3 = showPrev and TH.AccentSoft or TH.CtrlBg,
             BackgroundTransparency = TH.CtrlAlpha,
             TextColor3 = showPrev and TH.Accent or TH.SubText,
             Font = F_MED,
-            TextSize = 11,
-            Text = "3D Превью",
+            TextSize = 12,
+            Text = "Превью",
             AutoButtonColor = false,
             ZIndex = 6,
         }, topbar)
-        corner(prevBtn, 7)
-        local prevBtnStroke = stroke(prevBtn, showPrev and TH.Accent or TH.Border, 1, showPrev and 0.18 or 0.12)
+        corner(prevBtn, 4)
+        local prevBtnStroke = stroke(prevBtn, showPrev and TH.Accent or TH.Border, 1, showPrev and 0.15 or 0.08)
         tinsert(lib._accentRefs, {
             fn = function()
                 if prevBtn and prevBtn.Parent then
@@ -13317,7 +13712,7 @@ Library, SaveManager = (function()
                     prevBtn.BackgroundTransparency = TH.CtrlAlpha
                     prevBtn.TextColor3 = on and TH.Accent or TH.SubText
                     prevBtnStroke.Color = on and TH.Accent or TH.Border
-                    prevBtnStroke.Transparency = on and 0.18 or 0.12
+                    prevBtnStroke.Transparency = on and 0.15 or 0.08
                 end
             end,
         })
@@ -13325,23 +13720,23 @@ Library, SaveManager = (function()
         local closeBtn = regTheme(regTheme(regTheme(mk("TextButton", {
             AnchorPoint = v2(1, 0.5),
             Position = UDim2.new(1, -10, 0.5, 0),
-            Size = UDim2.fromOffset(24, 26),
+            Size = UDim2.fromOffset(26, 26),
             BackgroundColor3 = TH.CtrlBg,
             BackgroundTransparency = TH.CtrlAlpha,
             TextColor3 = TH.SubText,
             Font = F_BOLD,
-            TextSize = 14,
+            TextSize = 15,
             Text = "×",
             AutoButtonColor = false,
             ZIndex = 6,
         }, topbar), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "SubText")
-        corner(closeBtn, 7)
-        local closeBtnSt = themedStroke(closeBtn, "Border", 1, 0.12)
+        corner(closeBtn, 4)
+        local closeBtnSt = themedStroke(closeBtn, "Border", 1, 0.08)
 
         local pagesHolder = mk("Frame", {
             Name = "Pages",
-            Position = UDim2.fromOffset(0, 42),
-            Size = UDim2.new(1, 0, 1, -42),
+            Position = UDim2.fromOffset(0, 46),
+            Size = UDim2.new(1, 0, 1, -46),
             BackgroundTransparency = 1,
             ZIndex = 4,
         }, contentWrap)
@@ -13352,7 +13747,7 @@ Library, SaveManager = (function()
             Size = UDim2.fromOffset(14, 14),
             BackgroundTransparency = 1,
             Text = "◢",
-            TextSize = 9,
+            TextSize = 11,
             Font = F_MONO,
             TextColor3 = TH.Muted,
             AutoButtonColor = false,
@@ -13428,34 +13823,33 @@ Library, SaveManager = (function()
                 Position = UDim2.fromOffset(18, 84),
                 Size = UDim2.fromOffset(96, 28),
                 BackgroundColor3 = TH.WinBg,
-                BackgroundTransparency = 0.08,
+                BackgroundTransparency = 0.04,
                 Text = "",
                 AutoButtonColor = false,
                 Visible = false,
                 ZIndex = 70,
             }, overlay), "BackgroundColor3", "WinBg")
-            corner(miniBtn, 99)
-            local miniSt = stroke(miniBtn, TH.Accent, 1.3, 0.16)
-            regAccent(miniSt, "Color", "solid")
+            corner(miniBtn, 4)
+            local miniSt = themedStroke(miniBtn, "BorderStrong", 1, 0.12)
             local miniDot = mk("Frame", {
                 AnchorPoint = v2(0, 0.5),
-                Position = UDim2.new(0, 10, 0.5, 0),
+                Position = UDim2.new(0, 9, 0.5, 0),
                 Size = UDim2.fromOffset(7, 7),
                 BackgroundColor3 = TH.Accent,
                 BorderSizePixel = 0,
                 ZIndex = 71,
             }, miniBtn)
-            corner(miniDot, 99)
+            corner(miniDot, 2)
             regAccent(miniDot, "BackgroundColor3", "solid")
             regTheme(mk("TextLabel", {
                 Position = UDim2.fromOffset(22, 0),
                 Size = UDim2.new(1, -28, 1, 0),
                 BackgroundTransparency = 1,
                 Font = F_BOLD,
-                TextSize = 11,
+                TextSize = 12,
                 TextColor3 = TH.Text,
                 TextXAlignment = Enum.TextXAlignment.Left,
-                Text = "✦ eris",
+                Text = "glupost",
                 ZIndex = 71,
             }, miniBtn), "TextColor3", "Text")
             win.MiniButton = miniBtn
@@ -13531,22 +13925,22 @@ Library, SaveManager = (function()
             local want = win._visible and cfg().UI.ShowPreview
             if want then
                 syncPreviewPos()
-                previewScale.Scale = curSc * 0.93
-                prevGlowScale.Scale = curSc * 0.93
+                previewScale.Scale = curSc * 0.96
+                prevGlowScale.Scale = curSc * 0.96
                 previewWin.Visible = true
                 prevGlow.Visible = true
-                twS(previewScale, 0.22, Enum.EasingStyle.Back, { Scale = curSc })
-                twS(prevGlowScale, 0.22, Enum.EasingStyle.Back, { Scale = curSc })
+                twS(previewScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
+                twS(prevGlowScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
             else
                 previewWin.Visible = false
                 prevGlow.Visible = false
             end
-            tw(prevBtn, 0.14, {
+            tw(prevBtn, 0.12, {
                 BackgroundColor3 = cfg().UI.ShowPreview and TH.AccentSoft or TH.CtrlBg,
                 TextColor3 = cfg().UI.ShowPreview and TH.Accent or TH.SubText,
             })
             prevBtnStroke.Color = cfg().UI.ShowPreview and TH.Accent or TH.Border
-            prevBtnStroke.Transparency = cfg().UI.ShowPreview and 0.18 or 0.12
+            prevBtnStroke.Transparency = cfg().UI.ShowPreview and 0.15 or 0.08
             if lib.Toggles and lib.Toggles.UiPreviewOn and lib.Toggles.UiPreviewOn.Value ~= cfg().UI.ShowPreview then
                 pcall(function() lib.Toggles.UiPreviewOn:SetValue(cfg().UI.ShowPreview) end)
             end
@@ -13560,20 +13954,20 @@ Library, SaveManager = (function()
             setMenuBlur(win._visible)
             win:SyncMiniButton()
             if win._visible then
-                mainScale.Scale = curSc * 0.93
-                mainGlowScale.Scale = curSc * 0.93
+                mainScale.Scale = curSc * 0.96
+                mainGlowScale.Scale = curSc * 0.96
                 main.Visible = true
                 mainGlow.Visible = true
-                twS(mainScale, 0.24, Enum.EasingStyle.Back, { Scale = curSc })
-                twS(mainGlowScale, 0.24, Enum.EasingStyle.Back, { Scale = curSc })
+                twS(mainScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
+                twS(mainGlowScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
                 if cfg().UI.ShowPreview ~= false then
                     syncPreviewPos()
-                    previewScale.Scale = curSc * 0.93
-                    prevGlowScale.Scale = curSc * 0.93
+                    previewScale.Scale = curSc * 0.96
+                    prevGlowScale.Scale = curSc * 0.96
                     previewWin.Visible = true
                     prevGlow.Visible = true
-                    twS(previewScale, 0.26, Enum.EasingStyle.Back, { Scale = curSc })
-                    twS(prevGlowScale, 0.26, Enum.EasingStyle.Back, { Scale = curSc })
+                    twS(previewScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
+                    twS(prevGlowScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
                 else
                     previewWin.Visible = false
                     prevGlow.Visible = false
@@ -13632,48 +14026,6 @@ Library, SaveManager = (function()
             end
         end)
 
-        local function syncSideBarPos(tabObj, instant)
-            if not (tabObj and tabObj.btn and tabObj.btn.Parent) then return end
-            local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-            local relY = ((tabObj.btn.AbsolutePosition.Y - sidebar.AbsolutePosition.Y) + (tabObj.btn.AbsoluteSize.Y * 0.5)) / curSc
-            local sideH = sidebar.AbsoluteSize.Y / curSc
-            if relY > 42 and relY < sideH - 44 then
-                sideActiveBar.Visible = true
-                if instant then
-                    sideActiveBar.Position = UDim2.fromOffset(9, relY)
-                else
-                    sideActiveBar.Size = UDim2.fromOffset(3, 8)
-                    twS(sideActiveBar, 0.22, Enum.EasingStyle.Back, { Position = UDim2.fromOffset(9, relY), Size = UDim2.fromOffset(3, 16) })
-                end
-            else
-                sideActiveBar.Visible = false
-            end
-        end
-        conn(tabScroll:GetPropertyChangedSignal("CanvasPosition"), function()
-            if win._activeTab then syncSideBarPos(win._activeTab, true) end
-        end)
-
-        local function cascadeColumn(col)
-            if not col then return end
-            local idx = 0
-            for _, ch in ipairs(col:GetChildren()) do
-                if ch:IsA("Frame") and ch.Name == "PanelBg" then
-                    idx += 1
-                    local hdr = ch:FindFirstChild("CardHdr")
-                    local pill = hdr and hdr:FindFirstChild("NoPanelBg")
-                    if pill then
-                        pill.Size = UDim2.fromOffset(3, 4)
-                        local d = min(idx - 1, 5) * 0.025
-                        task.delay(d, function()
-                            if pill and pill.Parent then
-                                twS(pill, 0.22, Enum.EasingStyle.Back, { Size = UDim2.fromOffset(3, 11) })
-                            end
-                        end)
-                    end
-                end
-            end
-        end
-
         local function selectTab(tabObj)
             if win._activeTab == tabObj then return end
             closeActivePopup()
@@ -13681,33 +14033,24 @@ Library, SaveManager = (function()
             for _, t in ipairs(win._tabs) do
                 local on = (t == tabObj)
                 t.page.Visible = on
+                t.bar.Visible = on
                 if on then
-                    t.bar.Visible = false
                     if t.leftCol then
-                        t.leftCol.Position = UDim2.fromOffset(0, 10)
-                        twS(t.leftCol, 0.20, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(0, 0) })
-                        cascadeColumn(t.leftCol)
+                        t.leftCol.Position = UDim2.fromOffset(0, 6)
+                        twS(t.leftCol, 0.14, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(0, 0) })
                     end
                     if t.rightCol then
-                        t.rightCol.Position = UDim2.new(0.5, 5, 0, 14)
-                        twS(t.rightCol, 0.24, Enum.EasingStyle.Quart, { Position = UDim2.new(0.5, 5, 0, 0) })
-                        cascadeColumn(t.rightCol)
+                        t.rightCol.Position = UDim2.new(0.5, 5, 0, 8)
+                        twS(t.rightCol, 0.16, Enum.EasingStyle.Quart, { Position = UDim2.new(0.5, 5, 0, 0) })
                     end
-                    if t.iconScale then
-                        t.iconScale.Scale = 1.20
-                        twS(t.iconScale, 0.22, Enum.EasingStyle.Back, { Scale = 1 })
-                    end
-                    task.defer(function() syncSideBarPos(t, false) end)
-                else
-                    t.bar.Visible = false
                 end
-                tw(t.btn, 0.16, {
+                tw(t.btn, 0.12, {
                     BackgroundColor3 = on and TH.AccentSoft or TH.SideBg,
-                    BackgroundTransparency = on and 0.18 or 1,
+                    BackgroundTransparency = on and 0.12 or 1,
                 })
                 if t.btnStroke then
                     t.btnStroke.Color = on and TH.Accent or TH.Border
-                    tw(t.btnStroke, 0.16, { Transparency = on and 0.28 or 1 })
+                    tw(t.btnStroke, 0.12, { Transparency = on and 0.35 or 1 })
                 end
                 t.lbl.TextColor3 = on and TH.Text or TH.SubText
                 t.lbl.Font = on and F_BOLD or F_MED
@@ -13716,10 +14059,9 @@ Library, SaveManager = (function()
                 end
             end
             win._activeTab = tabObj
-            topTitle.Position = UDim2.fromOffset(22, 0)
-            topTitle.TextTransparency = 0.55
+            topTitle.TextTransparency = 0.45
             topTitle.Text = tabObj.name
-            twS(topTitle, 0.18, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(14, 0), TextTransparency = 0 })
+            tw(topTitle, 0.12, { TextTransparency = 0 })
         end
         tinsert(lib._accentRefs, {
             fn = function()
@@ -13780,26 +14122,26 @@ Library, SaveManager = (function()
                     ZIndex = 75,
                 }, overlay)
                 lib._searchPopup = searchPopup
-                corner(searchPopup, 8)
-                themedStroke(searchPopup, "BorderStrong", 1, 0.12)
-                pad(searchPopup, 5, 5, 5, 5)
+                corner(searchPopup, 4)
+                themedStroke(searchPopup, "BorderStrong", 1, 0.08)
+                pad(searchPopup, 4, 4, 4, 4)
                 mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, searchPopup)
                 for _, hItem in ipairs(hits) do
                     local row = mk("TextButton", {
-                        Size = UDim2.new(1, 0, 0, 32),
+                        Size = UDim2.new(1, 0, 0, 34),
                         BackgroundColor3 = TH.CtrlHover,
                         BackgroundTransparency = 1,
                         Text = "",
                         AutoButtonColor = false,
                         ZIndex = 76,
                     }, searchPopup)
-                    corner(row, 5)
+                    corner(row, 3)
                     mk("TextLabel", {
                         Position = UDim2.fromOffset(8, 2),
-                        Size = UDim2.new(1, -16, 0, 15),
+                        Size = UDim2.new(1, -16, 0, 16),
                         BackgroundTransparency = 1,
                         Font = F_BOLD,
-                        TextSize = 11,
+                        TextSize = 12,
                         TextColor3 = TH.Text,
                         TextXAlignment = Enum.TextXAlignment.Left,
                         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13807,11 +14149,11 @@ Library, SaveManager = (function()
                         ZIndex = 77,
                     }, row)
                     mk("TextLabel", {
-                        Position = UDim2.fromOffset(8, 17),
-                        Size = UDim2.new(1, -16, 0, 12),
+                        Position = UDim2.fromOffset(8, 18),
+                        Size = UDim2.new(1, -16, 0, 13),
                         BackgroundTransparency = 1,
                         Font = F_REG,
-                        TextSize = 10,
+                        TextSize = 11,
                         TextColor3 = TH.SubText,
                         TextXAlignment = Enum.TextXAlignment.Left,
                         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -13864,13 +14206,13 @@ Library, SaveManager = (function()
                 end
             end
             conn(searchBox.Focused, function()
-                tw(searchStroke, 0.14, { Color = TH.Accent, Transparency = 0.04 })
-                twS(searchWrap, 0.16, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(182, 26) })
+                tw(searchStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 })
+                twS(searchWrap, 0.14, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(182, 26) })
                 rebuildSearchPopup()
             end)
             conn(searchBox.FocusLost, function()
-                tw(searchStroke, 0.14, { Color = TH.BorderStrong, Transparency = 0.18 })
-                tw(searchWrap, 0.16, { Size = UDim2.fromOffset(150, 26) })
+                tw(searchStroke, 0.12, { Color = TH.BorderStrong, Transparency = 0.15 })
+                tw(searchWrap, 0.14, { Size = UDim2.fromOffset(154, 26) })
                 task.delay(0.16, function()
                     if not searchBox:IsFocused() then closeSearchPopup() end
                 end)
@@ -14047,7 +14389,7 @@ Library, SaveManager = (function()
                 Visible = false,
                 ZIndex = 28,
             }, mascotAnchor), "BackgroundColor3", "DropBg")
-            corner(chibiBubble, 8)
+            corner(chibiBubble, 4)
             local bubbleSt = stroke(chibiBubble, TH.Accent, 1.2, 0.14)
             regAccent(bubbleSt, "Color", "solid")
             pad(chibiBubble, 8, 8, 5, 5)
@@ -14056,7 +14398,7 @@ Library, SaveManager = (function()
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
                 Font = F_MED,
-                TextSize = 10,
+                TextSize = 11,
                 TextColor3 = TH.Text,
                 TextWrapped = true,
                 Text = "",
@@ -14137,10 +14479,10 @@ Library, SaveManager = (function()
                     if not cMoved then
                         playUiClick(1.22)
                         hopUntil = clock() + 0.42
-                        mascotScale.Scale = 0.86
-                        twS(mascotScale, 0.28, Enum.EasingStyle.Back, { Scale = 1.06 })
-                        task.delay(0.28, function()
-                            if mascotScale and mascotScale.Parent then tw(mascotScale, 0.16, { Scale = 1 }) end
+                        mascotScale.Scale = 0.90
+                        twS(mascotScale, 0.18, Enum.EasingStyle.Quart, { Scale = 1.05 })
+                        task.delay(0.18, function()
+                            if mascotScale and mascotScale.Parent then tw(mascotScale, 0.14, { Scale = 1 }) end
                         end)
                         sayEris()
                         local rawId = string.lower((cfg().UI.ChibiId or ""):match("^%s*(.-)%s*$") or "")
@@ -14200,12 +14542,7 @@ Library, SaveManager = (function()
             conn(RunService.RenderStepped, function(dt)
                 if win._visible then
                     local tUi = clock()
-                    mainTopGrad.Offset = v2(sin(tUi * 1.15) * 0.45, 0)
-                    brandShimmer.Offset = v2(sin(tUi * 0.85) * 0.65, 0)
-                    avatarRingGrad.Rotation = (tUi * 52) % 360
-                    brandDotScale.Scale = 0.92 + (sin(tUi * 2.8) + 1) * 0.08
-
-                    -- Animated GIF frame stepper & gentle float for Chibi Eris
+                    -- Animated GIF frame stepper & gentle float for Chibi Eris (only when enabled)
                     if mascotAnchor.Visible then
                         mascotRingGrad.Rotation = (-tUi * 64) % 360
                         local fr = chibiAnim.frames
@@ -14335,25 +14672,25 @@ Library, SaveManager = (function()
         do
             local pHead = regTheme(mk("Frame", {
                 Name = "PanelBg",
-                Size = UDim2.new(1, 0, 0, 42),
+                Size = UDim2.new(1, 0, 0, 46),
                 BackgroundColor3 = TH.TopBg,
-                BackgroundTransparency = 0.02,
+                BackgroundTransparency = 0,
                 ZIndex = 4,
             }, previewWin), "BackgroundColor3", "TopBg")
             regTheme(mk("Frame", {
                 Position = UDim2.new(0, 0, 1, -1),
                 Size = UDim2.new(1, 0, 0, 1),
                 BackgroundColor3 = TH.Border,
-                BackgroundTransparency = 0.25,
+                BackgroundTransparency = 0.15,
                 BorderSizePixel = 0,
                 ZIndex = 5,
             }, pHead), "BackgroundColor3", "Border")
             regTheme(mk("TextLabel", {
                 Position = UDim2.fromOffset(12, 0),
-                Size = UDim2.new(1, -112, 1, 0),
+                Size = UDim2.new(1, -116, 1, 0),
                 BackgroundTransparency = 1,
                 Font = F_BOLD,
-                TextSize = 13,
+                TextSize = 14,
                 TextColor3 = TH.Text,
                 TextXAlignment = Enum.TextXAlignment.Left,
                 Text = "3D Превью",
@@ -14363,7 +14700,7 @@ Library, SaveManager = (function()
             local autoSpin = true
             local pRefresh = regTheme(regTheme(regTheme(mk("TextButton", {
                 AnchorPoint = v2(1, 0.5),
-                Position = UDim2.new(1, -80, 0.5, 0),
+                Position = UDim2.new(1, -82, 0.5, 0),
                 Size = UDim2.fromOffset(22, 22),
                 BackgroundColor3 = TH.CtrlBg,
                 BackgroundTransparency = TH.CtrlAlpha,
@@ -14374,13 +14711,13 @@ Library, SaveManager = (function()
                 AutoButtonColor = false,
                 ZIndex = 5,
             }, pHead), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "SubText")
-            corner(pRefresh, 6)
-            themedStroke(pRefresh, "Border", 1, 0.12)
+            corner(pRefresh, 4)
+            themedStroke(pRefresh, "Border", 1, 0.08)
             bindTooltip(pRefresh, "Обновить 3D модель скина")
 
             local pOrbit = mk("TextButton", {
                 AnchorPoint = v2(1, 0.5),
-                Position = UDim2.new(1, -54, 0.5, 0),
+                Position = UDim2.new(1, -56, 0.5, 0),
                 Size = UDim2.fromOffset(22, 22),
                 BackgroundColor3 = TH.AccentSoft,
                 BackgroundTransparency = TH.CtrlAlpha,
@@ -14391,8 +14728,8 @@ Library, SaveManager = (function()
                 AutoButtonColor = false,
                 ZIndex = 5,
             }, pHead)
-            corner(pOrbit, 6)
-            local pOrbitSt = stroke(pOrbit, TH.Accent, 1, 0.18)
+            corner(pOrbit, 4)
+            local pOrbitSt = stroke(pOrbit, TH.Accent, 1, 0.15)
             tinsert(lib._accentRefs, {
                 fn = function()
                     if pOrbit and pOrbit.Parent then
@@ -14400,7 +14737,7 @@ Library, SaveManager = (function()
                         pOrbit.BackgroundTransparency = TH.CtrlAlpha
                         pOrbit.TextColor3 = autoSpin and TH.Accent or TH.SubText
                         pOrbitSt.Color = autoSpin and TH.Accent or TH.Border
-                        pOrbitSt.Transparency = autoSpin and 0.18 or 0.12
+                        pOrbitSt.Transparency = autoSpin and 0.15 or 0.08
                     end
                 end,
             })
@@ -14409,18 +14746,18 @@ Library, SaveManager = (function()
             local pToggle = mk("TextButton", {
                 AnchorPoint = v2(1, 0.5),
                 Position = UDim2.new(1, -10, 0.5, 0),
-                Size = UDim2.fromOffset(40, 22),
+                Size = UDim2.fromOffset(42, 22),
                 BackgroundColor3 = TH.CtrlBg,
                 BackgroundTransparency = TH.CtrlAlpha,
                 Font = F_BOLD,
-                TextSize = 10,
+                TextSize = 11,
                 TextColor3 = TH.SubText,
                 Text = "ВХ",
                 AutoButtonColor = false,
                 ZIndex = 5,
             }, pHead)
-            corner(pToggle, 6)
-            local pToggleSt = stroke(pToggle, TH.Border, 1, 0.12)
+            corner(pToggle, 4)
+            local pToggleSt = stroke(pToggle, TH.Border, 1, 0.08)
             conn(pToggle.MouseButton1Click, function()
                 cfg().ESP.Enabled = not cfg().ESP.Enabled
                 if lib.Toggles and lib.Toggles.EspOn then
@@ -14430,16 +14767,16 @@ Library, SaveManager = (function()
 
             local stage = regTheme(mk("Frame", {
                 Name = "NoPanelBg",
-                Position = UDim2.fromOffset(10, 52),
-                Size = UDim2.new(1, -20, 1, -88),
+                Position = UDim2.fromOffset(10, 56),
+                Size = UDim2.new(1, -20, 1, -92),
                 BackgroundColor3 = TH.StageMid,
                 BackgroundTransparency = 0,
                 Active = true,
                 ClipsDescendants = true,
                 ZIndex = 4,
             }, previewWin), "BackgroundColor3", "StageMid")
-            corner(stage, 8)
-            themedStroke(stage, "Border", 1, 0.15)
+            corner(stage, 4)
+            themedStroke(stage, "Border", 1, 0.08)
             local stageGrad = mk("UIGradient", {
                 Rotation = 90,
                 Color = ColorSequence.new({
@@ -14449,14 +14786,14 @@ Library, SaveManager = (function()
                 }),
             }, stage)
 
-            -- Soft studio radial glow behind character
+            -- Subtle studio backdrop glow behind character
             local stageAuraGlow = mk("Frame", {
                 Name = "NoPanelBg",
                 AnchorPoint = v2(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.48),
                 Size = UDim2.fromOffset(170, 170),
                 BackgroundColor3 = TH.AccentSoft,
-                BackgroundTransparency = 0.45,
+                BackgroundTransparency = 0.78,
                 BorderSizePixel = 0,
                 ZIndex = 4,
             }, stage)
@@ -14523,7 +14860,7 @@ Library, SaveManager = (function()
                 Size = UDim2.new(1, -20, 0, 22),
                 BackgroundTransparency = 1,
                 Font = F_MONO,
-                TextSize = 10,
+                TextSize = 11,
                 TextColor3 = TH.SubText,
                 TextXAlignment = Enum.TextXAlignment.Left,
                 TextTruncate = Enum.TextTruncate.AtEnd,
@@ -14865,14 +15202,14 @@ Library, SaveManager = (function()
             end
 
             local pvNameBg = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0.5, 1), BackgroundColor3 = rgb(16, 18, 26), BackgroundTransparency = 0.20, Visible = false, ZIndex = 11 }, ov2d)
-            corner(pvNameBg, 4)
+            corner(pvNameBg, 3)
             local pvNameBar = mk("Frame", { Name = "NoPanelBg", Position = UDim2.new(0, 1, 1, -2), Size = UDim2.new(1, -2, 0, 2), BorderSizePixel = 0, ZIndex = 12 }, pvNameBg)
             local pvNameLbl = mk("TextLabel", {
                 AnchorPoint = v2(0.5, 1),
-                Size = UDim2.fromOffset(130, 15),
+                Size = UDim2.fromOffset(130, 16),
                 BackgroundTransparency = 1,
                 Font = F_BOLD,
-                TextSize = 11,
+                TextSize = 12,
                 TextColor3 = WHITE,
                 Text = "glupost",
                 Visible = false,
@@ -14883,7 +15220,7 @@ Library, SaveManager = (function()
                 Size = UDim2.fromOffset(160, 20),
                 BackgroundTransparency = 1,
                 Font = F_MONO,
-                TextSize = 9,
+                TextSize = 11,
                 TextColor3 = TH.Text,
                 TextStrokeColor3 = WHITE,
                 TextStrokeTransparency = 0.25,
@@ -16092,26 +16429,26 @@ Library, SaveManager = (function()
                 o = o or {}
                 local val = o.Default and true or false
                 local row = regTheme(mk("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 26),
+                    Size = UDim2.new(1, 0, 0, 27),
                     AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = TH.CtrlBg,
+                    BackgroundColor3 = TH.CtrlHover,
                     BackgroundTransparency = 1,
                     Text = "",
                     AutoButtonColor = false,
                     ZIndex = 6,
-                }, parentContainer), "BackgroundColor3", "CtrlBg")
-                corner(row, 6)
+                }, parentContainer), "BackgroundColor3", "CtrlHover")
+                corner(row, 4)
                 local rowSt = stroke(row, TH.Border, 1, 1)
                 regTheme(rowSt, "Color", "Border")
-                pad(row, 5, 5, 2, 2)
-                mk("UISizeConstraint", { MinSize = v2(0, 26) }, row)
+                pad(row, 5, 5, 3, 3)
+                mk("UISizeConstraint", { MinSize = v2(0, 27) }, row)
                 local lbl = mk("TextLabel", {
                     Position = UDim2.fromOffset(0, 0),
-                    Size = UDim2.new(1, -42, 0, 20),
+                    Size = UDim2.new(1, -40, 0, 20),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     Font = F_MED,
-                    TextSize = 12,
+                    TextSize = 13,
                     TextColor3 = TH.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextWrapped = true,
@@ -16121,42 +16458,40 @@ Library, SaveManager = (function()
                 local sw = mk("Frame", {
                     AnchorPoint = v2(1, 0.5),
                     Position = UDim2.new(1, 0, 0.5, 0),
-                    Size = UDim2.fromOffset(34, 18),
-                    BackgroundColor3 = val and TH.Accent or TH.CtrlBg,
+                    Size = UDim2.fromOffset(32, 16),
+                    BackgroundColor3 = val and TH.AccentSoft or TH.CtrlBg,
                     BackgroundTransparency = 0,
                     BorderSizePixel = 0,
                     ZIndex = 7,
                 }, row)
                 corner(sw, 99)
-                local swSt = stroke(sw, val and TH.Accent or TH.BorderStrong, 1, val and 0.15 or 0.12)
+                local swSt = stroke(sw, val and TH.Accent or TH.BorderStrong, 1, 0)
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0, 0.5),
                     Position = UDim2.new(0, val and 18 or 2, 0.5, 0),
-                    Size = UDim2.fromOffset(14, 14),
-                    BackgroundColor3 = WHITE,
+                    Size = UDim2.fromOffset(12, 12),
+                    BackgroundColor3 = val and WHITE or TH.SubText,
                     BorderSizePixel = 0,
                     ZIndex = 8,
                 }, sw)
                 corner(knob, 99)
-                stroke(knob, rgb(14, 18, 28), 1, 0.72)
 
                 local obj = { Value = val, _cbs = {} }
                 local function refresh(animate)
-                    tw(sw, 0.16, { BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg, BackgroundTransparency = 0 })
-                    tw(swSt, 0.16, { Color = obj.Value and TH.Accent or TH.BorderStrong, Transparency = obj.Value and 0.15 or 0.12 })
+                    tw(sw, 0.12, { BackgroundColor3 = obj.Value and TH.AccentSoft or TH.CtrlBg, BackgroundTransparency = 0 })
+                    tw(swSt, 0.12, { Color = obj.Value and TH.Accent or TH.BorderStrong, Transparency = 0 })
                     if animate then
-                        knob.Size = UDim2.fromOffset(16, 12)
-                        twS(knob, 0.22, Enum.EasingStyle.Back, { Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0), Size = UDim2.fromOffset(14, 14) })
+                        tw(knob, 0.12, { Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0), BackgroundColor3 = obj.Value and WHITE or TH.SubText })
                     else
                         knob.Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0)
-                        knob.Size = UDim2.fromOffset(14, 14)
+                        knob.BackgroundColor3 = obj.Value and WHITE or TH.SubText
                     end
-                    tw(lbl, 0.14, { TextColor3 = obj.Value and TH.Text or TH.SubText })
+                    tw(lbl, 0.12, { TextColor3 = obj.Value and TH.Text or TH.SubText })
                 end
                 tinsert(lib._accentRefs, {
                     fn = function()
                         if sw and sw.Parent then
-                            sw.BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg
+                            sw.BackgroundColor3 = obj.Value and TH.AccentSoft or TH.CtrlBg
                             swSt.Color = obj.Value and TH.Accent or TH.BorderStrong
                         end
                     end,
@@ -16164,8 +16499,11 @@ Library, SaveManager = (function()
                 regThemeFn(function()
                     if lbl and lbl.Parent then lbl.TextColor3 = obj.Value and TH.Text or TH.SubText end
                     if sw and sw.Parent then
-                        sw.BackgroundColor3 = obj.Value and TH.Accent or TH.CtrlBg
+                        sw.BackgroundColor3 = obj.Value and TH.AccentSoft or TH.CtrlBg
                         swSt.Color = obj.Value and TH.Accent or TH.BorderStrong
+                    end
+                    if knob and knob.Parent then
+                        knob.BackgroundColor3 = obj.Value and WHITE or TH.SubText
                     end
                 end)
 
@@ -16179,14 +16517,12 @@ Library, SaveManager = (function()
                     for _, fn in ipairs(obj._cbs) do pcall(fn, nv) end
                 end
                 conn(row.MouseEnter, function()
-                    tw(row, 0.12, { BackgroundTransparency = 0.54 })
-                    tw(rowSt, 0.12, { Transparency = 0.65 })
-                    tw(lbl, 0.12, { Position = UDim2.fromOffset(3, 0) })
+                    tw(row, 0.10, { BackgroundTransparency = 0.45 })
+                    tw(rowSt, 0.10, { Transparency = 0.55 })
                 end)
                 conn(row.MouseLeave, function()
-                    tw(row, 0.12, { BackgroundTransparency = 1 })
-                    tw(rowSt, 0.12, { Transparency = 1 })
-                    tw(lbl, 0.12, { Position = UDim2.fromOffset(0, 0) })
+                    tw(row, 0.10, { BackgroundTransparency = 1 })
+                    tw(rowSt, 0.10, { Transparency = 1 })
                 end)
                 conn(row.MouseButton1Click, function()
                     playUiClick(obj.Value and 0.96 or 1.12)
@@ -16212,16 +16548,16 @@ Library, SaveManager = (function()
                 local val = clamp(tonumber(o.Default) or mn, mn, mx)
 
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 38),
+                    Size = UDim2.new(1, 0, 0, 39),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
                 regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 0),
-                    Size = UDim2.new(1, -56, 0, 16),
+                    Size = UDim2.new(1, -62, 0, 18),
                     BackgroundTransparency = 1,
                     Font = F_MED,
-                    TextSize = 12,
+                    TextSize = 13,
                     TextColor3 = TH.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
@@ -16231,21 +16567,21 @@ Library, SaveManager = (function()
                 local valBox = regTheme(regTheme(regTheme(mk("TextBox", {
                     AnchorPoint = v2(1, 0),
                     Position = UDim2.new(1, -2, 0, 0),
-                    Size = UDim2.fromOffset(48, 18),
+                    Size = UDim2.fromOffset(54, 19),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Font = F_MONO,
-                    TextSize = 10,
+                    TextSize = 12,
                     TextColor3 = TH.Text,
                     Text = fmtVal(val),
                     ClearTextOnFocus = false,
                     ZIndex = 7,
                 }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
-                corner(valBox, 5)
-                local valBoxStroke = themedStroke(valBox, "Border", 1, 0.12)
+                corner(valBox, 3)
+                local valBoxStroke = themedStroke(valBox, "Border", 1, 0.08)
 
                 local hit = mk("TextButton", {
-                    Position = UDim2.fromOffset(2, 20),
+                    Position = UDim2.fromOffset(2, 22),
                     Size = UDim2.new(1, -4, 0, 16),
                     BackgroundTransparency = 1,
                     Text = "",
@@ -16255,41 +16591,41 @@ Library, SaveManager = (function()
                 local track = regTheme(regTheme(mk("Frame", {
                     AnchorPoint = v2(0, 0.5),
                     Position = UDim2.fromScale(0, 0.5),
-                    Size = UDim2.new(1, 0, 0, 6),
+                    Size = UDim2.new(1, 0, 0, 4),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     BorderSizePixel = 0,
                     ZIndex = 7,
                 }, hit), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
-                corner(track, 99)
-                themedStroke(track, "Border", 1, 0.18)
+                corner(track, 2)
+                themedStroke(track, "Border", 1, 0.12)
                 local fill = mk("Frame", {
                     Name = "NoPanelBg",
                     Size = UDim2.fromScale(0.5, 1),
-                    BackgroundColor3 = WHITE,
+                    BackgroundColor3 = TH.Accent,
                     BackgroundTransparency = 0,
                     BorderSizePixel = 0,
                     ZIndex = 8,
                 }, track)
-                corner(fill, 99)
-                attachAccentGradient(fill, 0)
+                corner(fill, 2)
+                regAccent(fill, "BackgroundColor3", "solid")
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0.5, 0.5),
                     Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromOffset(14, 14),
+                    Size = UDim2.fromOffset(10, 10),
                     BackgroundColor3 = WHITE,
                     BorderSizePixel = 0,
                     ZIndex = 9,
                 }, track)
                 corner(knob, 99)
-                stroke(knob, TH.Accent, 1.8, 0.08)
+                stroke(knob, TH.Accent, 1.5, 0.08)
                 regAccent(knob:FindFirstChildWhichIsA("UIStroke"), "Color", "solid")
 
                 local obj = { Value = val, Min = mn, Max = mx, _cbs = {} }
                 local function refresh()
                     local p = (mx > mn) and clamp((obj.Value - mn) / (mx - mn), 0, 1) or 0
-                    tw(fill, 0.08, { Size = UDim2.fromScale(p, 1) })
-                    tw(knob, 0.08, { Position = UDim2.fromScale(p, 0.5) })
+                    tw(fill, 0.06, { Size = UDim2.fromScale(p, 1) })
+                    tw(knob, 0.06, { Position = UDim2.fromScale(p, 0.5) })
                     valBox.Text = fmtVal(obj.Value)
                 end
                 function obj:OnChanged(fn) tinsert(obj._cbs, fn) end
@@ -16310,14 +16646,14 @@ Library, SaveManager = (function()
                     local p = clamp((px - ax) / aw, 0, 1)
                     obj:SetValue(mn + (mx - mn) * p)
                 end
-                conn(hit.MouseEnter, function() twS(knob, 0.16, Enum.EasingStyle.Back, { Size = UDim2.fromOffset(14, 14) }) end)
-                conn(hit.MouseLeave, function() if not dragging then tw(knob, 0.14, { Size = UDim2.fromOffset(12, 12) }) end end)
+                conn(hit.MouseEnter, function() tw(knob, 0.12, { Size = UDim2.fromOffset(12, 12) }) end)
+                conn(hit.MouseLeave, function() if not dragging then tw(knob, 0.12, { Size = UDim2.fromOffset(10, 10) }) end end)
                 conn(hit.InputBegan, function(inp)
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                         playUiClick(1.0)
                         dragging = true
-                        twS(knob, 0.14, Enum.EasingStyle.Back, { Size = UDim2.fromOffset(14, 14) })
-                        tw(valBoxStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 })
+                        tw(knob, 0.10, { Size = UDim2.fromOffset(12, 12) })
+                        tw(valBoxStroke, 0.10, { Color = TH.Accent, Transparency = 0.04 })
                         updateFromX(inp.Position.X)
                     end
                 end)
@@ -16329,8 +16665,8 @@ Library, SaveManager = (function()
                 conn(UIS.InputEnded, function(inp)
                     if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) and dragging then
                         dragging = false
-                        tw(knob, 0.14, { Size = UDim2.fromOffset(12, 12) })
-                        tw(valBoxStroke, 0.14, { Color = TH.Border, Transparency = 0.12 })
+                        tw(knob, 0.12, { Size = UDim2.fromOffset(10, 10) })
+                        tw(valBoxStroke, 0.12, { Color = TH.Border, Transparency = 0.08 })
                     end
                 end)
                 conn(valBox.FocusLost, function()
@@ -16348,16 +16684,16 @@ Library, SaveManager = (function()
                 local vals = o.Values or {}
                 local val = o.Default ~= nil and o.Default or vals[1] or ""
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 42),
+                    Size = UDim2.new(1, 0, 0, 44),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
                 regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 0),
-                    Size = UDim2.new(1, -4, 0, 15),
+                    Size = UDim2.new(1, -4, 0, 17),
                     BackgroundTransparency = 1,
                     Font = F_MED,
-                    TextSize = 12,
+                    TextSize = 13,
                     TextColor3 = TH.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
@@ -16365,22 +16701,22 @@ Library, SaveManager = (function()
                     ZIndex = 7,
                 }, wrap), "TextColor3", "Text")
                 local btn = regTheme(regTheme(mk("TextButton", {
-                    Position = UDim2.fromOffset(2, 17),
-                    Size = UDim2.new(1, -4, 0, 25),
+                    Position = UDim2.fromOffset(2, 18),
+                    Size = UDim2.new(1, -4, 0, 26),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Text = "",
                     AutoButtonColor = false,
                     ZIndex = 7,
                 }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
-                corner(btn, 7)
-                local bStroke = themedStroke(btn, "Border", 1, 0.12)
+                corner(btn, 4)
+                local bStroke = themedStroke(btn, "Border", 1, 0.08)
                 local valLbl = regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(9, 0),
                     Size = UDim2.new(1, -28, 1, 0),
                     BackgroundTransparency = 1,
                     Font = F_REG,
-                    TextSize = 11,
+                    TextSize = 12,
                     TextColor3 = TH.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
@@ -16393,7 +16729,7 @@ Library, SaveManager = (function()
                     Size = UDim2.fromOffset(12, 12),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
-                    TextSize = 10,
+                    TextSize = 11,
                     TextColor3 = TH.SubText,
                     Text = "▾",
                     ZIndex = 8,
@@ -16416,7 +16752,7 @@ Library, SaveManager = (function()
                     tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0 })
                 end)
                 conn(btn.MouseLeave, function()
-                    tw(bStroke, 0.10, { Color = TH.Border, Transparency = 0.12 })
+                    tw(bStroke, 0.10, { Color = TH.Border, Transparency = 0.08 })
                     tw(btn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
                 end)
                 conn(btn.MouseButton1Click, function()
@@ -16434,7 +16770,7 @@ Library, SaveManager = (function()
                     local maxH = (ovSize.Y > 100) and ovSize.Y or cvp.Y
                     local relX = bp.X - ovPos.X
                     local relY = bp.Y - ovPos.Y
-                    local itemH, gap, padY = 23, 2, 10
+                    local itemH, gap, padY = 24, 2, 10
                     local cnt = #obj.Values
                     local totalCanvasH = max(itemH + padY, cnt * itemH + max(0, cnt - 1) * gap + padY)
                     local maxListH = clamp(floor(maxH * 0.44), 160, 290)
@@ -16464,7 +16800,7 @@ Library, SaveManager = (function()
                         Position = UDim2.fromOffset(px, py),
                         Size = UDim2.fromOffset(bs.X, max(24, listH - 10)),
                         BackgroundColor3 = TH.DropBg,
-                        BackgroundTransparency = 0.02,
+                        BackgroundTransparency = 0,
                         Active = true,
                         ScrollingEnabled = scrollable,
                         ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -16476,18 +16812,18 @@ Library, SaveManager = (function()
                         ClipsDescendants = true,
                         ZIndex = 76,
                     }, overlay)
-                    corner(pop, 8)
-                    themedStroke(pop, "BorderStrong", 1, 0.12)
+                    corner(pop, 4)
+                    themedStroke(pop, "BorderStrong", 1, 0.08)
                     pad(pop, 4, scrollable and 10 or 4, 4, 4)
                     mk("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, pop)
-                    twS(pop, 0.16, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(bs.X, listH) })
-                    twS(arrowLbl, 0.18, Enum.EasingStyle.Back, { Rotation = 180 })
+                    twS(pop, 0.14, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(bs.X, listH) })
+                    twS(arrowLbl, 0.14, Enum.EasingStyle.Quart, { Rotation = 180 })
                     popupBackdrop.Visible = true
                     activePopup = pop
                     activePopupTrigger = btn
                     openedPopupAt = clock()
                     closePopupFn = function()
-                        if arrowLbl and arrowLbl.Parent then tw(arrowLbl, 0.14, { Rotation = 0 }) end
+                        if arrowLbl and arrowLbl.Parent then tw(arrowLbl, 0.12, { Rotation = 0 }) end
                     end
 
                     local curIdx = 1
@@ -16499,7 +16835,7 @@ Library, SaveManager = (function()
                             BackgroundColor3 = isCur and TH.AccentSoft or TH.CtrlHover,
                             BackgroundTransparency = isCur and 0.10 or 1,
                             Font = isCur and F_BOLD or F_REG,
-                            TextSize = 11,
+                            TextSize = 12,
                             TextColor3 = isCur and TH.Accent or TH.Text,
                             TextXAlignment = Enum.TextXAlignment.Left,
                             TextTruncate = Enum.TextTruncate.AtEnd,
@@ -16508,7 +16844,7 @@ Library, SaveManager = (function()
                             LayoutOrder = iVal,
                             ZIndex = 77,
                         }, pop)
-                        corner(opt, 6)
+                        corner(opt, 3)
                         conn(opt.MouseEnter, function()
                             if vItem ~= obj.Value then tw(opt, 0.08, { BackgroundTransparency = 0.22, BackgroundColor3 = TH.CtrlHover }) end
                         end)
@@ -16559,16 +16895,16 @@ Library, SaveManager = (function()
                 o = o or {}
                 local val = tostring(o.Default or "")
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 42),
+                    Size = UDim2.new(1, 0, 0, 44),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
                 regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 0),
-                    Size = UDim2.new(1, -4, 0, 15),
+                    Size = UDim2.new(1, -4, 0, 17),
                     BackgroundTransparency = 1,
                     Font = F_MED,
-                    TextSize = 12,
+                    TextSize = 13,
                     TextColor3 = TH.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
@@ -16576,20 +16912,20 @@ Library, SaveManager = (function()
                     ZIndex = 7,
                 }, wrap), "TextColor3", "Text")
                 local tbWrap = regTheme(regTheme(mk("Frame", {
-                    Position = UDim2.fromOffset(2, 17),
-                    Size = UDim2.new(1, -4, 0, 25),
+                    Position = UDim2.fromOffset(2, 18),
+                    Size = UDim2.new(1, -4, 0, 26),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     ZIndex = 7,
                 }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
-                corner(tbWrap, 7)
-                local tStroke = themedStroke(tbWrap, "Border", 1, 0.12)
+                corner(tbWrap, 4)
+                local tStroke = themedStroke(tbWrap, "Border", 1, 0.08)
                 local tb = regTheme(regTheme(mk("TextBox", {
                     Position = UDim2.fromOffset(9, 0),
                     Size = UDim2.new(1, -18, 1, 0),
                     BackgroundTransparency = 1,
                     Font = F_REG,
-                    TextSize = 11,
+                    TextSize = 12,
                     TextColor3 = TH.Text,
                     PlaceholderColor3 = TH.Muted,
                     PlaceholderText = tostring(o.Placeholder or ""),
@@ -16610,7 +16946,7 @@ Library, SaveManager = (function()
                 end
                 conn(tb.Focused, function() tw(tStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 }) end)
                 conn(tb.FocusLost, function()
-                    tw(tStroke, 0.12, { Color = TH.Border, Transparency = 0.12 })
+                    tw(tStroke, 0.12, { Color = TH.Border, Transparency = 0.08 })
                     if o.Finished ~= false then obj:SetValue(tb.Text) end
                 end)
                 if o.Finished == false then
@@ -16631,28 +16967,25 @@ Library, SaveManager = (function()
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Font = F_MED,
-                    TextSize = 12,
+                    TextSize = 13,
                     TextColor3 = TH.Text,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                     Text = tostring(o.Text or "Button"),
                     AutoButtonColor = false,
                     ZIndex = 7,
                 }, parentContainer), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
-                corner(btn, 7)
-                local st = themedStroke(btn, "Border", 1, 0.12)
-                local bScale = mk("UIScale", { Scale = 1 }, btn)
+                corner(btn, 4)
+                local st = themedStroke(btn, "Border", 1, 0.08)
                 conn(btn.MouseEnter, function()
-                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0 })
-                    tw(st, 0.12, { Color = TH.Accent, Transparency = 0.04 })
+                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0 })
+                    tw(st, 0.10, { Color = TH.Accent, Transparency = 0.04 })
                 end)
                 conn(btn.MouseLeave, function()
-                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
-                    tw(st, 0.12, { Color = TH.Border, Transparency = 0.12 })
+                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
+                    tw(st, 0.10, { Color = TH.Border, Transparency = 0.08 })
                 end)
                 conn(btn.MouseButton1Click, function()
                     playUiClick(1.06)
-                    bScale.Scale = 0.96
-                    twS(bScale, 0.18, Enum.EasingStyle.Back, { Scale = 1 })
                     if o.Func then o.Func() end
                 end)
                 bindTooltip(btn, o.Tooltip)
@@ -16662,18 +16995,18 @@ Library, SaveManager = (function()
 
             function box:AddLabel(text, doesWrap)
                 local row = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 20),
+                    Size = UDim2.new(1, 0, 0, 21),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
                 local lbl = regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 1),
-                    Size = UDim2.new(1, -4, 0, 18),
+                    Size = UDim2.new(1, -4, 0, 19),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     Font = doesWrap and F_REG or F_MED,
-                    TextSize = doesWrap and 11 or 12,
+                    TextSize = doesWrap and 12 or 13,
                     TextColor3 = doesWrap and TH.SubText or TH.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextWrapped = doesWrap and true or false,
@@ -16698,8 +17031,8 @@ Library, SaveManager = (function()
                         AutoButtonColor = false,
                         ZIndex = 7,
                     }, row)
-                    corner(swatch, 5)
-                    local swStroke = themedStroke(swatch, "BorderStrong", 1, 0.12)
+                    corner(swatch, 3)
+                    local swStroke = themedStroke(swatch, "BorderStrong", 1, 0.10)
                     conn(swatch.MouseEnter, function() tw(swStroke, 0.10, { Color = TH.Accent }) end)
                     conn(swatch.MouseLeave, function() tw(swStroke, 0.10, { Color = TH.BorderStrong }) end)
 
@@ -16735,12 +17068,12 @@ Library, SaveManager = (function()
                             Position = UDim2.fromOffset(px, py),
                             Size = UDim2.fromOffset(216, 198),
                             BackgroundColor3 = TH.DropBg,
-                            BackgroundTransparency = 0.02,
+                            BackgroundTransparency = 0,
                             Active = true,
                             ZIndex = 75,
                         }, overlay)
-                        corner(pop, 8)
-                        themedStroke(pop, "BorderStrong", 1, 0.12)
+                        corner(pop, 4)
+                        themedStroke(pop, "BorderStrong", 1, 0.08)
                         local colScale = mk("UIScale", { Scale = 0.96 }, pop)
                         tw(colScale, 0.12, { Scale = 1 })
                         popupBackdrop.Visible = true
@@ -16821,14 +17154,14 @@ Library, SaveManager = (function()
                             BackgroundColor3 = TH.CtrlBg,
                             BackgroundTransparency = TH.CtrlAlpha,
                             Font = F_MONO,
-                            TextSize = 11,
+                            TextSize = 12,
                             TextColor3 = TH.Text,
                             Text = "#" .. cObj.Value:ToHex(),
                             ClearTextOnFocus = false,
                             ZIndex = 76,
                         }, pop)
-                        corner(hexBox, 5)
-                        stroke(hexBox, TH.BorderStrong, 1, 0.16)
+                        corner(hexBox, 3)
+                        stroke(hexBox, TH.BorderStrong, 1, 0.12)
 
                         local function applyHSV()
                             local nc = hsv(ch, cs, cv)
@@ -16893,18 +17226,18 @@ Library, SaveManager = (function()
                     local kbBtn = regTheme(regTheme(regTheme(mk("TextButton", {
                         AnchorPoint = v2(1, 0.5),
                         Position = UDim2.new(1, -2, 0.5, 0),
-                        Size = UDim2.fromOffset(60, 19),
+                        Size = UDim2.fromOffset(64, 20),
                         BackgroundColor3 = TH.CtrlBg,
                         BackgroundTransparency = TH.CtrlAlpha,
                         Font = F_MONO,
-                        TextSize = 10,
+                        TextSize = 12,
                         TextColor3 = TH.Text,
                         Text = curKey,
                         AutoButtonColor = false,
                         ZIndex = 7,
                     }, row), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
-                    corner(kbBtn, 5)
-                    local kStroke = themedStroke(kbBtn, "Border", 1, 0.12)
+                    corner(kbBtn, 3)
+                    local kStroke = themedStroke(kbBtn, "Border", 1, 0.08)
 
                     local kObj = { Value = curKey, Mode = ko.Mode or "Toggle", _cbs = {} }
                     function kObj:OnChanged(fn) tinsert(kObj._cbs, fn) end
@@ -17004,13 +17337,13 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 8 or order == 10 then
-                local secTxt = (order == 1 and "ВИЗУАЛЫ И БОЙ") or (order == 8 and "МИР И ПОИСК") or "СИСТЕМА"
+            if order == 1 or order == 5 or order == 8 or order == 10 then
+                local secTxt = (order == 1 and "AIM И ВХ") or (order == 5 and "ЭФФЕКТЫ И HUD") or (order == 8 and "МИР И УТИЛИТЫ") or "СИСТЕМА"
                 regTheme(mk("TextLabel", {
-                    Size = UDim2.new(1, 0, 0, 18),
+                    Size = UDim2.new(1, 0, 0, 20),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
-                    TextSize = 9,
+                    TextSize = 11,
                     TextColor3 = TH.Muted,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     Text = "  " .. secTxt,
@@ -17020,7 +17353,7 @@ Library, SaveManager = (function()
             end
 
             local btn = mk("TextButton", {
-                Size = UDim2.new(1, 0, 0, 28),
+                Size = UDim2.new(1, 0, 0, 30),
                 BackgroundColor3 = TH.SideBg,
                 BackgroundTransparency = 1,
                 Text = "",
@@ -17028,23 +17361,23 @@ Library, SaveManager = (function()
                 LayoutOrder = order * 10,
                 ZIndex = 6,
             }, tabScroll)
-            corner(btn, 7)
+            corner(btn, 4)
             local btnStroke = stroke(btn, TH.Border, 1, 1)
 
             local bar = mk("Frame", {
                 AnchorPoint = v2(0, 0.5),
-                Position = UDim2.new(0, 2, 0.5, 0),
-                Size = UDim2.fromOffset(2, 16),
+                Position = UDim2.new(0, 0, 0.5, 0),
+                Size = UDim2.new(0, 2, 1, -8),
                 BackgroundColor3 = TH.Accent,
                 BorderSizePixel = 0,
                 Visible = false,
                 ZIndex = 8,
             }, btn)
-            corner(bar, 99)
+            corner(bar, 1)
             regAccent(bar, "BackgroundColor3", "solid")
 
             local ic = buildIcon(btn, iconKind, TH.SubText)
-            ic.box.Position = UDim2.fromOffset(10, 7)
+            ic.box.Position = UDim2.fromOffset(10, 8)
             local iconScale = mk("UIScale", { Scale = 1 }, ic.box)
 
             local lbl = mk("TextLabel", {
@@ -17052,7 +17385,7 @@ Library, SaveManager = (function()
                 Size = UDim2.new(1, -46, 1, 0),
                 BackgroundTransparency = 1,
                 Font = F_MED,
-                TextSize = 12,
+                TextSize = 13,
                 TextColor3 = TH.SubText,
                 TextXAlignment = Enum.TextXAlignment.Left,
                 TextTruncate = Enum.TextTruncate.AtEnd,
@@ -17125,14 +17458,12 @@ Library, SaveManager = (function()
 
             conn(btn.MouseEnter, function()
                 if win._activeTab ~= tabObj then
-                    tw(btn, 0.12, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = 0.42 })
-                    tw(lbl, 0.12, { Position = UDim2.fromOffset(33, 0) })
+                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0.48 })
                 end
             end)
             conn(btn.MouseLeave, function()
                 if win._activeTab ~= tabObj then
-                    tw(btn, 0.12, { BackgroundTransparency = 1 })
-                    tw(lbl, 0.12, { Position = UDim2.fromOffset(30, 0) })
+                    tw(btn, 0.10, { BackgroundTransparency = 1 })
                 end
             end)
             conn(btn.MouseButton1Click, function()
@@ -17149,43 +17480,32 @@ Library, SaveManager = (function()
                     BackgroundTransparency = TH.CardAlpha,
                     ZIndex = 5,
                 }, colFrame), "BackgroundColor3", "CardBg")
-                corner(card, 9)
-                local cst = themedStroke(card, "Border", 1, 0.16)
-                conn(card.MouseEnter, function() tw(cst, 0.14, { Color = TH.BorderStrong, Transparency = 0.05 }) end)
-                conn(card.MouseLeave, function() tw(cst, 0.14, { Color = TH.Border, Transparency = 0.16 }) end)
+                corner(card, 4)
+                local cst = themedStroke(card, "Border", 1, 0.10)
+                conn(card.MouseEnter, function() tw(cst, 0.12, { Color = TH.BorderStrong, Transparency = 0.04 }) end)
+                conn(card.MouseLeave, function() tw(cst, 0.12, { Color = TH.Border, Transparency = 0.10 }) end)
                 local hdr = regTheme(mk("Frame", {
                     Name = "CardHdr",
-                    Size = UDim2.new(1, 0, 0, 29),
+                    Size = UDim2.new(1, 0, 0, 28),
                     BackgroundColor3 = TH.CardHead,
-                    BackgroundTransparency = 0.14,
+                    BackgroundTransparency = 0.08,
                     ZIndex = 6,
                 }, card), "BackgroundColor3", "CardHead")
-                corner(hdr, 9)
-                local hdrPill = mk("Frame", {
-                    Name = "NoPanelBg",
-                    AnchorPoint = v2(0, 0.5),
-                    Position = UDim2.new(0, 9, 0.5, 0),
-                    Size = UDim2.fromOffset(3, 11),
-                    BackgroundColor3 = TH.Accent,
-                    BorderSizePixel = 0,
-                    ZIndex = 7,
-                }, hdr)
-                corner(hdrPill, 99)
-                regAccent(hdrPill, "BackgroundColor3", "solid")
+                corner(hdr, 4)
                 local hdrLine = regTheme(mk("Frame", {
                     Position = UDim2.new(0, 0, 1, -1),
                     Size = UDim2.new(1, 0, 0, 1),
                     BackgroundColor3 = TH.Border,
-                    BackgroundTransparency = 0.28,
+                    BackgroundTransparency = 0.18,
                     BorderSizePixel = 0,
                     ZIndex = 7,
                 }, hdr), "BackgroundColor3", "Border")
                 regTheme(mk("TextLabel", {
-                    Position = UDim2.fromOffset(17, 0),
-                    Size = UDim2.new(1, -38, 1, 0),
+                    Position = UDim2.fromOffset(10, 0),
+                    Size = UDim2.new(1, -30, 1, 0),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
-                    TextSize = 11,
+                    TextSize = 12,
                     TextColor3 = TH.Text,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextTruncate = Enum.TextTruncate.AtEnd,
@@ -17198,7 +17518,7 @@ Library, SaveManager = (function()
                     Size = UDim2.fromOffset(14, 14),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
-                    TextSize = 10,
+                    TextSize = 11,
                     TextColor3 = TH.SubText,
                     Text = "▾",
                     ZIndex = 7,
@@ -17217,7 +17537,7 @@ Library, SaveManager = (function()
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, card)
-                pad(body, 9, 9, 7, 9)
+                pad(body, 8, 8, 7, 8)
                 mk("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, body)
 
                 local collapsed = false
@@ -17411,7 +17731,7 @@ Library, SaveManager = (function()
             end
         end })
         cb:AddButton({ Text = "Обновить список", Tooltip = "Перечитывает папку конфигов.", Func = refreshList })
-        sm:SetIgnoreIndexes({ "ConfigName", "ConfigList", "MenuKey", "HelpTopic", "HelpSearch", "DhTargetPlayer" })
+        sm:SetIgnoreIndexes({ "ConfigName", "ConfigList", "MenuKey", "HelpTopic", "HelpSearch", "CmbTargetPlayer" })
     end
 
     return lib, sm
@@ -17427,7 +17747,7 @@ local Tabs = {
     ESP       = Window:AddTab("ВХ (ESP)", "eye"),
     Aimbot    = Window:AddTab("Аимбот", "crosshair"),
     Movement  = Window:AddTab("Мувмент", "bolt"),
-    DaHood    = Window:AddTab("Da Hood HvH", "skull"),
+    Combat    = Window:AddTab("Anti-Aim и PvP", "skull"),
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
     Overlay   = Window:AddTab("HUD и Прицел", "layers"),
     Awareness = Window:AddTab("Угрозы", "radar"),
@@ -18831,27 +19151,32 @@ local UiBg = (function()
         U.BgId = DEFAULT_ERIS_URL
         U.BgScale = "Smart Cover"
         U.BgAlign = "Верх (Лица)"
-        U.BgOpacity = 0.68
-        U.BgPanelOpacity = 0.72
+        U.BgOpacity = 0.72
+        U.BgPanelOpacity = 0.68
         U.BgZoom = 1.0
         U.BgTint = Color3.fromRGB(255, 255, 255)
         U.Theme = "Crimson Eris"
         U.UiAccent = rgb(242, 66, 94)
+        U.Plexus = true
+        U.ChibiEris = true
         urlFailed[DEFAULT_ERIS_URL] = nil
         safeSet("UiBgOn", true)
         safeSet("UiBgId", DEFAULT_ERIS_URL)
         safeSet("UiBgScale", "Smart Cover")
         safeSet("UiBgAlign", "Верх (Лица)")
-        safeSet("UiBgOpacity", 0.68)
-        safeSet("UiBgPanelOp", 0.72)
+        safeSet("UiBgOpacity", 0.72)
+        safeSet("UiBgPanelOp", 0.68)
         safeSet("UiBgZoom", 1.0)
         safeSet("UiBgTint", Color3.fromRGB(255, 255, 255))
         safeSet("UiThemePreset", "Crimson Eris")
         safeSet("UiAccentCol", rgb(242, 66, 94))
+        safeSet("UiPlexusOn", true)
+        safeSet("UiChibiOn", true)
         if Library and Library.ApplyTheme then
             Library:ApplyTheme("Crimson Eris", true)
         end
         UiBg.apply()
+        UiBg.applyChibi()
     end
 
     function UiBg.apply()
@@ -19097,7 +19422,7 @@ do
     addDropdown(am, "AimPart", "Часть тела", { "Aimbot", "TargetPart" },
         { "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
         "Приоритетная часть тела для наведения (Nearest выбирает ближайшую к прицелу кость).")
-    addSlider(am, "AimMaxDist", "Макс. дистанция", { "Aimbot", "MaxDistance" }, 50, 5000, 0,
+    addSlider(am, "AimMaxDist", "Макс. дистанция", { "Aimbot", "MaxDistance" }, 50, 25000, 0,
         "Максимальное расстояние до цели в стадах.")
     addToggle(am, "AimTeamCheck", "Проверка команды", { "Aimbot", "TeamCheck" },
         "Не наводится на игроков вашей команды.")
@@ -19134,8 +19459,8 @@ do
     addDropdown(sa, "AimSilentPart", "Часть тела Silent", { "Aimbot", "SilentTargetPart" },
         { "Как в Аимботе", "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
         "Куда направлять пули Silent Aim (или брать настройку из основного Аимбота).")
-    addSlider(sa, "AimSilentMaxDist", "Дистанция Silent (стады)", { "Aimbot", "SilentMaxDistance" }, 100, 15000, 0,
-        "Отдельная максимальная дальность работы Silent Aim (до 15000 стадов для дальних карт и снайперок).")
+    addSlider(sa, "AimSilentMaxDist", "Дистанция Silent (стады)", { "Aimbot", "SilentMaxDistance" }, 100, 25000, 0,
+        "Отдельная максимальная дальность работы Silent Aim (до 25000 стадов для дальних карт и снайперок).")
     addToggle(sa, "AimSilentTeam", "Проверка команды (Silent)", { "Aimbot", "SilentTeamCheck" },
         "Не перенаправляет пули в союзников.")
     addToggle(sa, "AimSilentWall", "Проверка стен (Silent)", { "Aimbot", "SilentWallCheck" },
@@ -19149,7 +19474,7 @@ do
             "На сколько стадов перед целью появляется луч Magic Bullet (оптимально 2.0–3.0).")
     end)
     addToggle(sa, "AimSilentLongSnap", "Дальний довод (Anti-Miss)", { "Aimbot", "SilentLongRangeSnap" },
-        "Автоматически удлиняет луч до 15000 стадов и при промахе предикта на большой дистанции точно доводит хитскан в хитбокс.")
+        "Автоматически удлиняет луч до 25000 стадов и при промахе предикта на большой дистанции точно доводит хитскан в хитбокс.")
     addDropdown(sa, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
         { "Авто (Все)", "Только Raycast", "Только Camera Ray", "Только Mouse (Hit/Target)" },
         "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под игру.")
@@ -19218,7 +19543,7 @@ do
         addSlider(d, "AimPredictDistScale", "Учёт дистанции", { "Aimbot", "PredictDistScale" }, 0.00, 2.00, 2,
             "Дополнительное упреждение с ростом дистанции до цели.")
     end)
-    addSlider(pr, "AimBulletSpeed", "Скорость пули (0 = мгнов.)", { "Aimbot", "BulletSpeed" }, 0, 3000, 0,
+    addSlider(pr, "AimBulletSpeed", "Скорость пули (0 = мгнов.)", { "Aimbot", "BulletSpeed" }, 0, 5000, 0,
         "Скорость полёта снаряда (стадов/сек) для игр с баллистикой, луками и снарядами; 0 — мгновенный хитскан.")
     addSlider(pr, "AimPredictGravity", "Падение пули (Drop Comp)", { "Aimbot", "PredictGravity" }, 0.00, 2.00, 2,
         "Поднимает точку наведения на дальних выстрелах при заданной скорости пули (компенсация гравитации).")
@@ -19388,10 +19713,10 @@ do
         "Показывать название оружия или инструмента, который сейчас держит игрок.")
     addToggle(inf, "DmgPopups", "Всплывающий урон", { "ESP", "DamageNumbers" },
         "При потере HP врагом над ним всплывают цифры полученного урона (крупный урон >= 35 выделяется золотым критом).")
-    addSlider(inf, "TextSize", "Размер текста", { "ESP", "TextSize" }, 10, 20, 0,
+    addSlider(inf, "TextSize", "Размер текста", { "ESP", "TextSize" }, 10, 24, 0,
         "Размер шрифта всех подписей ВХ в пикселях.")
     addDropdown(inf, "FontName", "Шрифт ВХ", { "ESP", "FontName" }, { "UI", "System", "Plex", "Monospace" },
-        "Стиль шрифта Drawing для подписей. На части экзекьюторов чётче всего читается Plex или UI.")
+        "Стиль шрифта Drawing для подписей и HUD. UI — самый чёткий и читаемый шрифт.")
     addToggle(inf, "TextOutline", "Обводка текста", { "ESP", "TextOutline" },
         "Добавляет тёмный контур вокруг букв, чтобы текст не сливался с фоном.")
     addToggle(inf, "HideTags", "Скрыть родные ники", { "ESP", "HideDefaultTags" },
@@ -19431,7 +19756,7 @@ do
     CUR_GROUP = "Чамсы врагов"
     local ch = Tabs.ESP:AddRightGroupbox("Чамсы врагов")
     addToggle(ch, "Chams", "Чамсы врагов", { "ESP", "Chams" },
-        "Подсвечивает 3D-модель игроков через стены (Roblox Highlight). Лимит бюджета — до 28 ближайших игроков.",
+        "Подсвечивает 3D-модель игроков через стены (Roblox Highlight). Лимит бюджета — до 48 ближайших игроков.",
         resyncChams)
     withDep(ch, "Chams", true, function(d)
         addSlider(d, "ChamsTr", "Прозр. заливки", { "ESP", "ChamsTransparency" }, 0, 1, 2,
@@ -19840,7 +20165,7 @@ do
     addToggle(prox, "ProxOn", "Звуковой радар", { "Proximity", "Enabled" },
         "Проигрывает звуковой сигнал, когда противник подходит ближе заданной дистанции.")
     withDep(prox, "ProxOn", true, function(d)
-        addSlider(d, "ProxDistance", "Дистанция (стады)", { "Proximity", "Distance" }, 5, 2000, 0,
+        addSlider(d, "ProxDistance", "Дистанция (стады)", { "Proximity", "Distance" }, 5, 5000, 0,
             "Радиус вокруг вас, при входе в который сработает звуковое предупреждение.")
         addDropdown(d, "ProxPreset", "Пресет звука", { "Proximity", "SoundPreset" },
             { "Ping (Classic)", "Notification", "UI Beep", "Bass Thump", "Snap", "Hit", "Custom" },
@@ -19898,7 +20223,7 @@ do
     addToggle(la, "LookAlertOn", "Индикатор взгляда", { "LookingAlert", "Enabled" },
         "Выводит направленную дугу со стрелкой и именем ближайшего врага, который смотрит прямо в вашу сторону.")
     withDep(la, "LookAlertOn", true, function(d)
-        addSlider(d, "LookAlertDist", "Макс. дистанция", { "LookingAlert", "MaxDistance" }, 30, 1500, 0,
+        addSlider(d, "LookAlertDist", "Макс. дистанция", { "LookingAlert", "MaxDistance" }, 30, 5000, 0,
             "Дальность, на которой отслеживается взгляд врагов в вашу сторону.")
         addSlider(d, "LookAlertAng", "Угол допуска (°)", { "LookingAlert", "Angle" }, 5, 40, 0,
             "Насколько точно враг должен смотреть на вас: 5° — почти точно в прицеле, 40° — широкий конус.")
@@ -19918,7 +20243,7 @@ do
     withDep(fr, "StepRingsOn", true, function(d)
         addDropdown(d, "StepRingsStyle", "Стиль колец", { "FootstepRings", "Style" }, { "Pulse", "Solid" },
             "Pulse — двойная расходящаяся эхо-волна на земле; Solid — одиночное чёткое кольцо.")
-        addSlider(d, "StepRingsDist", "Макс. дистанция", { "FootstepRings", "MaxDistance" }, 20, 400, 0,
+        addSlider(d, "StepRingsDist", "Макс. дистанция", { "FootstepRings", "MaxDistance" }, 20, 1500, 0,
             "Дальность, на которой появляются волны от шагов противников.")
         addSlider(d, "StepRingsMax", "Макс. колец", { "FootstepRings", "MaxRings" }, 4, 24, 0,
             "Лимит одновременно отображаемых колец шагов для защиты FPS.")
@@ -20149,8 +20474,8 @@ do
     regSearch("Клавиша полёта (KeyFly)", "Быстрое переключение полёта (по умолчанию X)")
     withDep(fl, "MovFlyOn", true, function(d)
         addDropdown(d, "MovFlyMode", "Режим полёта", { "Movement", "FlyMode" },
-            { "Физика (Velocity)", "CFrame (Обход)" },
-            "Физика — плавный полёт через скорость тела; CFrame — телепортация кадрами со стабилизацией (обходит многие античиты).")
+            { "Физика (Velocity)", "Стелс (Без PlatformStand)", "CFrame (Обход)" },
+            "Физика — плавный полёт без проседания; Стелс — не включает PlatformStand (обход античитов); CFrame — шаги без физики.")
         addSlider(d, "MovFlySpeed", "Скорость полёта", { "Movement", "FlySpeed" }, 8, 250, 0,
             "Скорость передвижения в полёте (стад/сек).")
         addToggle(d, "MovFlySmooth", "Плавный разгон полёта", { "Movement", "FlySmooth" },
@@ -20174,41 +20499,65 @@ do
     CUR_GROUP = "Скорость (SpeedHack)"
     local sp = Tabs.Movement:AddLeftGroupbox("Скорость (SpeedHack)")
     addToggle(sp, "MovSpeedOn", "Включить спидхак", { "Movement", "SpeedEnabled" },
-        "Ускоряет бег через WalkSpeed или горизонтальную скорость Velocity.")
+        "Ускорение бега с режимами обхода клиентских и серверных проверок скорости за интервал времени.")
     withDep(sp, "MovSpeedOn", true, function(d)
         addDropdown(d, "MovSpeedMode", "Метод спидхака", { "Movement", "SpeedMode" },
-            { "WalkSpeed (Стандарт)", "Velocity (Обход WalkSpeed)" },
-            "WalkSpeed — меняет свойство персонажа; Velocity — ускоряет вектор скорости XZ без изменения WalkSpeed.")
+            { "Pulse (Обход интервалов)", "Safe +35% (Без флага)", "LowHop (Прыжки + Воздух)", "Velocity (Обход WalkSpeed)", "CFrame (Кастом мувмент)", "WalkSpeed (Стандарт)" },
+            "Pulse/Safe/LowHop/Velocity сами подключают CFrame-помощь в играх с кастомным мувментом; CFrame (Кастом мувмент) — прямой обход контроллера.")
         addSlider(d, "MovSpeedVal", "Скорость бега", { "Movement", "SpeedValue" }, 4, 200, 0,
-            "Целевая скорость (стандарт в Roblox — 16).")
+            "Целевая скорость для Pulse / LowHop / Velocity / WalkSpeed (стандарт — 16).")
+        withDep(d, "MovSpeedMode", "Safe +35% (Без флага)", function(sd)
+            addSlider(sd, "MovSpeedSafeMult", "Множитель Safe (x базовой)", { "Movement", "SpeedSafeMult" }, 1.15, 1.65, 2,
+                "Во сколько раз быстрее базовой скорости бегать постоянно (1.28–1.38 почти не откатывает сервер).")
+        end)
+        withDep(d, "MovSpeedMode", "Pulse (Обход интервалов)", function(pd)
+            addSlider(pd, "MovPulseOn", "Длительность рывка (с)", { "Movement", "SpeedPulseOn" }, 0.05, 0.40, 2,
+                "Короткий импульс ускорения, укладывающийся в окно допуска сервера.")
+            addSlider(pd, "MovPulseOff", "Пауза восстановления (с)", { "Movement", "SpeedPulseOff" }, 0.08, 0.70, 2,
+                "Нормальная ходьба между импульсами для сброса счётчика нарушений.")
+        end)
     end)
+    addToggle(sp, "MovAntiRub", "Анти-откат (Anti-Rubberband)", { "Movement", "SpeedAntiRubberband" },
+        "Если сервер откинул вас назад, автоматически ставит паузу ускорению на 0.35с, чтобы не застревать и не словить кик.")
     addToggle(sp, "MovTPSpeedOn", "TP SpeedHack (CFrame)", { "Movement", "TPSpeedEnabled" },
-        "Ускоряет движение микрошагами CFrame по направлению бега — работает даже если игра блокирует WalkSpeed.")
+        "Ускоряет движение шагами CFrame по направлению бега (с плавным подъёмом по ступенькам).")
     withDep(sp, "MovTPSpeedOn", true, function(d)
-        addSlider(d, "MovTPSpeedVal", "Скорость TP (стад/с)", { "Movement", "TPSpeedValue" }, 4, 200, 0,
-            "Дополнительная скорость микро-телепорта в стадах/сек.")
+        addDropdown(d, "MovTPMode", "Режим TP Speed", { "Movement", "TPSpeedMode" },
+            { "Плавный (Every Frame)", "Импульсный (Interval Step)" },
+            "Плавный — каждый кадр; Импульсный — накапливает шаг и двигается короткими тиками для обхода frame-проверок.")
+        withDep(d, "MovTPMode", "Импульсный (Interval Step)", function(td)
+            addSlider(td, "MovTPInt", "Интервал тика (с)", { "Movement", "TPSpeedInterval" }, 0.06, 0.50, 2,
+                "Пауза между шагами CFrame в импульсном режиме.")
+        end)
+        addSlider(d, "MovTPSpeedVal", "Целевая скорость TP", { "Movement", "TPSpeedValue" }, 4, 200, 0,
+            "Итоговая скорость движения в стадах/сек.")
+        addToggle(d, "MovTPSubWalk", "Вычитать базовый шаг", { "Movement", "TPSubtractWalk" },
+            "Вычитает обычный бег (16), чтобы итоговая скорость точно равнялась значению слайдера.")
         addToggle(d, "MovTPWall", "Защита от стен (TP)", { "Movement", "TPWallCheck" },
-            "Не застревает и не телепортирует сквозь стены при выключенном NoClip.")
+            "Не телепортирует сквозь стены и мягко поднимает по лестницам.")
     end)
     addToggle(sp, "MovNoSlow", "Анти-замедление (No Slowdown)", { "Movement", "NoSlowdown" },
-        "Не даёт игре опускать базовый WalkSpeed ниже 16 (при прицеливании/присяде/стрельбе).")
+        "Не даёт игре снижать скорость ниже 16 при стрельбе, прицеливании или присяде (работает вместе с Velocity/TP).")
 
     CUR_GROUP = "Доп. мувмент (Dash / TP / Защита)"
     local mv = Tabs.Movement:AddLeftGroupbox("Доп. мувмент (Dash / TP / Защита)")
     addToggle(mv, "MovDashOn", "Рывок (Dash)", { "Movement", "DashEnabled" },
-        "Быстрый направленный рывок вперёд или по WASD нажатием клавиши (по умолчанию C).")
+        "Быстрый направленный рывок вперёд, по WASD или по камере в 3D (бинд — C).")
     mv:AddLabel("Клавиша рывка"):AddKeyPicker("KeyDash", {
         Default = "C", Mode = "Toggle", NoUI = true, Text = "Рывок (Dash)",
     })
     regSearch("Клавиша рывка (KeyDash)", "Выполняет Dash при нажатии клавиши (по умолчанию C)")
     withDep(mv, "MovDashOn", true, function(d)
+        addDropdown(d, "MovDashMode", "Направление рывка", { "Movement", "DashMode" },
+            { "По WASD", "По камере (3D / Воздух)" },
+            "По WASD — горизонтальный рывок; По камере — рывок даже вверх по направлению взгляда.")
         addSlider(d, "MovDashPow", "Сила рывка", { "Movement", "DashPower" }, 25, 160, 0,
             "Импульс скорости при срабатывании рывка.")
         addSlider(d, "MovDashCD", "Перезарядка (сек)", { "Movement", "DashCooldown" }, 0.2, 4.0, 2,
             "Минимальная пауза между рывками.")
     end)
     addToggle(mv, "MovClickTPOn", "Click TP (Телепорт к курсору)", { "Movement", "ClickTPEnabled" },
-        "Телепортирует персонажа в точку под прицелом/курсором.")
+        "Телепортирует персонажа к поверхности под курсором с безопасным отступом от потолков и стен.")
     withDep(mv, "MovClickTPOn", true, function(d)
         addDropdown(d, "MovClickTPMode", "Активация Click TP", { "Movement", "ClickTPMode" },
             { "По клавише (T)", "Ctrl + ЛКМ" },
@@ -20219,13 +20568,22 @@ do
         regSearch("Клавиша Click TP (KeyClickTP)", "Телепорт в точку курсора (по умолчанию T)")
     end)
     addToggle(mv, "MovSpiderOn", "Spider (Лазанье по стенам)", { "Movement", "SpiderEnabled" },
-        "Позволяет забираться вверх по вертикальным стенам при движении вперёд.")
+        "Забирается вверх по стенам в любом направлении (боком/вперёд) и мягко перепрыгивает край сверху.")
     withDep(mv, "MovSpiderOn", true, function(d)
         addSlider(d, "MovSpiderSpd", "Скорость подъёма", { "Movement", "SpiderSpeed" }, 10, 75, 0,
             "Скорость скольжения вверх по стене.")
     end)
     addToggle(mv, "MovAntiVoid", "Anti-Void (Спасение от бездны)", { "Movement", "AntiVoid" },
-        "При падении ниже уровня уничтожения карты возвращает на последнюю твёрдую позицию.")
+        "Возвращает на твёрдую землю до падения в бездну или триггер смерти.")
+    withDep(mv, "MovAntiVoid", true, function(d)
+        addDropdown(d, "MovAntiVoidMode", "Режим Anti-Void", { "Movement", "AntiVoidMode" },
+            { "Умный (Падение + Бездна)", "Только порог карты" },
+            "Умный режим спасает также при затяжном падении с островов/башен до нижнего килл-брика.")
+        withDep(d, "MovAntiVoidMode", "Умный (Падение + Бездна)", function(ad)
+            addSlider(ad, "MovAntiVoidDrop", "Порог падения (стады)", { "Movement", "AntiVoidDropDist" }, 25, 200, 0,
+                "Через сколько стадов свободного падения без пола вернуть на безопасную точку.")
+        end)
+    end)
 
     CUR_GROUP = "CS BunnyHop (Без ускорения)"
     local bh = Tabs.Movement:AddRightGroupbox("CS BunnyHop (Без ускорения)")
@@ -20255,7 +20613,7 @@ do
         addToggle(d, "MovBhopEdge", "Edge Jump (Прыжок с края)", { "Movement", "BhopEdgeJump" },
             "Автоматически прыгает в последний кадр схода с уступа, если держите Пробел.")
         addToggle(d, "MovBhopTapSpace", "Имитация клавиши Space", { "Movement", "BhopTapSpace" },
-            "Включите для CS-клонов, которые перехватывают нажатие Пробела напрямую вместо стандартного Humanoid.Jump.")
+            "По умолчанию включено: переподжимает Пробел при приземлении для игр с кастомным мувментом (Defuse Division и др.).")
     end)
 
     CUR_GROUP = "Прыжки и гравитация"
@@ -20277,169 +20635,133 @@ do
 end
 
 do
-    CUR_TAB, CUR_GROUP = "Da Hood HvH", "Force Hit (Da Hood)"
-    local fh = Tabs.DaHood:AddLeftGroupbox("Force Hit (Da Hood)")
-    fh:AddLabel("Клавиша захвата цели"):AddKeyPicker("KeyDhForceHit", {
-        Default = "H", Mode = "Toggle", NoUI = true, Text = "DH ForceHit",
+    CUR_TAB, CUR_GROUP = "Anti-Aim и PvP", "Захват цели (Target Lock)"
+    local tl = Tabs.Combat:AddLeftGroupbox("Захват цели (Target Lock)")
+    tl:AddLabel("Клавиша захвата цели"):AddKeyPicker("KeyCmbLock", {
+        Default = "H", Mode = "Toggle", NoUI = true, Text = "Захват цели",
     })
-    regSearch("Клавиша захвата цели ForceHit (KeyDhForceHit)", "Фиксирует или сбрасывает цель под курсором (по умолчанию H)")
-    addToggle(fh, "DhAutoClosest", "Авто-захват ближайшей", { "DaHood", "AutoClosest" },
+    regSearch("Клавиша захвата цели PvP (KeyCmbLock)", "Фиксирует или сбрасывает цель под курсором (по умолчанию H)")
+    addToggle(tl, "CmbAutoClosest", "Авто-захват ближайшей", { "Combat", "AutoClosest" },
         "Автоматически выбирает и обновляет цель ближе всего к курсору в радиусе FOV.")
-    fh:AddDropdown("DhTargetPlayer", {
+    tl:AddDropdown("CmbTargetPlayer", {
         Text = "Цель вручную",
         Values = { "Авто / По бинду (H)" },
         Default = "Авто / По бинду (H)",
-        Tooltip = "Позволяет зафиксировать конкретного игрока на сервере.",
-        Callback = function(v) DaHood.setTargetByName(v) end,
+        Tooltip = "Позволяет зафиксировать конкретного игрока на сервере для Strafe / LookAt / Melee.",
+        Callback = function(v) Combat.setTargetByName(v) end,
     })
-    regSearch("Цель вручную (ForceHit)", "Выбор конкретного игрока для ForceHit / Strafe / Stomp")
-    addToggle(fh, "DhForceHitOn", "Включить Force Hit", { "DaHood", "ForceHit" },
-        "Отправляет попадания через Da Hood MainEvent («Shoot») по захваченной цели. Также Silent Aim во вкладке Аимбот теперь поддерживает MainEvent Da Hood.")
-    withDep(fh, "DhForceHitOn", true, function(d)
-        addDropdown(d, "DhPart", "Кость попадания", { "DaHood", "TargetPart" },
-            { "Head", "UpperTorso", "HumanoidRootPart", "LowerTorso" },
-            "Часть тела цели для ForceHit и LookAt.")
-        addSlider(d, "DhFOV", "FOV захвата (px)", { "DaHood", "FOV" }, 40, 600, 0,
-            "Радиус вокруг курсора для захвата цели.")
-        addSlider(d, "DhShootInt", "Интервал выстрела (с)", { "DaHood", "ShootInterval" }, 0.03, 0.35, 2,
-            "Пауза между выстрелами ForceHit.")
-        addSlider(d, "DhMaxDist", "Макс. дистанция", { "DaHood", "MaxDistance" }, 50, 1500, 0,
-            "Максимальная дальность работы ForceHit.")
-        addToggle(d, "DhWallChk", "Проверка стен", { "DaHood", "WallCheck" },
-            "Отключите для прострела сквозь стены через ForceHit.")
-        addToggle(d, "DhKOChk", "Не бить в K.O", { "DaHood", "KOCheck" },
-            "Останавливает огонь по нокнутым (K.O) или мёртвым игрокам.")
-        addToggle(d, "DhFFChk", "Проверка ForceField", { "DaHood", "FFCheck" },
-            "Не стреляет по игрокам под щитом спавна.")
-        addToggle(d, "DhPrefire", "Prefire (игнор FF)", { "DaHood", "Prefire" },
-            "Стреляет даже при активном ForceField.")
-        addToggle(d, "DhTracer", "Трейсер к цели", { "DaHood", "Tracer" },
-            "Линия от курсора к захваченной цели.")
-        withDep(d, "DhTracer", true, function(td)
-            addColorPicker(td, "DhTracerCol", "Цвет трейсера", { "DaHood", "TracerColor" })
-        end)
+    regSearch("Цель вручную (CmbTargetPlayer)", "Выбор конкретного игрока для Strafe / LookAt / Glue")
+    addDropdown(tl, "CmbPart", "Кость цели", { "Combat", "TargetPart" },
+        { "Head", "UpperTorso", "HumanoidRootPart", "LowerTorso" },
+        "Часть тела цели для LookAt, Glue, Melee Back-TP и трейсера.")
+    addSlider(tl, "CmbFOV", "FOV захвата (px)", { "Combat", "FOV" }, 40, 600, 0,
+        "Радиус вокруг прицела/курсора для захвата цели.")
+    addSlider(tl, "CmbMaxDist", "Макс. дистанция", { "Combat", "MaxDistance" }, 50, 10000, 0,
+        "Максимальная дальность захвата цели в стадах.")
+    addToggle(tl, "CmbTeamChk", "Проверка команды", { "Combat", "TeamCheck" },
+        "Не захватывает игроков вашей команды.")
+    addToggle(tl, "CmbTracer", "Трейсер к цели", { "Combat", "Tracer" },
+        "Линия от курсора/прицела к текущей захваченной цели.")
+    withDep(tl, "CmbTracer", true, function(td)
+        addColorPicker(td, "CmbTracerCol", "Цвет трейсера", { "Combat", "TracerColor" })
     end)
 
-    CUR_GROUP = "Помощь в бою (HvH)"
-    local cb = Tabs.DaHood:AddLeftGroupbox("Помощь в бою (HvH)")
-    addToggle(cb, "DhLookAt", "Смотреть на цель (LookAt)", { "DaHood", "LookAtTarget" },
-        "Поворачивает персонажа и голову прямо на захваченную цель.")
-    addToggle(cb, "DhAutoStomp", "Авто-добивание (Auto Stomp)", { "DaHood", "AutoStomp" },
-        "Мгновенно добивает (Stomp) захваченную цель, как только она падает в K.O.")
-    addToggle(cb, "DhAutoGrab", "Авто-подбор (Auto Grab)", { "DaHood", "AutoGrab" },
-        "Автоматически подбирает (Grabbing) нокнутую захваченную цель.")
-    withDep(cb, "DhAutoGrab", true, function(d)
-        addSlider(d, "DhGrabCD", "Кулдаун подбора (с)", { "DaHood", "GrabCooldown" }, 0.2, 3.0, 1,
-            "Интервал между попытками подбора.")
+    CUR_GROUP = "Помощь в бою (PvP)"
+    local cb = Tabs.Combat:AddLeftGroupbox("Помощь в бою (PvP)")
+    addToggle(cb, "CmbLookAt", "Смотреть на цель (LookAt)", { "Combat", "LookAtTarget" },
+        "Поворачивает персонажа и голову прямо на захваченную цель (универсально).")
+    addToggle(cb, "CmbGlue", "Приклейка к цели (Glue)", { "Combat", "TargetGlue" },
+        "Привязывает PhysicsRepRootPart к ближайшей/захваченной цели (полезно для ближнего боя).")
+    withDep(cb, "CmbGlue", true, function(d)
+        addSlider(d, "CmbGlueMaxD", "Макс. радиус Glue", { "Combat", "GlueMaxDist" }, 0, 2000, 0,
+            "Максимальная дистанция привязки (0 = без лимита).")
     end)
-    addToggle(cb, "DhAutoReload", "Авто-перезарядка (0 патр.)", { "DaHood", "AutoReload" },
-        "Автоматически нажимает R, когда в Da Hood-оружии заканчиваются патроны.")
-    addToggle(cb, "DhAutoFood", "Авто-еда при низком HP", { "DaHood", "AutoFood" },
-        "Экипирует и использует еду (Pizza/Chicken/Taco/Burger и др.) при падении здоровья.")
-    withDep(cb, "DhAutoFood", true, function(d)
-        addSlider(d, "DhFoodHP", "Порог HP для еды", { "DaHood", "AutoFoodHP" }, 15, 95, 0,
-            "При каком уровне здоровья автоматически есть.")
+    addToggle(cb, "CmbMeleeTP", "Ближний бой: TP за спину", { "Combat", "MeleeBackTP" },
+        "Телепортируется за спину цели и активирует текущее оружие в руках (меч/нож/кулаки). Бинд — K.")
+    cb:AddLabel("Клавиша Melee Back-TP"):AddKeyPicker("KeyCmbMelee", {
+        Default = "K", Mode = "Toggle", NoUI = true, Text = "Melee Back-TP",
+    })
+    regSearch("Клавиша Melee Back-TP (KeyCmbMelee)", "Вкл/выкл телепорта за спину для ближнего боя (по умолчанию K)")
+    withDep(cb, "CmbMeleeTP", true, function(d)
+        addSlider(d, "CmbMeleeDist", "Дистанция за спиной", { "Combat", "MeleeDistance" }, 1, 15, 1,
+            "Дистанция TP за спиной врага.")
+        addSlider(d, "CmbMeleeMaxD", "Макс. радиус поиска", { "Combat", "MeleeMaxDist" }, 0, 2000, 0,
+            "Максимальная дистанция поиска цели (0 = без лимита).")
     end)
-    addToggle(cb, "DhAntiStomp", "Анти-стомп (Reset при K.O)", { "DaHood", "AntiStomp" },
-        "Мгновенно сбрасывает персонажа при падении в K.O, чтобы враги не смогли вас добить/отхилиться.")
     cb:AddButton({
         Text = "Мгновенный ресет (Force Reset)",
         Tooltip = "Моментально перезапускает персонажа без ожидания задержки меню.",
-        Func = function() DaHood.forceReset() end,
+        Func = function() Combat.forceReset() end,
     })
-    regSearch("Мгновенный ресет (Force Reset)", "Быстрый сброс персонажа в Da Hood")
+    regSearch("Мгновенный ресет (Force Reset)", "Быстрый сброс персонажа в любой игре")
 
     CUR_GROUP = "Desync (Anti-Aim)"
-    local ds = Tabs.DaHood:AddRightGroupbox("Desync (Anti-Aim)")
-    addToggle(ds, "DhDesyncOn", "Включить Desync (Anti-Aim)", { "DaHood", "DesyncEnabled" },
+    local ds = Tabs.Combat:AddRightGroupbox("Desync (Anti-Aim)")
+    addToggle(ds, "CmbDesyncOn", "Включить Desync (Anti-Aim)", { "Combat", "DesyncEnabled" },
         "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере, сбивая вражеские читы. Бинд — V.")
-    ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyDhDesync", {
-        Default = "V", Mode = "Toggle", NoUI = true, Text = "DH Desync",
+    ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyCmbDesync", {
+        Default = "V", Mode = "Toggle", NoUI = true, Text = "Desync AA",
     })
-    regSearch("Клавиша Desync (KeyDhDesync)", "Быстрое переключение Anti-Aim (по умолчанию V)")
-    withDep(ds, "DhDesyncOn", true, function(d)
-        addDropdown(d, "DhDesyncMode", "Режим Desync", { "DaHood", "DesyncMode" },
+    regSearch("Клавиша Desync (KeyCmbDesync)", "Быстрое переключение Anti-Aim (по умолчанию V)")
+    withDep(ds, "CmbDesyncOn", true, function(d)
+        addDropdown(d, "CmbDesyncMode", "Режим Desync", { "Combat", "DesyncMode" },
             { "Void", "Spam Void", "Chaos", "Epilepsy", "Underground", "Custom" },
             "Void — увод хитбокса в пустоту; Spam Void — импульсный цикл; Chaos/Epilepsy — хаотичный сдвиг; Underground — под пол; Custom — точные оси.")
-        withDep(d, "DhDesyncMode", "Spam Void", function(sd)
-            addSlider(sd, "DhVoidTime", "Время в Void (с)", { "DaHood", "VoidTime" }, 0.05, 2.0, 2, "Длительность фазы в пустоте.")
-            addSlider(sd, "DhGroundTime", "Время на земле (с)", { "DaHood", "GroundTime" }, 0.05, 2.0, 2, "Длительность возврата на место.")
+        withDep(d, "CmbDesyncMode", "Spam Void", function(sd)
+            addSlider(sd, "CmbVoidTime", "Время в Void (с)", { "Combat", "VoidTime" }, 0.05, 2.0, 2, "Длительность фазы в пустоте.")
+            addSlider(sd, "CmbGroundTime", "Время на земле (с)", { "Combat", "GroundTime" }, 0.05, 2.0, 2, "Длительность возврата на место.")
         end)
-        withDep(d, "DhDesyncMode", "Custom", function(cd)
-            addSlider(cd, "DhCustX", "Смещение X", { "DaHood", "CustomX" }, -25, 25, 1, "Сдвиг по оси X.")
-            addSlider(cd, "DhCustY", "Смещение Y", { "DaHood", "CustomY" }, -25, 25, 1, "Сдвиг по оси Y.")
-            addSlider(cd, "DhCustZ", "Смещение Z", { "DaHood", "CustomZ" }, -25, 25, 1, "Сдвиг по оси Z.")
+        withDep(d, "CmbDesyncMode", "Custom", function(cd)
+            addSlider(cd, "CmbCustX", "Смещение X", { "Combat", "CustomX" }, -25, 25, 1, "Сдвиг по оси X.")
+            addSlider(cd, "CmbCustY", "Смещение Y", { "Combat", "CustomY" }, -25, 25, 1, "Сдвиг по оси Y.")
+            addSlider(cd, "CmbCustZ", "Смещение Z", { "Combat", "CustomZ" }, -25, 25, 1, "Сдвиг по оси Z.")
         end)
-        addToggle(d, "DhDesyncToolChk", "Пауза с оружием в руках", { "DaHood", "DesyncToolCheck" },
+        addToggle(d, "CmbDesyncToolChk", "Пауза с оружием в руках", { "Combat", "DesyncToolCheck" },
             "Временно отключает Desync, пока в руках предмет.")
-        addToggle(d, "DhDesyncRig", "Подсветка фейк-модели (Rig)", { "DaHood", "DesyncRig" },
+        addToggle(d, "CmbDesyncRig", "Подсветка фейк-модели (Rig)", { "Combat", "DesyncRig" },
             "Показывает неоновую копию вашего серверного положения.")
-        withDep(d, "DhDesyncRig", true, function(rd)
-            addColorPicker(rd, "DhDesyncRigCol", "Цвет Rig", { "DaHood", "DesyncRigColor" })
-            addSlider(rd, "DhDesyncRigTr", "Прозрачность Rig", { "DaHood", "DesyncRigTrans" }, 0, 0.95, 2, "Прозрачность визуала Desync.")
+        withDep(d, "CmbDesyncRig", true, function(rd)
+            addColorPicker(rd, "CmbDesyncRigCol", "Цвет Rig", { "Combat", "DesyncRigColor" })
+            addSlider(rd, "CmbDesyncRigTr", "Прозрачность Rig", { "Combat", "DesyncRigTrans" }, 0, 0.95, 2, "Прозрачность визуала Desync.")
         end)
     end)
-    addToggle(ds, "DhAutoVoidHit", "Авто-Void при уроне", { "DaHood", "AutoVoidOnHit" },
+    addToggle(ds, "CmbAutoVoidHit", "Авто-Void при уроне", { "Combat", "AutoVoidOnHit" },
         "Автоматически уводит хитбокс в Void на несколько секунд при получении урона.")
-    withDep(ds, "DhAutoVoidHit", true, function(d)
-        addSlider(d, "DhAutoVoidDur", "Длительность Void (с)", { "DaHood", "AutoVoidDuration" }, 0.3, 6.0, 1,
+    withDep(ds, "CmbAutoVoidHit", true, function(d)
+        addSlider(d, "CmbAutoVoidDur", "Длительность Void (с)", { "Combat", "AutoVoidDuration" }, 0.3, 6.0, 1,
             "Сколько секунд держать защиту после попадания по вам.")
     end)
 
     CUR_GROUP = "Target Strafe (Орбита)"
-    local st = Tabs.DaHood:AddRightGroupbox("Target Strafe (Орбита)")
-    addToggle(st, "DhStrafeOn", "Включить Target Strafe", { "DaHood", "StrafeEnabled" },
+    local st = Tabs.Combat:AddRightGroupbox("Target Strafe (Орбита)")
+    addToggle(st, "CmbStrafeOn", "Включить Target Strafe", { "Combat", "StrafeEnabled" },
         "Движение/орбита вокруг захваченной цели с обходом попаданий. Бинд — J.")
-    st:AddLabel("Клавиша Strafe"):AddKeyPicker("KeyDhStrafe", {
-        Default = "J", Mode = "Toggle", NoUI = true, Text = "DH Strafe",
+    st:AddLabel("Клавиша Strafe"):AddKeyPicker("KeyCmbStrafe", {
+        Default = "J", Mode = "Toggle", NoUI = true, Text = "Target Strafe",
     })
-    regSearch("Клавиша Target Strafe (KeyDhStrafe)", "Вкл/выкл орбиты вокруг цели (по умолчанию J)")
-    withDep(st, "DhStrafeOn", true, function(d)
-        addDropdown(d, "DhStrafeMode", "Режим стрейфа", { "DaHood", "StrafeMode" },
+    regSearch("Клавиша Target Strafe (KeyCmbStrafe)", "Вкл/выкл орбиты вокруг цели (по умолчанию J)")
+    withDep(st, "CmbStrafeOn", true, function(d)
+        addDropdown(d, "CmbStrafeMode", "Режим стрейфа", { "Combat", "StrafeMode" },
             { "Orbit", "Random", "Void Shoot" },
             "Orbit — вращение по кругу; Random — хаотичный шум вокруг врага; Void Shoot — прыжок в пустоту при стрельбе.")
-        addToggle(d, "DhStrafeSpoof", "Спуф камеры (Spoof Strafe)", { "DaHood", "StrafeSpoof" },
+        addToggle(d, "CmbStrafeSpoof", "Спуф камеры (Spoof Strafe)", { "Combat", "StrafeSpoof" },
             "Ваша камера остаётся на месте, пока сервер видит ваш персонаж летающим вокруг цели.")
-        addToggle(d, "DhStrafeVis", "Визуал позиции стрейфа", { "DaHood", "StrafeVis" },
+        addToggle(d, "CmbStrafeVis", "Визуал позиции стрейфа", { "Combat", "StrafeVis" },
             "Показывает призрак там, где находится серверный хитбокс.")
-        withDep(d, "DhStrafeVis", true, function(vd)
-            addColorPicker(vd, "DhStrafeVisCol", "Цвет стрейфа", { "DaHood", "StrafeVisColor" })
+        withDep(d, "CmbStrafeVis", true, function(vd)
+            addColorPicker(vd, "CmbStrafeVisCol", "Цвет стрейфа", { "Combat", "StrafeVisColor" })
         end)
-        addSlider(d, "DhStrafeSpd", "Скорость вращения", { "DaHood", "StrafeSpeed" }, 1, 30, 1, "Скорость орбиты вокруг цели.")
-        addSlider(d, "DhStrafeDist", "Радиус орбиты", { "DaHood", "StrafeDistance" }, 2, 30, 1, "Дистанция до цели в стадах.")
-        addSlider(d, "DhStrafeH", "Высота (Offset Y)", { "DaHood", "StrafeHeight" }, -10, 20, 1, "Смещение по высоте относительно цели.")
-    end)
-
-    CUR_GROUP = "KnifeBot (Ближний бой)"
-    local kn = Tabs.DaHood:AddRightGroupbox("KnifeBot (Ближний бой)")
-    addToggle(kn, "DhKnifeOn", "Включить KnifeBot", { "DaHood", "KnifeEnabled" },
-        "Набор функций для [Knife] в Da Hood: расширение хитбокса, авто-удар и приклейка. Бинд — K.")
-    kn:AddLabel("Клавиша KnifeBot"):AddKeyPicker("KeyDhKnife", {
-        Default = "K", Mode = "Toggle", NoUI = true, Text = "DH KnifeBot",
-    })
-    regSearch("Клавиша KnifeBot (KeyDhKnife)", "Вкл/выкл KnifeBot (по умолчанию K)")
-    withDep(kn, "DhKnifeOn", true, function(d)
-        addToggle(d, "DhKnifeHB", "Хитбокс ножа (50x50)", { "DaHood", "KnifeHitbox" },
-            "Увеличивает HITBOX_PART у [Knife] до 50x50x50.")
-        addToggle(d, "DhKnifeVis", "Подсветка хитбокса ножа", { "DaHood", "KnifeHitboxVis" },
-            "Делает увеличенный хитбокс видимым (ForceField).")
-        addToggle(d, "DhKnifeSwing", "Авто-удар и TP за спину", { "DaHood", "KnifeAutoSwing" },
-            "Берёт нож, телепортируется к цели на заданную дистанцию и атакует.")
-        addToggle(d, "DhKnifeGlue", "Приклейка (Glue)", { "DaHood", "KnifeGlue" },
-            "Привязывает PhysicsRepRootPart к части тела цели в радиусе.")
-        addDropdown(d, "DhKnifePart", "Часть тела (Knife)", { "DaHood", "KnifePart" },
-            { "HumanoidRootPart", "UpperTorso", "Head", "LowerTorso" },
-            "К какой части тела крепиться/бить ножом.")
-        addSlider(d, "DhKnifeDist", "Дистанция ножа", { "DaHood", "KnifeDistance" }, 1, 15, 1, "Дистанция TP при авто-ударе.")
-        addSlider(d, "DhKnifeMaxC", "Макс. радиус поиска", { "DaHood", "KnifeMaxConn" }, 0, 400, 0, "Максимальная дистанция поиска/приклейки (0 = без лимита).")
+        addSlider(d, "CmbStrafeSpd", "Скорость вращения", { "Combat", "StrafeSpeed" }, 1, 30, 1, "Скорость орбиты вокруг цели.")
+        addSlider(d, "CmbStrafeDist", "Радиус орбиты", { "Combat", "StrafeDistance" }, 2, 30, 1, "Дистанция до цели в стадах.")
+        addSlider(d, "CmbStrafeH", "Высота (Offset Y)", { "Combat", "StrafeHeight" }, -10, 20, 1, "Смещение по высоте относительно цели.")
     end)
 
     local initList = { "Авто / По бинду (H)" }
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP then tinsert(initList, plr.Name) end
     end
-    if Options.DhTargetPlayer and Options.DhTargetPlayer.SetValues then
-        pcall(function() Options.DhTargetPlayer:SetValues(initList) end)
+    if Options.CmbTargetPlayer and Options.CmbTargetPlayer.SetValues then
+        pcall(function() Options.CmbTargetPlayer:SetValues(initList) end)
     end
 end
 
@@ -20449,7 +20771,7 @@ do
         "ВХ (ESP) и проверка видимости",
         "Аимбот (Aimbot и Humanization)",
         "Мувмент и CS BunnyHop",
-        "Da Hood HvH",
+        "Anti-Aim и PvP",
         "Персонаж и FX (Sandevistan / Стекло)",
         "Оверлей, TargetHUD и Хитмаркер",
         "Угрозы и звук (Proximity / Взгляд / Шаги)",
@@ -20476,27 +20798,26 @@ do
             "• Тип рамки (F2): 2D — быстрая; Corner — 2D-уголки; 3D Corner — объёмные 3D-уголки; 3D — полный куб (тяжелее для FPS).",
             "• Скелет и суставы: рисует кости (R6/R15) со светящимися точками суставов; неоновое свечение и плашки автоматически упрощаются вдали при Adaptive LOD.",
             "• Опасная цель (Priority): вычисляет % угрозы по расстоянию, взгляду врага на вас и полученному урону, выделяя цель цветом, вращающимся октагоном под ногами и кольцом на голове.",
-            "• Чамсы врагов: работают через Roblox Highlight со светлой обводкой (до 28 ближайших игроков); прозрачность заливки и контура настраиваются раздельно.",
+            "• Чамсы врагов: работают через Roblox Highlight со светлой обводкой (до 48 ближайших игроков); прозрачность заливки и контура настраиваются раздельно.",
         }, "\n"),
         ["Аимбот (Aimbot и Humanization)"] = table.concat({
             "• Активация: включите «Включить Аимбот» и выберите режим клавиши — Зажатие (Hold, по умолчанию LeftShift), Переключение (Toggle) или Всегда.",
             "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
             "• Предикт и Баллистика: Авто-режим сам адаптируется под текущий пинг, скорость/ускорение цели и баллистику; Ручной режим даёт точное значение в секундах (0.000–0.400), множитель Y, учёт дистанции, скорость пули, Drop Comp и резолвер с визуальной точкой предикта.",
-            "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, дистанция до 15000, Wallbang прострел стен, Magic Bullet, Rapid Fire ускорение оружия, Дальний довод и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а также авто-лок в 1-м лице и умная фиксация курсора.",
+            "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, дистанция до 25000, Wallbang прострел стен, Magic Bullet, Rapid Fire ускорение оружия, Дальний довод и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а также авто-лок в 1-м лице и умная фиксация курсора.",
         }, "\n"),
         ["Мувмент и CS BunnyHop"] = table.concat({
-            "• Полёт (Fly, бинд X): Физика (с плавным разгоном) и CFrame (со стабилизацией), ускорение на LeftShift и встроенный NoClip при полёте.",
-            "• SpeedHack и TP SpeedHack: режим WalkSpeed или Velocity (обходит сброс WalkSpeed), TP SpeedHack с защитой от застревания в стенах и Анти-замедление.",
-            "• Доп. мувмент: Рывок / Dash (бинд C), Click TP к курсору (T или Ctrl+ЛКМ), Spider (лазанье по стенам) и Anti-Void (возврат при падении в бездну).",
+            "• Полёт (Fly, бинд X): Физика (Velocity без проседания), Стелс (без PlatformStand — обход античитов) и CFrame (со ступеньками), ускорение на LeftShift и NoClip.",
+            "• SpeedHack и обход интервалов: Pulse (короткие импульсы + восстановление), Safe +35% (внутри допуска лага), LowHop (ускорение в воздухе), Velocity (без WalkSpeed) и WalkSpeed + авто-Анти-откат (Anti-Rubberband).",
+            "• TP SpeedHack и NoSlowdown: плавный и импульсный режимы CFrame с вычитанием обычного шага и подъёмом по ступенькам + независимое Анти-замедление.",
+            "• Доп. мувмент: Рывок / Dash (бинд C, WASD или 3D по камере), Click TP (отступ от потолков/стен), всесторонний Spider с перепрыгиванием края и Умный Anti-Void.",
             "• CS BunnyHop (без искусственного ускорения): НЕ меняет WalkSpeed и не толкает вперёд — прыжки на 1-й кадр приземления, FPS-независимые автострейфы A/D, плавный синус-зигзаг, Edge Jump с уступа и умное отпускание W.",
         }, "\n"),
-        ["Da Hood HvH"] = table.concat({
-            "• Force Hit (бинд H): захватывает цель под курсором (или по авто-захвату / списку игроков) и отправляет попадания через Da Hood MainEvent («Shoot») с проверками стен, K.O и ForceField.",
-            "• Silent Aim + MainEvent: встроенный Silent Aim из вкладки «Аимбот» дополнительно перехватывает FireServer («Shoot») на MainEvent.",
+        ["Anti-Aim и PvP"] = table.concat({
+            "• Захват цели (бинд H): фиксирует цель под курсором (или авто-захват / список игроков) с проверкой команды и трейсером.",
             "• Desync / Anti-Aim (бинд V): режимы Void, Spam Void, Chaos, Epilepsy, Underground и Custom с визуализацией фейк-модели + Авто-Void при получении урона.",
-            "• Target Strafe (бинд J): орбита, Random и Void Shoot со спуфом камеры (Spoof Strafe).",
-            "• KnifeBot (бинд K): расширение HITBOX_PART ножа 50x50, авто-удар за спину и приклейка PhysicsRepRootPart.",
-            "• Бой и выживание: LookAt, Auto Stomp, Auto Grab, Auto Reload (без VIM), Auto Food, Anti-Stomp и Force Reset.",
+            "• Target Strafe (бинд J): орбита, Random и Void Shoot вокруг захваченной цели со спуфом камеры (Spoof Strafe).",
+            "• Помощь в бою: LookAt (поворот на цель), приклейка PhysicsRepRootPart (Glue), универсальный Melee Back-TP (бинд K) для любого оружия в руках и мгновенный Force Reset.",
         }, "\n"),
         ["Персонаж и FX (Sandevistan / Стекло)"] = table.concat({
             "• Чамсы на себя (Liquid Glass): настраиваемое жидкое стекло с бликом и 18 пресетами (включая Super Saiyan, Gojo Infinity, Domain, Ultra Instinct).",
@@ -20626,10 +20947,9 @@ do
         local M = root.Movement
         M.FlyEnabled, M.SpeedEnabled, M.TPSpeedEnabled, M.NoClip, M.InfJump, M.JumpEnabled, M.GravityEnabled, M.BhopEnabled = false, false, false, false, false, false, false, false
         M.DashEnabled, M.ClickTPEnabled, M.SpiderEnabled, M.AntiVoid, M.NoSlowdown = false, false, false, false, false
-        local D = root.DaHood
-        D.ForceHit, D.AutoClosest, D.Tracer, D.LookAtTarget, D.AutoStomp, D.AutoGrab = false, false, false, false, false, false
-        D.AutoReload, D.AutoFood, D.AntiStomp, D.DesyncEnabled, D.DesyncRig, D.AutoVoidOnHit = false, false, false, false, false, false
-        D.StrafeEnabled, D.StrafeVis, D.KnifeEnabled, D.KnifeHitbox, D.KnifeHitboxVis, D.KnifeAutoSwing, D.KnifeGlue = false, false, false, false, false, false, false
+        local C = root.Combat
+        C.AutoClosest, C.Tracer, C.LookAtTarget, C.TargetGlue, C.MeleeBackTP = false, false, false, false, false
+        C.DesyncEnabled, C.DesyncRig, C.AutoVoidOnHit, C.StrafeEnabled, C.StrafeVis = false, false, false, false, false
         V.LowHP, V.KillFlash, root.Misc.JoinLeave = false, false, false
         for _, sec in ipairs(DISABLE_SECTIONS) do root[sec].Enabled = false end
         hudState.drag = nil
@@ -20639,7 +20959,7 @@ do
         ThirdPerson.restore()
         Aimbot.cleanup()
         Movement.cleanup()
-        DaHood.cleanup()
+        Combat.cleanup()
         WorldMod.restore()
         restoreTags()
         Aware.cleanup()
@@ -20669,7 +20989,7 @@ do
         end)
     addToggle(ui, "UiSounds", "Звуки интерфейса", { "UI", "UiSounds" },
         "Тихий тактильный клик при переключении вкладок, тумблеров и кнопок.")
-    addToggle(ui, "UiMiniBtn", "Мини-кнопка «✦ eris»", { "UI", "MiniButton" },
+    addToggle(ui, "UiMiniBtn", "Мини-кнопка меню", { "UI", "MiniButton" },
         "Показывает компактную перетаскиваемую кнопку на экране, когда меню скрыто.",
         function()
             if Window and Window.SyncMiniButton then Window:SyncMiniButton() end
@@ -20700,7 +21020,7 @@ do
             if Window and Window.SetPreviewVisible then Window:SetPreviewVisible(v) end
         end)
     addDropdown(ui, "UiThemePreset", "Тема меню", { "UI", "Theme" },
-        (Library and Library._themeOrder) or { "Crimson Eris", "Obsidian Dark", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light" },
+        (Library and Library._themeOrder) or { "Crimson Eris", "Neverlose", "Obsidian Dark", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light" },
         "Готовые цветовые темы оформления для всего окна меню (по умолчанию — Crimson Eris).",
         function(v)
             local syncOrLoad = isSyncingUI or (Library and Library._loadingConfig)
@@ -21047,7 +21367,7 @@ end
 
 if SaveManager then pcall(function()
     SaveManager:SetLibrary(Library) SaveManager:SetFolder("glupost_hub/configs")
-    SaveManager:IgnoreThemeSettings() SaveManager:SetIgnoreIndexes({ "MenuKey", "HelpTopic", "HelpSearch", "ConfigName", "ConfigList" })
+    SaveManager:IgnoreThemeSettings() SaveManager:SetIgnoreIndexes({ "MenuKey", "HelpTopic", "HelpSearch", "ConfigName", "ConfigList", "CmbTargetPlayer" })
     SaveManager:BuildConfigSection(Tabs.UI) SaveManager:LoadAutoloadConfig()
 end) end
 do
@@ -21086,7 +21406,7 @@ do
     if p.Aimbot.SilentShowFOV == nil then p.Aimbot.SilentShowFOV = true end
     if typeof(p.Aimbot.SilentFOVColor) ~= "Color3" then p.Aimbot.SilentFOVColor = rgb(105, 235, 255) end
     if not p.Aimbot.SilentTargetPart or p.Aimbot.SilentTargetPart == "" then p.Aimbot.SilentTargetPart = "Как в Аимботе" end
-    if type(p.Aimbot.SilentMaxDistance) ~= "number" or p.Aimbot.SilentMaxDistance < 50 then p.Aimbot.SilentMaxDistance = 3500 end
+    if type(p.Aimbot.SilentMaxDistance) ~= "number" or p.Aimbot.SilentMaxDistance < 50 then p.Aimbot.SilentMaxDistance = 5000 end
     if p.Aimbot.SilentTeamCheck == nil then p.Aimbot.SilentTeamCheck = true end
     if p.Aimbot.SilentWallCheck == nil then p.Aimbot.SilentWallCheck = true end
     if p.Aimbot.SilentWallbang == nil then p.Aimbot.SilentWallbang = false end
@@ -21126,10 +21446,17 @@ do
     if type(p.Movement.FlyBoostMult) ~= "number" then p.Movement.FlyBoostMult = 1.8 end
     if p.Movement.FlySmooth == nil then p.Movement.FlySmooth = true end
     if p.Movement.SpeedEnabled == nil then p.Movement.SpeedEnabled = false end
-    if not p.Movement.SpeedMode or p.Movement.SpeedMode == "" then p.Movement.SpeedMode = "WalkSpeed (Стандарт)" end
+    if not p.Movement.SpeedMode or p.Movement.SpeedMode == "" then p.Movement.SpeedMode = "Pulse (Обход интервалов)" end
     if type(p.Movement.SpeedValue) ~= "number" then p.Movement.SpeedValue = 32 end
+    if type(p.Movement.SpeedSafeMult) ~= "number" then p.Movement.SpeedSafeMult = 1.34 end
+    if type(p.Movement.SpeedPulseOn) ~= "number" then p.Movement.SpeedPulseOn = 0.11 end
+    if type(p.Movement.SpeedPulseOff) ~= "number" then p.Movement.SpeedPulseOff = 0.24 end
+    if p.Movement.SpeedAntiRubberband == nil then p.Movement.SpeedAntiRubberband = true end
     if p.Movement.TPSpeedEnabled == nil then p.Movement.TPSpeedEnabled = false end
+    if not p.Movement.TPSpeedMode or p.Movement.TPSpeedMode == "" then p.Movement.TPSpeedMode = "Плавный (Every Frame)" end
     if type(p.Movement.TPSpeedValue) ~= "number" then p.Movement.TPSpeedValue = 36 end
+    if type(p.Movement.TPSpeedInterval) ~= "number" then p.Movement.TPSpeedInterval = 0.16 end
+    if p.Movement.TPSubtractWalk == nil then p.Movement.TPSubtractWalk = true end
     if p.Movement.TPWallCheck == nil then p.Movement.TPWallCheck = true end
     if p.Movement.NoClip == nil then p.Movement.NoClip = false end
     if p.Movement.InfJump == nil then p.Movement.InfJump = false end
@@ -21144,10 +21471,11 @@ do
     if type(p.Movement.BhopStrafeSens) ~= "number" then p.Movement.BhopStrafeSens = 0.008 end
     if type(p.Movement.BhopZigzagFreq) ~= "number" then p.Movement.BhopZigzagFreq = 3.2 end
     if type(p.Movement.BhopZigzagTurn) ~= "number" then p.Movement.BhopZigzagTurn = 1.6 end
-    if p.Movement.BhopTapSpace == nil then p.Movement.BhopTapSpace = false end
+    if p.Movement.BhopTapSpace == nil then p.Movement.BhopTapSpace = true end
     if p.Movement.BhopReleaseW == nil then p.Movement.BhopReleaseW = false end
     if p.Movement.BhopEdgeJump == nil then p.Movement.BhopEdgeJump = false end
     if p.Movement.DashEnabled == nil then p.Movement.DashEnabled = false end
+    if not p.Movement.DashMode or p.Movement.DashMode == "" then p.Movement.DashMode = "По WASD" end
     if type(p.Movement.DashPower) ~= "number" then p.Movement.DashPower = 68 end
     if type(p.Movement.DashCooldown) ~= "number" then p.Movement.DashCooldown = 0.8 end
     if p.Movement.ClickTPEnabled == nil then p.Movement.ClickTPEnabled = false end
@@ -21155,58 +21483,45 @@ do
     if p.Movement.SpiderEnabled == nil then p.Movement.SpiderEnabled = false end
     if type(p.Movement.SpiderSpeed) ~= "number" then p.Movement.SpiderSpeed = 32 end
     if p.Movement.AntiVoid == nil then p.Movement.AntiVoid = false end
+    if not p.Movement.AntiVoidMode or p.Movement.AntiVoidMode == "" then p.Movement.AntiVoidMode = "Умный (Падение + Бездна)" end
+    if type(p.Movement.AntiVoidDropDist) ~= "number" then p.Movement.AntiVoidDropDist = 65 end
     if p.Movement.NoSlowdown == nil then p.Movement.NoSlowdown = false end
-    if type(p.DaHood) ~= "table" then p.DaHood = {} end
-    local pd = p.DaHood
-    if pd.ForceHit == nil then pd.ForceHit = false end
-    if pd.AutoClosest == nil then pd.AutoClosest = false end
-    if not pd.TargetPart or pd.TargetPart == "" then pd.TargetPart = "Head" end
-    if type(pd.FOV) ~= "number" then pd.FOV = 220 end
-    if type(pd.ShootInterval) ~= "number" then pd.ShootInterval = 0.08 end
-    if type(pd.MaxDistance) ~= "number" then pd.MaxDistance = 450 end
-    if pd.WallCheck == nil then pd.WallCheck = false end
-    if pd.KOCheck == nil then pd.KOCheck = true end
-    if pd.FFCheck == nil then pd.FFCheck = true end
-    if pd.Prefire == nil then pd.Prefire = false end
-    if pd.Tracer == nil then pd.Tracer = false end
-    if typeof(pd.TracerColor) ~= "Color3" then pd.TracerColor = rgb(255, 70, 95) end
-    if pd.LookAtTarget == nil then pd.LookAtTarget = false end
-    if pd.AutoStomp == nil then pd.AutoStomp = false end
-    if pd.AutoGrab == nil then pd.AutoGrab = false end
-    if type(pd.GrabCooldown) ~= "number" then pd.GrabCooldown = 0.8 end
-    if pd.AutoReload == nil then pd.AutoReload = false end
-    if pd.AutoFood == nil then pd.AutoFood = false end
-    if type(pd.AutoFoodHP) ~= "number" then pd.AutoFoodHP = 60 end
-    if pd.AntiStomp == nil then pd.AntiStomp = false end
-    if pd.DesyncEnabled == nil then pd.DesyncEnabled = false end
-    if not pd.DesyncMode or pd.DesyncMode == "" then pd.DesyncMode = "Void" end
-    if pd.DesyncToolCheck == nil then pd.DesyncToolCheck = false end
-    if pd.DesyncRig == nil then pd.DesyncRig = false end
-    if typeof(pd.DesyncRigColor) ~= "Color3" then pd.DesyncRigColor = rgb(90, 175, 255) end
-    if type(pd.DesyncRigTrans) ~= "number" then pd.DesyncRigTrans = 0.5 end
-    if type(pd.VoidTime) ~= "number" then pd.VoidTime = 0.4 end
-    if type(pd.GroundTime) ~= "number" then pd.GroundTime = 0.13 end
-    if type(pd.CustomX) ~= "number" then pd.CustomX = 0 end
-    if type(pd.CustomY) ~= "number" then pd.CustomY = 0 end
-    if type(pd.CustomZ) ~= "number" then pd.CustomZ = 0 end
-    if pd.AutoVoidOnHit == nil then pd.AutoVoidOnHit = false end
-    if type(pd.AutoVoidDuration) ~= "number" then pd.AutoVoidDuration = 2.0 end
-    if pd.StrafeEnabled == nil then pd.StrafeEnabled = false end
-    if not pd.StrafeMode or pd.StrafeMode == "" then pd.StrafeMode = "Orbit" end
-    if pd.StrafeSpoof == nil then pd.StrafeSpoof = true end
-    if pd.StrafeVis == nil then pd.StrafeVis = false end
-    if typeof(pd.StrafeVisColor) ~= "Color3" then pd.StrafeVisColor = rgb(255, 90, 120) end
-    if type(pd.StrafeSpeed) ~= "number" then pd.StrafeSpeed = 12 end
-    if type(pd.StrafeDistance) ~= "number" then pd.StrafeDistance = 12 end
-    if type(pd.StrafeHeight) ~= "number" then pd.StrafeHeight = 4 end
-    if pd.KnifeEnabled == nil then pd.KnifeEnabled = false end
-    if pd.KnifeHitbox == nil then pd.KnifeHitbox = false end
-    if pd.KnifeHitboxVis == nil then pd.KnifeHitboxVis = false end
-    if pd.KnifeAutoSwing == nil then pd.KnifeAutoSwing = false end
-    if pd.KnifeGlue == nil then pd.KnifeGlue = false end
-    if not pd.KnifePart or pd.KnifePart == "" then pd.KnifePart = "HumanoidRootPart" end
-    if type(pd.KnifeDistance) ~= "number" then pd.KnifeDistance = 3 end
-    if type(pd.KnifeMaxConn) ~= "number" then pd.KnifeMaxConn = 120 end
+    if type(p.Combat) ~= "table" then p.Combat = {} end
+    local pc = p.Combat
+    if pc.AutoClosest == nil then pc.AutoClosest = false end
+    if not pc.TargetPart or pc.TargetPart == "" then pc.TargetPart = "Head" end
+    if type(pc.FOV) ~= "number" then pc.FOV = 220 end
+    if type(pc.MaxDistance) ~= "number" then pc.MaxDistance = 1500 end
+    if pc.TeamCheck == nil then pc.TeamCheck = true end
+    if pc.Tracer == nil then pc.Tracer = false end
+    if typeof(pc.TracerColor) ~= "Color3" then pc.TracerColor = rgb(255, 70, 95) end
+    if pc.LookAtTarget == nil then pc.LookAtTarget = false end
+    if pc.TargetGlue == nil then pc.TargetGlue = false end
+    if type(pc.GlueMaxDist) ~= "number" then pc.GlueMaxDist = 250 end
+    if pc.MeleeBackTP == nil then pc.MeleeBackTP = false end
+    if type(pc.MeleeDistance) ~= "number" then pc.MeleeDistance = 3 end
+    if type(pc.MeleeMaxDist) ~= "number" then pc.MeleeMaxDist = 250 end
+    if pc.DesyncEnabled == nil then pc.DesyncEnabled = false end
+    if not pc.DesyncMode or pc.DesyncMode == "" then pc.DesyncMode = "Void" end
+    if pc.DesyncToolCheck == nil then pc.DesyncToolCheck = false end
+    if pc.DesyncRig == nil then pc.DesyncRig = false end
+    if typeof(pc.DesyncRigColor) ~= "Color3" then pc.DesyncRigColor = rgb(90, 175, 255) end
+    if type(pc.DesyncRigTrans) ~= "number" then pc.DesyncRigTrans = 0.5 end
+    if type(pc.VoidTime) ~= "number" then pc.VoidTime = 0.4 end
+    if type(pc.GroundTime) ~= "number" then pc.GroundTime = 0.13 end
+    if type(pc.CustomX) ~= "number" then pc.CustomX = 0 end
+    if type(pc.CustomY) ~= "number" then pc.CustomY = 0 end
+    if type(pc.CustomZ) ~= "number" then pc.CustomZ = 0 end
+    if pc.AutoVoidOnHit == nil then pc.AutoVoidOnHit = false end
+    if type(pc.AutoVoidDuration) ~= "number" then pc.AutoVoidDuration = 2.0 end
+    if pc.StrafeEnabled == nil then pc.StrafeEnabled = false end
+    if not pc.StrafeMode or pc.StrafeMode == "" then pc.StrafeMode = "Orbit" end
+    if pc.StrafeSpoof == nil then pc.StrafeSpoof = true end
+    if pc.StrafeVis == nil then pc.StrafeVis = false end
+    if typeof(pc.StrafeVisColor) ~= "Color3" then pc.StrafeVisColor = rgb(255, 90, 120) end
+    if type(pc.StrafeSpeed) ~= "number" then pc.StrafeSpeed = 12 end
+    if type(pc.StrafeDistance) ~= "number" then pc.StrafeDistance = 12 end
+    if type(pc.StrafeHeight) ~= "number" then pc.StrafeHeight = 4 end
 end
 end
 
@@ -21242,7 +21557,7 @@ local function cleanup()
     Aware.cleanup()
     Aimbot.cleanup()
     Movement.cleanup()
-    DaHood.cleanup()
+    Combat.cleanup()
     ThirdPerson.restore()
     WorldMod.restore()
     if UiBg and UiBg.destroy then UiBg.destroy() end
@@ -21269,10 +21584,10 @@ for _, p in ipairs(Players:GetPlayers()) do setupPlayer(p) end
 
 playerAddedConn = Players.PlayerAdded:Connect(function(plr)
     setupPlayer(plr)
-    if Options and Options.DhTargetPlayer and Options.DhTargetPlayer.SetValues then
+    if Options and Options.CmbTargetPlayer and Options.CmbTargetPlayer.SetValues then
         local lst = { "Авто / По бинду (H)" }
         for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then tinsert(lst, p.Name) end end
-        pcall(function() Options.DhTargetPlayer:SetValues(lst) end)
+        pcall(function() Options.CmbTargetPlayer:SetValues(lst) end)
     end
     if cfg().Misc.JoinLeave then notify("Зашёл", plr.DisplayName .. " (@" .. plr.Name .. ")") end
 end)
@@ -21282,13 +21597,13 @@ playerRemovingConn = Players.PlayerRemoving:Connect(function(plr)
     if connections[plr] then for _, c in pairs(connections[plr]) do safeDestroy(c) end connections[plr] = nil end
     if playersData[plr] then destroyAll(playersData[plr]) playersData[plr] = nil end
     renderData[plr] = nil
-    if Options and Options.DhTargetPlayer and Options.DhTargetPlayer.SetValues then
+    if Options and Options.CmbTargetPlayer and Options.CmbTargetPlayer.SetValues then
         local lst = { "Авто / По бинду (H)" }
         for _, p in ipairs(Players:GetPlayers()) do if p ~= LP and p ~= plr then tinsert(lst, p.Name) end end
         pcall(function()
-            Options.DhTargetPlayer:SetValues(lst)
-            if Options.DhTargetPlayer.Value == plr.Name then
-                Options.DhTargetPlayer:SetValue("Авто / По бинду (H)")
+            Options.CmbTargetPlayer:SetValues(lst)
+            if Options.CmbTargetPlayer.Value == plr.Name then
+                Options.CmbTargetPlayer:SetValue("Авто / По бинду (H)")
             end
         end)
     end
@@ -21354,20 +21669,20 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
         safeSet("MovNoClipOn", m.NoClip)
     elseif matchesBind(input, "KeyDash", "C") then
         Movement.triggerDash()
-    elseif matchesBind(input, "KeyDhForceHit", "H") then
-        DaHood.toggleLock()
-    elseif matchesBind(input, "KeyDhDesync", "V") then
-        local dh = cfg().DaHood
-        dh.DesyncEnabled = not dh.DesyncEnabled
-        safeSet("DhDesyncOn", dh.DesyncEnabled)
-    elseif matchesBind(input, "KeyDhStrafe", "J") then
-        local dh = cfg().DaHood
-        dh.StrafeEnabled = not dh.StrafeEnabled
-        safeSet("DhStrafeOn", dh.StrafeEnabled)
-    elseif matchesBind(input, "KeyDhKnife", "K") then
-        local dh = cfg().DaHood
-        dh.KnifeEnabled = not dh.KnifeEnabled
-        safeSet("DhKnifeOn", dh.KnifeEnabled)
+    elseif matchesBind(input, "KeyCmbLock", "H") then
+        Combat.toggleLock()
+    elseif matchesBind(input, "KeyCmbDesync", "V") then
+        local cm = cfg().Combat
+        cm.DesyncEnabled = not cm.DesyncEnabled
+        safeSet("CmbDesyncOn", cm.DesyncEnabled)
+    elseif matchesBind(input, "KeyCmbStrafe", "J") then
+        local cm = cfg().Combat
+        cm.StrafeEnabled = not cm.StrafeEnabled
+        safeSet("CmbStrafeOn", cm.StrafeEnabled)
+    elseif matchesBind(input, "KeyCmbMelee", "K") then
+        local cm = cfg().Combat
+        cm.MeleeBackTP = not cm.MeleeBackTP
+        safeSet("CmbMeleeTP", cm.MeleeBackTP)
     elseif cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "По клавише (T)" and matchesBind(input, "KeyClickTP", "T") then
         Movement.triggerClickTP()
     elseif input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "Ctrl + ЛКМ"
@@ -21388,12 +21703,12 @@ inputChangedConn = UIS.InputChanged:Connect(function(input, gp)
             cfg().Radar.PosX = clamp(nx + half, half + 6, vp.X - half - 6)
             cfg().Radar.PosY = clamp(ny + half, half + 6, vp.Y - half - 6)
         elseif hudState.drag == "th" then
-            cfg().Overlay.TargetHUDX = clamp(nx, 6, max(6, vp.X - 242))
-            cfg().Overlay.TargetHUDY = clamp(ny, 6, max(6, vp.Y - 82))
+            cfg().Overlay.TargetHUDX = clamp(nx, 6, max(6, vp.X - 270))
+            cfg().Overlay.TargetHUDY = clamp(ny, 6, max(6, vp.Y - 90))
         elseif hudState.drag == "kb" then
             local r = hudState.rects.kb
             local kh = r and r.h or 60
-            cfg().Overlay.KeybindsX = clamp(nx, 6, max(6, vp.X - 192))
+            cfg().Overlay.KeybindsX = clamp(nx, 6, max(6, vp.X - 216))
             cfg().Overlay.KeybindsY = clamp(ny, 6, max(6, vp.Y - kh - 6))
         end
         return
@@ -21442,7 +21757,7 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
     run("movement", Movement.update, dt)
     run("third person", ThirdPerson.update)
     run("aimbot", Aimbot.update, dt)
-    run("da hood", DaHood.update, dt)
+    run("combat", Combat.update, dt)
     run("self chams", Fx.updateSelfChams)
     run("local effects", Fx.updateLocalEffects, dt)
     run("proximity alert", Aware.updateProximityAlert)
@@ -21472,9 +21787,9 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
                 local m = p.Movement
                 Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown)
             end
-            if Tabs.DaHood and Tabs.DaHood.SetActiveDot then
-                local d = p.DaHood
-                Tabs.DaHood:SetActiveDot(d.ForceHit or d.DesyncEnabled or d.AutoVoidOnHit or d.StrafeEnabled or d.KnifeEnabled or d.AutoStomp or d.AutoGrab or d.AutoReload or d.AutoFood or d.AntiStomp or d.LookAtTarget)
+            if Tabs.Combat and Tabs.Combat.SetActiveDot then
+                local c = p.Combat
+                Tabs.Combat:SetActiveDot(c.DesyncEnabled or c.AutoVoidOnHit or c.StrafeEnabled or c.MeleeBackTP or c.TargetGlue or c.LookAtTarget or c.AutoClosest)
             end
             if Tabs.SelfFX and Tabs.SelfFX.SetActiveDot then
                 Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.Afterimage.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled or p.PlayerAura.Enabled or p.Satellites.Enabled or p.JumpRings.Enabled or p.AnimeWings.Enabled)
