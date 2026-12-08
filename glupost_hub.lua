@@ -341,7 +341,7 @@ local Profile = {
         SilentRapidFire = false,
         SilentRapidMult = 3.0,
         SilentBurstCount = 1,
-        SilentRapidAutoClick = true,
+        SilentRapidAutoClick = false,
         AutoFire = false,
         FireRate = 0.10,
 
@@ -9027,6 +9027,9 @@ local Aimbot = (function()
         bEvents = {},
         lastBSpawn = 0,
         lastFireInput = 0,
+        m1Down = false,
+        autoHeldM1 = false,
+        autoReleaseAt = 0,
         rotAngle = 0,
         lastFrame = 0,
         lastTargetPart = nil,
@@ -9066,6 +9069,7 @@ local Aimbot = (function()
         unsupported = false,
         warnedUnsupported = false,
         target = nil,
+        targetChar = nil,
         cam = nil,
         camPos = v3(0, 0, 0),
         camLook = v3(0, 0, -1),
@@ -9165,11 +9169,12 @@ local Aimbot = (function()
         local mult = clamp(A.SilentRapidMult or 3.0, 1.1, 10.0)
         local entry = rapidPatched[tool]
         if not entry then
-            entry = { values = {}, attrs = {}, modules = {} }
+            entry = { values = {}, attrs = {}, modules = {}, nativeAuto = false }
             pcall(function()
                 for attrName, attrVal in pairs(tool:GetAttributes()) do
                     local kind = classifyRapidKey(string.lower(tostring(attrName)), attrVal)
                     if kind then
+                        if kind == "auto" and attrVal == true then entry.nativeAuto = true end
                         entry.attrs[attrName] = { orig = attrVal, kind = kind }
                     end
                 end
@@ -9179,6 +9184,7 @@ local Aimbot = (function()
                 if desc:IsA("NumberValue") or desc:IsA("IntValue") or desc:IsA("BoolValue") then
                     local kind = classifyRapidKey(string.lower(desc.Name), desc.Value)
                     if kind then
+                        if kind == "auto" and desc.Value == true then entry.nativeAuto = true end
                         entry.values[desc] = { orig = desc.Value, kind = kind }
                     end
                 elseif reqFn and desc:IsA("ModuleScript") then
@@ -9192,6 +9198,7 @@ local Aimbot = (function()
                                 if type(k) == "string" then
                                     local kind = classifyRapidKey(string.lower(k), v)
                                     if kind then
+                                        if kind == "auto" and v == true then entry.nativeAuto = true end
                                         if not keyMap then keyMap = {} end
                                         keyMap[k] = { orig = v, kind = kind }
                                     end
@@ -9236,6 +9243,12 @@ local Aimbot = (function()
         table.clear(rapidPatched)
         rapidLastMult = nil
     end
+
+    local function isToolAuto(tool)
+        if not tool then return false end
+        local e = rapidPatched[tool]
+        return (e ~= nil and e.nativeAuto == true)
+    end
     local pingState = { pingMs = 60, lastPoll = 0 }
     local function newPredTracker()
         return {
@@ -9262,6 +9275,52 @@ local Aimbot = (function()
         if type(mouse1click) == "function" then return mouse1click end
         if g and type(g.mouse1click) == "function" then return g.mouse1click end
         return nil
+    end
+
+    local function getMouse1Press()
+        local g = getgenv_()
+        if type(mouse1press) == "function" then return mouse1press end
+        if g and type(g.mouse1press) == "function" then return g.mouse1press end
+        return nil
+    end
+
+    local function getMouse1Release()
+        local g = getgenv_()
+        if type(mouse1release) == "function" then return mouse1release end
+        if g and type(g.mouse1release) == "function" then return g.mouse1release end
+        return nil
+    end
+
+    local function releaseAutoM1()
+        if visState.autoHeldM1 then
+            visState.autoHeldM1 = false
+            visState.autoReleaseAt = 0
+            local rel = getMouse1Release()
+            if rel then pcall(rel) end
+        end
+    end
+
+    local function fireAutoInput(tool, burstCount, holdRate, nowFrame)
+        if tool then
+            for _ = 1, burstCount do
+                pcall(function() tool:Activate() end)
+            end
+        end
+        local m1p, m1r = getMouse1Press(), getMouse1Release()
+        if m1p and m1r and (not tool or burstCount == 1) then
+            pcall(m1p)
+            visState.autoHeldM1 = true
+            visState.autoReleaseAt = nowFrame + clamp(holdRate * 0.62, 0.025, 0.085)
+            return true
+        end
+        if not tool then
+            local m1 = getMouse1Click()
+            if m1 then
+                for _ = 1, burstCount do pcall(m1) end
+                return true
+            end
+        end
+        return tool ~= nil
     end
 
     local function getMouseSens()
@@ -9805,9 +9864,7 @@ local Aimbot = (function()
         if typeof(fromPos) ~= "Vector3" or typeof(toPos) ~= "Vector3" then return end
         local now = clock()
         if not fromAutoFire then
-            local m1 = false
-            pcall(function() m1 = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end)
-            if (not m1) and (now - visState.lastFireInput) > 0.16 then return end
+            if (not visState.m1Down) and (now - visState.lastFireInput) > 0.16 then return end
         end
         if (toPos - fromPos).Magnitude < 0.25 then return end
         if now - visState.lastBSpawn < 0.045 then return end
@@ -10018,7 +10075,7 @@ local Aimbot = (function()
         if A.SilentAim and A.SilentShowFOV ~= false then
             local sLocked = lockReact and isPartValid(silentState.target)
             drawFovGroup(sCenter, clamp(A.SilentFOV or 180, 10, 2000), A.SilentFOVColor or rgb(105, 235, 255),
-                A.SilentFOVStyle or "Двойной (Glow)", (A.SilentFOVOutline ~= false), sLocked,
+                A.FOVStyle or "Двойной (Glow)", (A.FOVOutline ~= false), sLocked,
                 "sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", -visState.rotAngle * 1.15, 0.70)
         else
             hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs")
@@ -10294,10 +10351,24 @@ local Aimbot = (function()
 
         local function getSilentTargetPos(A, refOrigin)
             local t = silentState.target
-            if not t or t.Parent == nil then return nil, nil, nil end
+            if not isPartValid(t) then return nil, nil, nil end
             local orig = refOrigin or silentState.camPos
-            local char = t:FindFirstAncestorOfClass("Model")
-            return computePredictedPos(t, orig, A, t.Position, silentPredTrack), t, char
+            return computePredictedPos(t, orig, A, t.Position, silentPredTrack), t, silentState.targetChar
+        end
+
+        local function safeGetSilentTarget(A, refOrigin)
+            silentState.inHook = true
+            local ok, tPos, tPart, targetChar = pcall(getSilentTargetPos, A, refOrigin)
+            local okChance = false
+            if ok and tPos and isPartValid(tPart) then
+                local okC, resC = pcall(passesHitChance, A)
+                okChance = (okC and resC == true)
+            end
+            silentState.inHook = false
+            if ok and okChance and tPos and isPartValid(tPart) then
+                return tPos, tPart, targetChar
+            end
+            return nil, nil, nil
         end
 
         local function isAimRayValid(origin, dir)
@@ -10339,11 +10410,8 @@ local Aimbot = (function()
         end
 
         local function runSilentRaycast(ws, origin, dir, params, A, castFn, ncMethod)
-            silentState.inHook = true
-            local tPos, tPart, targetChar = getSilentTargetPos(A, origin)
-            local okChance = tPos and passesHitChance(A) or false
-            silentState.inHook = false
-            if not (tPos and tPart and okChance) then return nil, false end
+            local tPos, tPart, targetChar = safeGetSilentTarget(A, origin)
+            if not (tPos and tPart) then return nil, false end
 
             local isMB = (A.SilentMagicBullet == true)
             local isWB = (A.SilentWallbang == true) or isMB
@@ -10432,11 +10500,8 @@ local Aimbot = (function()
                     and rawequal(ws, workspace) and typeof(ray) == "Ray" and not (chkCaller and chkCaller()) then
                     local A = Profile and Profile.Aimbot
                     if A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
-                        silentState.inHook = true
-                        local tPos, tPart, targetChar = getSilentTargetPos(A, ray.Origin)
-                        local okChance = tPos and passesHitChance(A) or false
-                        silentState.inHook = false
-                        if tPos and tPart and okChance then
+                        local tPos, tPart, targetChar = safeGetSilentTarget(A, ray.Origin)
+                        if tPos and tPart then
                             local isMB = (A.SilentMagicBullet == true)
                             local isWB = (A.SilentWallbang == true) or isMB
                             local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
@@ -10524,11 +10589,8 @@ local Aimbot = (function()
                         local ray = ...
                         local A = Profile and Profile.Aimbot
                         if typeof(ray) == "Ray" and A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
-                            silentState.inHook = true
-                            local tPos, tPart, targetChar = getSilentTargetPos(A, ray.Origin)
-                            local okChance = tPos and passesHitChance(A) or false
-                            silentState.inHook = false
-                            if tPos and tPart and okChance then
+                            local tPos, tPart, targetChar = safeGetSilentTarget(A, ray.Origin)
+                            if tPos and tPart then
                                 local isMB = (A.SilentMagicBullet == true)
                                 local isWB = (A.SilentWallbang == true) or isMB
                                 local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
@@ -10610,10 +10672,7 @@ local Aimbot = (function()
                     local A = Profile and Profile.Aimbot
                     local tPos, tPart = nil, nil
                     if A and methodAllows(A, "cam") then
-                        silentState.inHook = true
-                        local p, pt = getSilentTargetPos(A, silentState.camPos)
-                        if p and passesHitChance(A) then tPos, tPart = p, pt end
-                        silentState.inHook = false
+                        tPos, tPart = safeGetSilentTarget(A, silentState.camPos)
                     end
                     if setNCM then setNCM(m) end
                     local origRay = oldNC(self, ...)
@@ -10645,11 +10704,8 @@ local Aimbot = (function()
                         or key == "hit" or key == "target" or key == "unitRay" or key == "origin" then
                         local A = Profile and Profile.Aimbot
                         if A and methodAllows(A, "mouse") then
-                            silentState.inHook = true
-                            local tPos, tPart = getSilentTargetPos(A, silentState.camPos)
-                            local okChance = tPos and passesHitChance(A) or false
-                            silentState.inHook = false
-                            if tPos and tPart and okChance then
+                            local tPos, tPart = safeGetSilentTarget(A, silentState.camPos)
+                            if tPos and tPart then
                                 local isMB = (A.SilentMagicBullet == true)
                                 local aimPt = isMB and tPart.Position or tPos
                                 local dir = safeUnit(aimPt - silentState.camPos, silentState.camLook)
@@ -10880,6 +10936,9 @@ local Aimbot = (function()
         if not cam then
             silentState.active = false
             silentState.target = nil
+            silentState.targetChar = nil
+            releaseAutoM1()
+            visState.m1Down = false
             pendingAimState = nil
             remX, remY = 0, 0
             setCursorLocked(false, A)
@@ -10920,9 +10979,15 @@ local Aimbot = (function()
         else
             silentState.active = false
             silentState.target = nil
+            silentState.targetChar = nil
         end
 
         local nowFrame = clock()
+        local isPhysM1 = (not blocked) and (not visState.autoHeldM1) and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+        if visState.autoHeldM1 and (blocked or nowFrame >= visState.autoReleaseAt or not (A.SilentAutoFire or A.AutoFire)) then
+            releaseAutoM1()
+        end
+        visState.m1Down = (not blocked) and (visState.autoHeldM1 or isPhysM1)
         if silentEnabled and A.SilentRapidFire and not selfDead and not isUnloaded then
             applyRapidToChar(myChar, A, nowFrame)
         else
@@ -10938,6 +11003,8 @@ local Aimbot = (function()
             aimTarget = nil
             silentState.active = false
             silentState.target = nil
+            silentState.targetChar = nil
+            releaseAutoM1()
             resetPredTracker(aimPredTrack)
             resetPredTracker(silentPredTrack)
             pendingAimState = nil
@@ -10949,18 +11016,12 @@ local Aimbot = (function()
             setCursorLocked(false, A)
             ensureBound(false)
             if silentEnabled and A.SilentRapidFire and A.SilentRapidAutoClick and not blocked
-                and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+                and isPhysM1
                 and (nowFrame - lastSilentFire) >= effSilentRate then
                 local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-                if tool then
+                if tool and not isToolAuto(tool) then
                     for _ = 1, silentBurst do pcall(function() tool:Activate() end) end
                     lastSilentFire = nowFrame
-                else
-                    local m1 = getMouse1Click()
-                    if m1 then
-                        for _ = 1, silentBurst do pcall(m1) end
-                        lastSilentFire = nowFrame
-                    end
                 end
             end
             drawVisuals(cam, A, nil)
@@ -10980,54 +11041,47 @@ local Aimbot = (function()
             local newSilent = pickSilentTarget(cam, A)
             if isPartValid(newSilent) then
                 silentState.target = newSilent
+                silentState.targetChar = newSilent:FindFirstAncestorOfClass("Model")
                 silentState.active = true
                 updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A)
-                if A.SilentAutoFire and (nowFrame - lastSilentFire) >= effSilentRate then
-                    visState.lastFireInput = nowFrame
+                if A.SilentAutoFire and (not isPhysM1) and (not visState.autoHeldM1) and (nowFrame - lastSilentFire) >= effSilentRate then
                     local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-                    if tool then
-                        for _ = 1, silentBurst do
-                            pcall(function() tool:Activate() end)
-                        end
-                    else
-                        local m1 = getMouse1Click()
-                        if m1 then
-                            for _ = 1, silentBurst do pcall(m1) end
+                    if fireAutoInput(tool, silentBurst, effSilentRate, nowFrame) then
+                        visState.lastFireInput = nowFrame
+                        lastSilentFire = nowFrame
+                        firedThisFrame = true
+                        if A.BulletTracers and (clock() - visState.lastBSpawn) > 0.04 then
+                            local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
+                            pushBulletTracer(startPt, partPos(newSilent), true, true)
                         end
                     end
-                    lastSilentFire = nowFrame
-                    firedThisFrame = true
-                    if A.BulletTracers and (clock() - visState.lastBSpawn) > 0.04 then
-                        local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
-                        pushBulletTracer(startPt, partPos(newSilent), true, true)
-                    end
+                elseif (not A.SilentAutoFire) and not (A.AutoFire and aimActive) then
+                    releaseAutoM1()
                 end
             else
                 silentState.active = false
                 silentState.target = nil
+                silentState.targetChar = nil
+                if not (A.AutoFire and aimActive) then releaseAutoM1() end
                 resetPredTracker(silentPredTrack)
             end
         else
             silentState.active = false
             silentState.target = nil
+            silentState.targetChar = nil
+            if not (A.AutoFire and aimActive) then releaseAutoM1() end
             resetPredTracker(silentPredTrack)
         end
 
         if (not firedThisFrame) and silentEnabled and A.SilentRapidFire and A.SilentRapidAutoClick
-            and (not blocked) and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+            and (not blocked) and isPhysM1
             and (nowFrame - lastSilentFire) >= effSilentRate then
             local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-            if tool then
+            if tool and not isToolAuto(tool) then
                 for _ = 1, silentBurst do
                     pcall(function() tool:Activate() end)
                 end
                 lastSilentFire = nowFrame
-            else
-                local m1 = getMouse1Click()
-                if m1 then
-                    for _ = 1, silentBurst do pcall(m1) end
-                    lastSilentFire = nowFrame
-                end
             end
         end
 
@@ -11111,7 +11165,7 @@ local Aimbot = (function()
             performActuation(st)
         end
 
-        if A.AutoFire and (now - lastFire) >= (A.FireRate or 0.1) then
+        if A.AutoFire and (not isPhysM1) and (not visState.autoHeldM1) and (now - lastFire) >= (A.FireRate or 0.1) then
             local canShoot = false
             if isPartValid(aimTarget) then
                 local rawTPos = partPos(aimTarget)
@@ -11132,18 +11186,14 @@ local Aimbot = (function()
                 end
             end
             if canShoot then
-                visState.lastFireInput = now
                 local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-                if tool then
-                    pcall(function() tool:Activate() end)
-                else
-                    local m1 = getMouse1Click()
-                    if m1 then pcall(m1) end
-                end
-                lastFire = now
-                if A.BulletTracers and isPartValid(aimTarget) and (clock() - visState.lastBSpawn) > 0.04 then
-                    local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
-                    pushBulletTracer(startPt, partPos(aimTarget), false, true)
+                if fireAutoInput(tool, 1, A.FireRate or 0.1, now) then
+                    visState.lastFireInput = now
+                    lastFire = now
+                    if A.BulletTracers and isPartValid(aimTarget) and (clock() - visState.lastBSpawn) > 0.04 then
+                        local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
+                        pushBulletTracer(startPt, partPos(aimTarget), false, true)
+                    end
                 end
             end
         end
@@ -11161,6 +11211,9 @@ local Aimbot = (function()
         aimTarget = nil
         silentState.active = false
         silentState.target = nil
+        silentState.targetChar = nil
+        releaseAutoM1()
+        visState.m1Down = false
         resetPredTracker(aimPredTrack)
         resetPredTracker(silentPredTrack)
         pendingAimState = nil
@@ -20164,8 +20217,8 @@ do
     addDropdown(am, "AimKeyMode", "Режим клавиши", { "Aimbot", "KeyMode" },
         { "Зажатие (Hold)", "Переключение (Toggle)", "Всегда (Always)" },
         "Зажатие — работает пока клавиша нажата; Переключение — вкл/выкл по нажатию; Всегда — без клавиши.")
-    addSlider(am, "AimFOV", "FOV (радиус px)", { "Aimbot", "FOV" }, 30, 600, 0,
-        "Радиус круга на экране в пикселях, внутри которого аимбот ищет цель.")
+    addSlider(am, "AimFOV", "Радиус FOV аимбота (px)", { "Aimbot", "FOV" }, 30, 600, 0,
+        "Радиус круга на экране в пикселях, внутри которого обычный аимбот ищет цель.")
     addDropdown(am, "AimPart", "Часть тела", { "Aimbot", "TargetPart" },
         { "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
         "Приоритетная часть тела для наведения (Nearest выбирает ближайшую к прицелу кость).")
@@ -20196,18 +20249,8 @@ do
         Default = "E", Mode = "Hold", NoUI = false, Text = "Клавиша Silent Aim",
     })
     regSearch("Клавиша Silent Aim (KeySilent)", "Бинд активации Silent Aim в режимах Hold/Toggle")
-    addSlider(sa, "AimSilentFOV", "FOV Silent Aim (px)", { "Aimbot", "SilentFOV" }, 30, 600, 0,
-        "Отдельный радиус захвата целей для Silent Aim в пикселях.")
-    addToggle(sa, "AimSilentShowFOV", "Показывать круг Silent FOV", { "Aimbot", "SilentShowFOV" },
-        "Рисует отдельный круг FOV для Silent Aim.")
-    withDep(sa, "AimSilentShowFOV", true, function(d)
-        addDropdown(d, "AimSilentFOVStyle", "Стиль Silent FOV", { "Aimbot", "SilentFOVStyle" },
-            { "Двойной (Glow)", "Классический", "Закрашенный", "Сегменты (Spin)", "Радужный" },
-            "Стиль отображения круга Silent FOV (свечение, заливка, вращающиеся сегменты или радуга).")
-        addToggle(d, "AimSilentFOVOutline", "Контур Silent FOV", { "Aimbot", "SilentFOVOutline" },
-            "Тёмная контрастная обводка вокруг круга Silent FOV.")
-        addColorPicker(d, "AimSilentFOVCol", "Цвет круга Silent", { "Aimbot", "SilentFOVColor" })
-    end)
+    addSlider(sa, "AimSilentFOV", "Радиус FOV Silent (px)", { "Aimbot", "SilentFOV" }, 30, 600, 0,
+        "Отдельный радиус захвата целей для Silent Aim в пикселях (внешний вид кругов настраивается ниже в «Визуалы аимбота»).")
     addDropdown(sa, "AimSilentPart", "Часть тела Silent", { "Aimbot", "SilentTargetPart" },
         { "Как в Аимботе", "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
         "Куда направлять пули Silent Aim (или брать настройку из основного Аимбота).")
@@ -20245,8 +20288,8 @@ do
             "Во сколько раз ускорить темп стрельбы оружия и авто-выстрела (откатывается при выключении).")
         addSlider(d, "AimSilentBurst", "Мульти-выстрел (Burst)", { "Aimbot", "SilentBurstCount" }, 1, 5, 0,
             "Сколько раз срабатывает выстрел за один цикл (полезно для полуавтомата и быстрого сбривания).")
-        addToggle(d, "AimSilentRapidHold", "Авто-повтор при зажатии ЛКМ", { "Aimbot", "SilentRapidAutoClick" },
-            "Делает любое одиночное оружие автоматическим, пока вы держите левую кнопку мыши.")
+        addToggle(d, "AimSilentRapidHold", "Авто-клик для одиночных Tool", { "Aimbot", "SilentRapidAutoClick" },
+            "Повторяет Tool:Activate() для полуавтоматического оружия при зажатии ЛКМ (не требуется для автоматического оружия).")
     end)
 
     CUR_GROUP = "Камера и курсор"
@@ -20262,18 +20305,23 @@ do
 
     CUR_GROUP = "Визуалы аимбота"
     local av = Tabs.Aimbot:AddLeftGroupbox("Визуалы аимбота")
-    addToggle(av, "AimShowFOV", "Показывать круг FOV", { "Aimbot", "ShowFOV" },
-        "Рисует радиус захвата целей вокруг центра экрана (прячется за открытым меню).")
+    addToggle(av, "AimShowFOV", "Круг FOV (Аимбот)", { "Aimbot", "ShowFOV" },
+        "Рисует радиус захвата обычного аимбота вокруг центра экрана.")
     withDep(av, "AimShowFOV", true, function(d)
-        addDropdown(d, "AimFOVStyle", "Стиль круга FOV", { "Aimbot", "FOVStyle" },
-            { "Двойной (Glow)", "Классический", "Закрашенный", "Сегменты (Spin)", "Радужный" },
-            "Двойной (Glow) — свечение и чёткий контур; Закрашенный — лёгкая тонировка внутри; Сегменты — вращающиеся дуги; Радужный — перелив.")
-        addToggle(d, "AimFOVOutline", "Контур круга FOV", { "Aimbot", "FOVOutline" },
-            "Тёмная контрастная обводка, чтобы круг не терялся на ярком фоне.")
-        addToggle(d, "AimFOVLockReact", "Реакция FOV на цель", { "Aimbot", "FOVLockReact" },
-            "Подсвечивает и уплотняет круг FOV, когда цель находится в захвате.")
-        addColorPicker(d, "AimFOVCol", "Цвет круга FOV", { "Aimbot", "FOVColor" })
+        addColorPicker(d, "AimFOVCol", "Цвет круга Аимбота", { "Aimbot", "FOVColor" })
     end)
+    addToggle(av, "AimSilentShowFOV", "Круг FOV (Silent Aim)", { "Aimbot", "SilentShowFOV" },
+        "Рисует отдельный круг радиуса Silent Aim.")
+    withDep(av, "AimSilentShowFOV", true, function(d)
+        addColorPicker(d, "AimSilentFOVCol", "Цвет круга Silent", { "Aimbot", "SilentFOVColor" })
+    end)
+    addDropdown(av, "AimFOVStyle", "Стиль кругов FOV", { "Aimbot", "FOVStyle" },
+        { "Двойной (Glow)", "Классический", "Закрашенный", "Сегменты (Spin)", "Радужный" },
+        "Единый стиль отображения кругов Aimbot и Silent FOV (свечение, заливка, вращающиеся дуги или радуга).")
+    addToggle(av, "AimFOVOutline", "Контур кругов FOV", { "Aimbot", "FOVOutline" },
+        "Тёмная контрастная обводка, чтобы круги FOV не терялись на ярком фоне.")
+    addToggle(av, "AimFOVLockReact", "Реакция FOV на цель", { "Aimbot", "FOVLockReact" },
+        "Подсвечивает и уплотняет активный круг FOV, когда цель находится в захвате.")
     addToggle(av, "AimShowTarget", "Маркер на цели", { "Aimbot", "ShowTarget" },
         "Рисует тактический индикатор на текущей захваченной цели.")
     withDep(av, "AimShowTarget", true, function(d)
@@ -22239,7 +22287,7 @@ do
     if p.Aimbot.SilentRapidFire == nil then p.Aimbot.SilentRapidFire = false end
     if type(p.Aimbot.SilentRapidMult) ~= "number" or p.Aimbot.SilentRapidMult < 1.1 then p.Aimbot.SilentRapidMult = 3.0 end
     if type(p.Aimbot.SilentBurstCount) ~= "number" or p.Aimbot.SilentBurstCount < 1 then p.Aimbot.SilentBurstCount = 1 end
-    if p.Aimbot.SilentRapidAutoClick == nil then p.Aimbot.SilentRapidAutoClick = true end
+    if p.Aimbot.SilentRapidAutoClick == nil then p.Aimbot.SilentRapidAutoClick = false end
     if not p.Aimbot.PredictMode or p.Aimbot.PredictMode == "" then p.Aimbot.PredictMode = "Авто (Auto)" end
     if type(p.Aimbot.AutoPredictScale) ~= "number" or p.Aimbot.AutoPredictScale <= 0 then p.Aimbot.AutoPredictScale = 1.00 end
     if type(p.Aimbot.ManualPredict) ~= "number" then p.Aimbot.ManualPredict = 0.125 end
