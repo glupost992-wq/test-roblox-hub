@@ -364,6 +364,7 @@ local Profile = {
         PredictGravity = 0.00,
         PredictResolver = true,
         ShowPredictDot = true,
+        PredictColor = Color3.fromRGB(105, 235, 255),
         Overshoot = 0.08,
 
         ErrorChance = 0.0,
@@ -373,10 +374,21 @@ local Profile = {
 
         ShowFOV = true,
         FOVColor = Color3.fromRGB(242, 66, 94),
+        FOVStyle = "Двойной (Glow)",
+        FOVOutline = true,
+        FOVLockReact = true,
         ShowTarget = true,
+        TargetStyle = "Тактический (Ромб)",
+        TargetInfo = true,
         TargetColor = Color3.fromRGB(255, 80, 80),
         DrawTracer = false,
+        TracerOrigin = "Центр экрана (FOV)",
         TracerColor = Color3.fromRGB(255, 255, 255),
+        BulletTracers = true,
+        BulletTracerColor = Color3.fromRGB(242, 66, 94),
+        BulletTracerLife = 0.45,
+        BulletTracerWidth = 2.0,
+        BulletImpactRing = true,
 
         AutoFPLock = false,
         HideCursor = false,
@@ -9018,8 +9030,8 @@ local Aimbot = (function()
 
     local aimTarget = nil
     local visState = {
-        fovOut = nil, fovMain = nil, fovGlow = nil, fovFill = nil, fovSegs = {},
-        sFovOut = nil, sFovMain = nil, sFovGlow = nil, sFovFill = nil, sFovSegs = {},
+        fovOut = nil, fovMain = nil, fovGlow = nil, fovFill = nil, fovSegs = {}, fovArcs = {},
+        sFovOut = nil, sFovMain = nil, sFovGlow = nil, sFovFill = nil, sFovSegs = {}, sFovArcs = {},
         tgtOut = {}, tgtMain = {}, tgtRingOut = nil, tgtRing = nil, tgtFill = nil, tgtLbl = nil,
         tracerOut = nil, tracerMain = nil, tracerDotOut = nil, tracerDot = nil,
         predLineOut = nil, predLine = nil, predDotOut = nil, predDot = nil, predRingOut = nil, predRing = nil,
@@ -9027,6 +9039,8 @@ local Aimbot = (function()
         bEvents = {},
         lastBSpawn = 0,
         lastFireInput = 0,
+        pendingManualTracer = false,
+        lastManualTracer = 0,
         m1Down = false,
         autoHeldM1 = false,
         autoPressAt = 0,
@@ -9489,15 +9503,17 @@ local Aimbot = (function()
 
     local function getFovCenter(cam, A)
         local vp = cam.ViewportSize
+        local menuOpen = (Library and Library._window and Library._window._visible) == true
         local useMouse = shouldUseMouse(cam, A)
-        if useMouse and A.AimMode == "Мышь (mousemoverel)" and UIS.MouseBehavior == Enum.MouseBehavior.Default then
+        if useMouse and (not menuOpen) and UIS.MouseEnabled and A.AimMode == "Мышь (mousemoverel)" and UIS.MouseBehavior == Enum.MouseBehavior.Default then
             return UIS:GetMouseLocation()
         end
         return v2(vp.X * 0.5, vp.Y * 0.5)
     end
 
     local function getSilentFovCenter(cam)
-        if UIS.MouseBehavior == Enum.MouseBehavior.Default then
+        local menuOpen = (Library and Library._window and Library._window._visible) == true
+        if (not menuOpen) and UIS.MouseEnabled and UIS.MouseBehavior == Enum.MouseBehavior.Default then
             return UIS:GetMouseLocation()
         end
         local vp = cam.ViewportSize
@@ -9941,6 +9957,42 @@ local Aimbot = (function()
         return basePos + leadVec + v3(0, dropY, 0)
     end
 
+    local function newDraw(kind, z)
+        local o = Drawing.new(kind)
+        if z then pcall(function() o.ZIndex = z end) end
+        return o
+    end
+
+    local function getTracerMuzzleOrigin(fromPos, cam)
+        if not cam then return fromPos end
+        local camCF = cam.CFrame
+        if (fromPos - camCF.Position).Magnitude >= 1.25 then
+            return fromPos
+        end
+        local myChar = (LP and getChar(LP)) or (LP and LP.Character)
+        local tool = myChar and myChar:FindFirstChildOfClass("Tool")
+        if tool then
+            local muzzle = tool:FindFirstChild("Muzzle", true) or tool:FindFirstChild("Barrel", true)
+                or tool:FindFirstChild("FirePoint", true) or tool:FindFirstChild("Handle")
+            if muzzle then
+                local mPos
+                if muzzle:IsA("Attachment") then
+                    mPos = muzzle.WorldPosition
+                elseif muzzle:IsA("BasePart") then
+                    mPos = muzzle.Position
+                end
+                if mPos then
+                    local rel = camCF:PointToObjectSpace(mPos)
+                    local d = (mPos - camCF.Position).Magnitude
+                    if d >= 0.7 and d <= 8.0 and rel.Z < -0.25 then
+                        return mPos
+                    end
+                end
+            end
+        end
+        return camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.38 + camCF.LookVector * 1.15
+    end
+
     local function pushBulletTracer(fromPos, toPos, isSilent, fromAutoFire)
         local A = Profile and Profile.Aimbot
         if not (A and A.BulletTracers) then return end
@@ -9952,14 +10004,25 @@ local Aimbot = (function()
         if (toPos - fromPos).Magnitude < 0.25 then return end
         if now - visState.lastBSpawn < 0.045 then return end
         visState.lastBSpawn = now
+        local spawnOrigin = getTracerMuzzleOrigin(fromPos, workspace.CurrentCamera)
         local evs = visState.bEvents
         if #evs >= 14 then
             tremove(evs, 1)
         end
-        evs[#evs + 1] = { p0 = fromPos, p1 = toPos, born = now, isSilent = (isSilent == true) }
+        evs[#evs + 1] = { p0 = spawnOrigin, p1 = toPos, born = now, isSilent = (isSilent == true) }
     end
 
-    local function hideFovGroup(kOut, kMain, kGlow, kFill, kSegs)
+    local function hideArcPool(arcs)
+        if not arcs then return end
+        for i = 1, #arcs do
+            local s = arcs[i]
+            if s.g then s.g.Visible = false end
+            if s.o then s.o.Visible = false end
+            if s.l then s.l.Visible = false end
+        end
+    end
+
+    local function hideFovGroup(kOut, kMain, kGlow, kFill, kSegs, kArcs)
         if visState[kOut] then visState[kOut].Visible = false end
         if visState[kMain] then visState[kMain].Visible = false end
         if visState[kGlow] then visState[kGlow].Visible = false end
@@ -9972,6 +10035,7 @@ local Aimbot = (function()
                 if s.l then s.l.Visible = false end
             end
         end
+        hideArcPool(visState[kArcs])
     end
 
     local function hideBulletPool()
@@ -9985,8 +10049,8 @@ local Aimbot = (function()
     end
 
     local function hideVisuals()
-        hideFovGroup("fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs")
-        hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs")
+        hideFovGroup("fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs", "fovArcs")
+        hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", "sFovArcs")
         for i = 1, #visState.tgtOut do if visState.tgtOut[i] then visState.tgtOut[i].Visible = false end end
         for i = 1, #visState.tgtMain do if visState.tgtMain[i] then visState.tgtMain[i].Visible = false end end
         if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
@@ -10007,20 +10071,58 @@ local Aimbot = (function()
         if HUD and HUD.setAimLocked then HUD.setAimLocked(false, false) end
     end
 
-    local function drawFovGroup(center, rad, col, style, wantOut, lockBoost, kOut, kMain, kGlow, kFill, kSegs, rotAng, baseAlpha)
+    local function drawClippedRing(arcs, center, rad, col, baseAlpha, thick, wantOut, wantGlow)
+        local sides = 48
+        local step = (math.pi * 2) / sides
+        local prevPt = v2(center.X + rad, center.Y)
+        for i = 1, sides do
+            local s = arcs[i]
+            if not s then
+                s = {
+                    g = newDraw("Line", 2),
+                    o = newDraw("Line", 3),
+                    l = newDraw("Line", 4),
+                }
+                arcs[i] = s
+            end
+            local ang = i * step
+            local curPt = v2(center.X + cos(ang) * rad, center.Y + sin(ang) * rad)
+            if wantGlow then
+                GuiOcclude.setLine(s.g, prevPt, curPt, col, thick + 4.5, baseAlpha * 0.20)
+            elseif s.g then
+                s.g.Visible = false
+            end
+            if wantOut then
+                GuiOcclude.setLine(s.o, prevPt, curPt, BLACK, thick + 2.0, baseAlpha * 0.62)
+            elseif s.o then
+                s.o.Visible = false
+            end
+            GuiOcclude.setLine(s.l, prevPt, curPt, col, thick, baseAlpha)
+            prevPt = curPt
+        end
+    end
+
+    local function drawFovGroup(center, rad, col, style, wantOut, lockBoost, kOut, kMain, kGlow, kFill, kSegs, kArcs, rotAng, baseAlpha)
         local drawCol = (style == "Радужный") and rainbow or col
         if lockBoost then
             drawCol = drawCol:Lerp(WHITE, 0.24)
             baseAlpha = min(0.95, baseAlpha + 0.18)
         end
         local thick = lockBoost and 1.9 or 1.45
+        local needClip = GuiOcclude.rectHit(center.X - rad - 6, center.Y - rad - 6, center.X + rad + 6, center.Y + rad + 6)
 
         if style == "Сегменты (Spin)" then
             if visState[kOut] then visState[kOut].Visible = false end
             if visState[kGlow] then visState[kGlow].Visible = false end
             if visState[kFill] then visState[kFill].Visible = false end
-            if not visState[kMain] then visState[kMain] = Drawing.new("Circle") end
-            GuiOcclude.setCircle(visState[kMain], center, rad, 64, false, drawCol, baseAlpha * 0.22, 1)
+            if needClip then
+                if visState[kMain] then visState[kMain].Visible = false end
+                drawClippedRing(visState[kArcs], center, rad, drawCol, baseAlpha * 0.22, 1, false, false)
+            else
+                hideArcPool(visState[kArcs])
+                if not visState[kMain] then visState[kMain] = newDraw("Circle", 4) end
+                GuiOcclude.setCircle(visState[kMain], center, rad, 64, false, drawCol, baseAlpha * 0.22, 1)
+            end
 
             local segs = visState[kSegs]
             local count = 10
@@ -10029,7 +10131,7 @@ local Aimbot = (function()
             for i = 1, count do
                 local s = segs[i]
                 if not s then
-                    s = { o = Drawing.new("Line"), l = Drawing.new("Line") }
+                    s = { o = newDraw("Line", 3), l = newDraw("Line", 4) }
                     segs[i] = s
                 end
                 local a0 = rotAng + (i - 1) * step
@@ -10052,37 +10154,48 @@ local Aimbot = (function()
             if segs[i].l then segs[i].l.Visible = false end
         end
 
+        local wantGlow = (style == "Двойной (Glow)" or style == "Радужный")
+        if needClip then
+            if visState[kFill] then visState[kFill].Visible = false end
+            if visState[kGlow] then visState[kGlow].Visible = false end
+            if visState[kOut] then visState[kOut].Visible = false end
+            if visState[kMain] then visState[kMain].Visible = false end
+            drawClippedRing(visState[kArcs], center, rad, drawCol, baseAlpha, thick, wantOut, wantGlow)
+            return
+        end
+        hideArcPool(visState[kArcs])
+
         if style == "Закрашенный" then
-            if not visState[kFill] then visState[kFill] = Drawing.new("Circle") end
+            if not visState[kFill] then visState[kFill] = newDraw("Circle", 1) end
             GuiOcclude.setCircle(visState[kFill], center, rad, 72, true, drawCol, lockBoost and 0.095 or 0.055, 1)
         elseif visState[kFill] then
             visState[kFill].Visible = false
         end
 
-        if style == "Двойной (Glow)" or style == "Радужный" then
-            if not visState[kGlow] then visState[kGlow] = Drawing.new("Circle") end
+        if wantGlow then
+            if not visState[kGlow] then visState[kGlow] = newDraw("Circle", 2) end
             GuiOcclude.setCircle(visState[kGlow], center, rad, 72, false, drawCol, baseAlpha * 0.20, thick + 4.5)
         elseif visState[kGlow] then
             visState[kGlow].Visible = false
         end
 
         if wantOut then
-            if not visState[kOut] then visState[kOut] = Drawing.new("Circle") end
+            if not visState[kOut] then visState[kOut] = newDraw("Circle", 3) end
             GuiOcclude.setCircle(visState[kOut], center, rad, 72, false, BLACK, baseAlpha * 0.62, thick + 2.0)
         elseif visState[kOut] then
             visState[kOut].Visible = false
         end
 
-        if not visState[kMain] then visState[kMain] = Drawing.new("Circle") end
+        if not visState[kMain] then visState[kMain] = newDraw("Circle", 4) end
         GuiOcclude.setCircle(visState[kMain], center, rad, 72, false, drawCol, baseAlpha, thick)
     end
 
     local function setTgtSeg(idx, a, b, col, thick, alpha)
         local o = visState.tgtOut[idx]
-        if not o then o = Drawing.new("Line"); visState.tgtOut[idx] = o end
+        if not o then o = newDraw("Line", 9); visState.tgtOut[idx] = o end
         GuiOcclude.setLine(o, a, b, BLACK, thick + 2.0, alpha * 0.72)
         local l = visState.tgtMain[idx]
-        if not l then l = Drawing.new("Line"); visState.tgtMain[idx] = l end
+        if not l then l = newDraw("Line", 10); visState.tgtMain[idx] = l end
         GuiOcclude.setLine(l, a, b, col, thick, alpha)
     end
 
@@ -10116,7 +10229,7 @@ local Aimbot = (function()
         return v2(sp0.X, sp0.Y), v2(sp1.X, sp1.Y)
     end
 
-    local function drawVisuals(cam, A, visTarget)
+    local function drawVisuals(cam, A, visTarget, visAimTgt, visSilentTgt, isSilentTrack)
         if not A.Enabled and not A.SilentAim then
             hideVisuals()
             return
@@ -10130,7 +10243,10 @@ local Aimbot = (function()
             drawTgt = isPartValid(aimTarget) and aimTarget or (isPartValid(silentState.target) and silentState.target or nil)
         end
         local hasLock = isPartValid(drawTgt)
-        local isSilentTgt = hasLock and (drawTgt == silentState.target) and (drawTgt ~= aimTarget)
+        local hasAimL = isPartValid(visAimTgt) or isPartValid(aimTarget)
+        local hasSilentL = isPartValid(visSilentTgt) or isPartValid(silentState.target)
+        local isSilentTgt = hasLock and ((isSilentTrack == true) or ((drawTgt == silentState.target or drawTgt == visSilentTgt) and not hasAimL))
+        local isBothTgt = hasLock and hasAimL and hasSilentL and ((visAimTgt or aimTarget) == (visSilentTgt or silentState.target))
         if drawTgt ~= visState.lastTargetPart then
             visState.lastTargetPart = drawTgt
             if hasLock then visState.lockAnimAt = now end
@@ -10147,21 +10263,21 @@ local Aimbot = (function()
         local lockReact = (A.FOVLockReact ~= false)
 
         if A.Enabled and A.ShowFOV then
-            local aimLocked = lockReact and isPartValid(aimTarget)
+            local aimLocked = lockReact and hasAimL
             drawFovGroup(center, clamp(A.FOV or 200, 10, 2000), A.FOVColor or rgb(242, 66, 94),
                 A.FOVStyle or "Двойной (Glow)", (A.FOVOutline ~= false), aimLocked,
-                "fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs", visState.rotAngle, 0.68)
+                "fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs", "fovArcs", visState.rotAngle, 0.68)
         else
-            hideFovGroup("fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs")
+            hideFovGroup("fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs", "fovArcs")
         end
 
         if A.SilentAim and A.SilentShowFOV ~= false then
-            local sLocked = lockReact and isPartValid(silentState.target)
+            local sLocked = lockReact and hasSilentL
             drawFovGroup(sCenter, clamp(A.SilentFOV or 180, 10, 2000), A.SilentFOVColor or rgb(105, 235, 255),
                 A.FOVStyle or "Двойной (Glow)", (A.FOVOutline ~= false), sLocked,
-                "sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", -visState.rotAngle * 1.15, 0.70)
+                "sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", "sFovArcs", -visState.rotAngle * 1.15, 0.70)
         else
-            hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs")
+            hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", "sFovArcs")
         end
 
         local targetOn, scr, rawPos = false, nil, nil
@@ -10169,7 +10285,7 @@ local Aimbot = (function()
             rawPos = partPos(drawTgt)
             if A.ShowTarget or A.DrawTracer or A.ShowPredictDot then
                 local sp, on = cam:WorldToViewportPoint(rawPos)
-                if on and sp.Z > 0 then
+                if sp.Z > 0.05 and (on or (sp.X >= -24 and sp.X <= vp.X + 24 and sp.Y >= -24 and sp.Y <= vp.Y + 24)) then
                     targetOn = true
                     scr = v2(sp.X, sp.Y)
                 end
@@ -10178,22 +10294,22 @@ local Aimbot = (function()
 
         local usedTgtLines = 0
         if A.ShowTarget and targetOn then
-            local tCol = isSilentTgt and (A.SilentFOVColor or rgb(105, 235, 255)) or (A.TargetColor or rgb(255, 80, 80))
+            local tCol = A.TargetColor or rgb(255, 80, 80)
             local tStyle = A.TargetStyle or "Тактический (Ромб)"
             local pop = clamp(1 - (now - visState.lockAnimAt) / 0.16, 0, 1) * 8
             local pulse = sin(now * 6) * 1.2
             local rad = 13 + pop + pulse
 
             if tStyle == "Кольцо (Circle)" then
-                if not visState.tgtRingOut then visState.tgtRingOut = Drawing.new("Circle") end
-                if not visState.tgtRing then visState.tgtRing = Drawing.new("Circle") end
-                if not visState.tgtFill then visState.tgtFill = Drawing.new("Circle") end
+                if not visState.tgtRingOut then visState.tgtRingOut = newDraw("Circle", 9) end
+                if not visState.tgtRing then visState.tgtRing = newDraw("Circle", 10) end
+                if not visState.tgtFill then visState.tgtFill = newDraw("Circle", 10) end
                 GuiOcclude.setCircle(visState.tgtRingOut, scr, rad, 36, false, BLACK, 0.72, 3.8)
                 GuiOcclude.setCircle(visState.tgtRing, scr, rad, 36, false, tCol, 0.90, 1.8)
                 GuiOcclude.setCircle(visState.tgtFill, scr, 2.8, 12, true, tCol:Lerp(WHITE, 0.35), 0.92, 1)
             elseif tStyle == "Прицел (Reticle)" then
-                if not visState.tgtRingOut then visState.tgtRingOut = Drawing.new("Circle") end
-                if not visState.tgtRing then visState.tgtRing = Drawing.new("Circle") end
+                if not visState.tgtRingOut then visState.tgtRingOut = newDraw("Circle", 9) end
+                if not visState.tgtRing then visState.tgtRing = newDraw("Circle", 10) end
                 if visState.tgtFill then visState.tgtFill.Visible = false end
                 GuiOcclude.setCircle(visState.tgtRingOut, scr, rad * 0.68, 28, false, BLACK, 0.72, 3.2)
                 GuiOcclude.setCircle(visState.tgtRing, scr, rad * 0.68, 28, false, tCol, 0.88, 1.4)
@@ -10207,10 +10323,10 @@ local Aimbot = (function()
             elseif tStyle == "Уголки (Brackets)" then
                 if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
                 if visState.tgtRing then visState.tgtRing.Visible = false end
-                if not visState.tgtFill then visState.tgtFill = Drawing.new("Circle") end
+                if not visState.tgtFill then visState.tgtFill = newDraw("Circle", 10) end
                 GuiOcclude.setCircle(visState.tgtFill, scr, 2.5, 12, true, tCol:Lerp(WHITE, 0.35), 0.90, 1)
-                local arm = 5.5
                 local r = rad
+                local arm = max(5.5, r * 0.42)
                 usedTgtLines = 8
                 setTgtSeg(1, scr + v2(-r, -r), scr + v2(-r + arm, -r), tCol, 1.7, 0.92)
                 setTgtSeg(2, scr + v2(-r, -r), scr + v2(-r, -r + arm), tCol, 1.7, 0.92)
@@ -10223,7 +10339,7 @@ local Aimbot = (function()
             else
                 if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
                 if visState.tgtRing then visState.tgtRing.Visible = false end
-                if not visState.tgtFill then visState.tgtFill = Drawing.new("Circle") end
+                if not visState.tgtFill then visState.tgtFill = newDraw("Circle", 10) end
                 GuiOcclude.setCircle(visState.tgtFill, scr, 2.6, 12, true, tCol:Lerp(WHITE, 0.4), 0.94, 1)
                 local spin = sin(now * 2.2) * 0.14
                 local pA = scr + v2(cos(spin - math.pi * 0.5) * rad, sin(spin - math.pi * 0.5) * rad)
@@ -10250,10 +10366,10 @@ local Aimbot = (function()
                 local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
                 local hpCur = tChar and select(1, Module.getHealth(tChar, tHum))
                 local distSt = floor((rawPos - cam.CFrame.Position).Magnitude + 0.5)
-                local tagMode = isSilentTgt and "SILENT" or "AIM"
-                local hpStr = (type(hpCur) == "number" and hpCur > 0) and string.format(" • %d HP", floor(hpCur + 0.5)) or ""
-                local infoStr = string.format("[%s] %s • %d ст%s", tagMode, dispName, distSt, hpStr)
-                if not visState.tgtLbl then visState.tgtLbl = Drawing.new("Text") end
+                local tagMode = isBothTgt and "AIM+SILENT" or (isSilentTgt and "SILENT" or "AIM")
+                local hpStr = (type(hpCur) == "number" and hpCur > 0) and string.format(" | %d HP", floor(hpCur + 0.5)) or ""
+                local infoStr = string.format("[%s] %s | %d ст%s", tagMode, dispName, distSt, hpStr)
+                if not visState.tgtLbl then visState.tgtLbl = newDraw("Text", 11) end
                 GuiOcclude.setText(visState.tgtLbl, v2(floor(scr.X + 0.5), floor(scr.Y + rad + 7)),
                     infoStr, 13, FONTS[cfg().ESP.FontName] or 0, tCol:Lerp(WHITE, 0.55), 0.95, true, true)
             elseif visState.tgtLbl then
@@ -10273,18 +10389,19 @@ local Aimbot = (function()
         if A.DrawTracer and targetOn then
             local orig = A.TracerOrigin or "Центр экрана (FOV)"
             local tStart
+            local menuOpen = (Library and Library._window and Library._window._visible) == true
             if orig == "Низ экрана" then
                 tStart = v2(vp.X * 0.5, vp.Y - 4)
             elseif orig == "Курсор" then
-                tStart = (UIS.MouseBehavior == Enum.MouseBehavior.Default) and UIS:GetMouseLocation() or center
+                tStart = ((not menuOpen) and UIS.MouseEnabled and UIS.MouseBehavior == Enum.MouseBehavior.Default) and UIS:GetMouseLocation() or center
             else
                 tStart = isSilentTgt and sCenter or center
             end
             local trCol = A.TracerColor or WHITE
-            if not visState.tracerOut then visState.tracerOut = Drawing.new("Line") end
-            if not visState.tracerMain then visState.tracerMain = Drawing.new("Line") end
-            if not visState.tracerDotOut then visState.tracerDotOut = Drawing.new("Circle") end
-            if not visState.tracerDot then visState.tracerDot = Drawing.new("Circle") end
+            if not visState.tracerOut then visState.tracerOut = newDraw("Line", 5) end
+            if not visState.tracerMain then visState.tracerMain = newDraw("Line", 6) end
+            if not visState.tracerDotOut then visState.tracerDotOut = newDraw("Circle", 7) end
+            if not visState.tracerDot then visState.tracerDot = newDraw("Circle", 8) end
             GuiOcclude.setLine(visState.tracerOut, tStart, scr, BLACK, 3.2, 0.52)
             GuiOcclude.setLine(visState.tracerMain, tStart, scr, trCol, 1.4, 0.80)
             GuiOcclude.setCircle(visState.tracerDotOut, scr, 4.0, 12, true, BLACK, 0.65, 1)
@@ -10298,26 +10415,26 @@ local Aimbot = (function()
 
         local predShown = false
         if A.ShowPredictDot and rawPos and (A.PredictMode ~= "Выкл (Off)" or (A.BulletSpeed or 0) > 10) then
-            local tr = (drawTgt == silentState.target) and silentPredTrack or aimPredTrack
+            local tr = isSilentTgt and silentPredTrack or aimPredTrack
             local predPos = computePredictedPos(drawTgt, cam.CFrame.Position, A, rawPos, tr)
             if predPos and (predPos - rawPos).Magnitude > 0.16 then
                 local psp, pon = cam:WorldToViewportPoint(predPos)
-                if pon and psp.Z > 0 then
+                if psp.Z > 0.05 and (pon or (psp.X >= -24 and psp.X <= vp.X + 24 and psp.Y >= -24 and psp.Y <= vp.Y + 24)) then
                     local p2 = v2(psp.X, psp.Y)
                     local pCol = A.PredictColor or rgb(105, 235, 255)
                     if targetOn then
-                        if not visState.predLineOut then visState.predLineOut = Drawing.new("Line") end
-                        if not visState.predLine then visState.predLine = Drawing.new("Line") end
+                        if not visState.predLineOut then visState.predLineOut = newDraw("Line", 5) end
+                        if not visState.predLine then visState.predLine = newDraw("Line", 6) end
                         GuiOcclude.setLine(visState.predLineOut, scr, p2, BLACK, 3.2, 0.55)
                         GuiOcclude.setLine(visState.predLine, scr, p2, pCol, 1.4, 0.82)
                     else
                         if visState.predLineOut then visState.predLineOut.Visible = false end
                         if visState.predLine then visState.predLine.Visible = false end
                     end
-                    if not visState.predRingOut then visState.predRingOut = Drawing.new("Circle") end
-                    if not visState.predRing then visState.predRing = Drawing.new("Circle") end
-                    if not visState.predDotOut then visState.predDotOut = Drawing.new("Circle") end
-                    if not visState.predDot then visState.predDot = Drawing.new("Circle") end
+                    if not visState.predRingOut then visState.predRingOut = newDraw("Circle", 7) end
+                    if not visState.predRing then visState.predRing = newDraw("Circle", 8) end
+                    if not visState.predDotOut then visState.predDotOut = newDraw("Circle", 7) end
+                    if not visState.predDot then visState.predDot = newDraw("Circle", 8) end
                     GuiOcclude.setCircle(visState.predRingOut, p2, 7.2, 20, false, BLACK, 0.65, 2.8)
                     GuiOcclude.setCircle(visState.predRing, p2, 7.2, 20, false, pCol, 0.78, 1.3)
                     GuiOcclude.setCircle(visState.predDotOut, p2, 4.4, 16, true, BLACK, 0.82, 1)
@@ -10354,10 +10471,10 @@ local Aimbot = (function()
                         local slot = visState.bPool[poolIdx]
                         if not slot then
                             slot = {
-                                out = Drawing.new("Line"),
-                                main = Drawing.new("Line"),
-                                ringOut = Drawing.new("Circle"),
-                                ring = Drawing.new("Circle"),
+                                out = newDraw("Line", 12),
+                                main = newDraw("Line", 13),
+                                ringOut = newDraw("Circle", 12),
+                                ring = newDraw("Circle", 13),
                             }
                             visState.bPool[poolIdx] = slot
                         end
@@ -10819,10 +10936,12 @@ local Aimbot = (function()
                                 if key == "Target" or key == "target" then
                                     return tPart
                                 elseif key == "Hit" or key == "hit" then
+                                    pushBulletTracer(spawnPos, aimPt, true, false)
                                     return cfNew(aimPt, aimPt + dir)
                                 elseif key == "Origin" or key == "origin" then
                                     return cfNew(spawnPos, spawnPos + dir)
                                 else
+                                    pushBulletTracer(spawnPos, aimPt, true, false)
                                     return Ray.new(spawnPos, dir)
                                 end
                             end
@@ -11115,14 +11234,14 @@ local Aimbot = (function()
             or (A.SilentFireRate or 0.10)
         local silentBurst = A.SilentRapidFire and clamp(floor((A.SilentBurstCount or 1) + 0.5), 1, 5) or 1
 
+        local wantPreview = anyEnabled and (not selfDead) and (A.ShowTarget or A.DrawTracer or A.ShowPredictDot or (A.FOVLockReact ~= false) or cfg().Crosshair.TargetReact)
+
         if (not aimActive) and (not silentActive) then
             aimTarget = nil
             silentState.active = false
             silentState.target = nil
             silentState.targetChar = nil
             releaseAutoM1(cam)
-            resetPredTracker(aimPredTrack)
-            resetPredTracker(silentPredTrack)
             pendingAimState = nil
             lastPause = 0
             lagUntil = 0
@@ -11140,7 +11259,27 @@ local Aimbot = (function()
                     lastSilentFire = nowFrame
                 end
             end
-            drawVisuals(cam, A, nil)
+            local prevAim, prevSil = nil, nil
+            if wantPreview then
+                if aimEnabled then prevAim = closestToFov(cam, A) end
+                if silentEnabled then prevSil = pickSilentTarget(cam, A) end
+                if isPartValid(prevAim) then
+                    updatePredTrack(aimPredTrack, prevAim, partPos(prevAim), nowFrame, A)
+                else
+                    resetPredTracker(aimPredTrack)
+                end
+                if isPartValid(prevSil) then
+                    updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A)
+                else
+                    resetPredTracker(silentPredTrack)
+                end
+            else
+                resetPredTracker(aimPredTrack)
+                resetPredTracker(silentPredTrack)
+            end
+            local visTgt = isPartValid(prevAim) and prevAim or prevSil
+            drawVisuals(cam, A, visTgt, prevAim, prevSil, isPartValid(prevSil) and not isPartValid(prevAim))
+            visState.pendingManualTracer = false
             return
         end
 
@@ -11182,7 +11321,13 @@ local Aimbot = (function()
             silentState.target = nil
             silentState.targetChar = nil
             if not (A.AutoFire and aimActive) then releaseAutoM1(cam) end
-            resetPredTracker(silentPredTrack)
+            if wantPreview and silentEnabled then
+                local prevSil = pickSilentTarget(cam, A)
+                if isPartValid(prevSil) then updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A)
+                else resetPredTracker(silentPredTrack) end
+            else
+                resetPredTracker(silentPredTrack)
+            end
         end
 
         if (not firedThisFrame) and silentEnabled and A.SilentRapidFire and A.SilentRapidAutoClick
@@ -11206,8 +11351,15 @@ local Aimbot = (function()
             remX, remY = 0, 0
             setCursorLocked(false, A)
             ensureBound(false)
-            resetPredTracker(aimPredTrack)
-            drawVisuals(cam, A, silentState.target)
+            local prevAim = (wantPreview and aimEnabled) and closestToFov(cam, A) or nil
+            if isPartValid(prevAim) then
+                updatePredTrack(aimPredTrack, prevAim, partPos(prevAim), nowFrame, A)
+            else
+                resetPredTracker(aimPredTrack)
+            end
+            local visTgt = isPartValid(prevAim) and prevAim or silentState.target
+            drawVisuals(cam, A, visTgt, prevAim, silentState.target, isPartValid(silentState.target) and not isPartValid(prevAim))
+            visState.pendingManualTracer = false
             return
         end
 
@@ -11221,7 +11373,19 @@ local Aimbot = (function()
             remX, remY = 0, 0
             setCursorLocked(false, A)
             resetPredTracker(aimPredTrack)
-            drawVisuals(cam, A, silentState.target)
+            drawVisuals(cam, A, silentState.target, nil, silentState.target, isPartValid(silentState.target))
+            if A.BulletTracers and (not silentActive) and (not blocked) and (isPhysM1 or visState.pendingManualTracer)
+                and (nowFrame - visState.lastManualTracer) >= max(0.05, A.FireRate or 0.10) then
+                tclear(visIgnore)
+                visIgnore[1] = cam
+                if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
+                if myChar and myChar ~= (LP and LP.Character) then visIgnore[#visIgnore + 1] = myChar end
+                visParams.FilterDescendantsInstances = visIgnore
+                local hit = rawRay(camCF.Position, camCF.LookVector * 1200, visParams)
+                pushBulletTracer(camCF.Position, (hit and hit.Position) or (camCF.Position + camCF.LookVector * 280), false, false)
+                visState.lastManualTracer = nowFrame
+            end
+            visState.pendingManualTracer = false
             return
         end
 
@@ -11238,7 +11402,13 @@ local Aimbot = (function()
         updatePredTrack(aimPredTrack, newTarget, partPos(newTarget), nowFrame, A)
 
         setCursorLocked(true, A)
-        drawVisuals(cam, A, aimTarget)
+        drawVisuals(cam, A, aimTarget, aimTarget, silentState.target, false)
+        if A.BulletTracers and (not silentActive) and (not blocked) and (isPhysM1 or visState.pendingManualTracer)
+            and (nowFrame - visState.lastManualTracer) >= max(0.05, A.FireRate or 0.10) then
+            pushBulletTracer(camCF.Position, partPos(aimTarget), false, false)
+            visState.lastManualTracer = nowFrame
+        end
+        visState.pendingManualTracer = false
 
         local now = nowFrame
         if (now - aimStartTime) * 1000 < (A.DelayMs or 0) then
@@ -11326,6 +11496,7 @@ local Aimbot = (function()
         silentState.targetChar = nil
         releaseAutoM1(nil)
         visState.m1Down = false
+        visState.pendingManualTracer = false
         resetPredTracker(aimPredTrack)
         resetPredTracker(silentPredTrack)
         pendingAimState = nil
@@ -11349,6 +11520,12 @@ local Aimbot = (function()
             end
             table.clear(visState[segKey])
         end
+        for _, arcKey in ipairs({ "fovArcs", "sFovArcs" }) do
+            for _, s in ipairs(visState[arcKey]) do
+                safeDestroy(s.g); safeDestroy(s.o); safeDestroy(s.l)
+            end
+            table.clear(visState[arcKey])
+        end
         for _, o in ipairs(visState.tgtOut) do safeDestroy(o) end
         for _, o in ipairs(visState.tgtMain) do safeDestroy(o) end
         table.clear(visState.tgtOut); table.clear(visState.tgtMain)
@@ -11370,7 +11547,13 @@ local Aimbot = (function()
         toggleState = toggleState,
         toggleSilentState = toggleSilentState,
         cleanup = cleanup,
-        onM1Input = function(inp) visState.m1InputObj = inp end,
+        onM1Input = function(inp, gp)
+            visState.m1InputObj = inp
+            if (not gp) and not (Library and Library._window and Library._window._visible) then
+                visState.lastFireInput = clock()
+                visState.pendingManualTracer = true
+            end
+        end,
         getTarget = function() return aimTarget or silentState.target end,
     }
 end)()
@@ -22414,8 +22597,6 @@ do
     if not p.Aimbot.FOVStyle or p.Aimbot.FOVStyle == "" then p.Aimbot.FOVStyle = "Двойной (Glow)" end
     if p.Aimbot.FOVOutline == nil then p.Aimbot.FOVOutline = true end
     if p.Aimbot.FOVLockReact == nil then p.Aimbot.FOVLockReact = true end
-    if not p.Aimbot.SilentFOVStyle or p.Aimbot.SilentFOVStyle == "" then p.Aimbot.SilentFOVStyle = "Двойной (Glow)" end
-    if p.Aimbot.SilentFOVOutline == nil then p.Aimbot.SilentFOVOutline = true end
     if not p.Aimbot.TargetStyle or p.Aimbot.TargetStyle == "" then p.Aimbot.TargetStyle = "Тактический (Ромб)" end
     if p.Aimbot.TargetInfo == nil then p.Aimbot.TargetInfo = true end
     if not p.Aimbot.TracerOrigin or p.Aimbot.TracerOrigin == "" then p.Aimbot.TracerOrigin = "Центр экрана (FOV)" end
@@ -22629,7 +22810,7 @@ end
 inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
     if isUnloaded then return end
     if input.UserInputType == Enum.UserInputType.MouseButton1 and Aimbot and Aimbot.onM1Input then
-        Aimbot.onM1Input(input)
+        Aimbot.onM1Input(input, gp)
     end
     if UIS:GetFocusedTextBox() or (Library and Library._listeningKey) then return end
     Movement.onInputBegan(input)
