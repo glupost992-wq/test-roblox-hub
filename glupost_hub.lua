@@ -4582,7 +4582,7 @@ local softIgnore, lastSoftClear, lastSoftPrune = {}, 0, 0
 local function pruneSoftIgnore()
     for i = #softIgnore, 1, -1 do
         local inst = softIgnore[i]
-        if not inst or not inst.Parent or (inst.Transparency < 0.3 and inst.CanCollide) then
+        if not inst or not inst.Parent or (inst.Transparency < 0.35) then
             table.remove(softIgnore, i)
         end
     end
@@ -4633,7 +4633,7 @@ local function castVisible(origin, delta, part)
             local hit = res.Instance
             if hit:IsDescendantOf(part.Parent) then return true end
             if not smart or hit:IsA("Terrain") then return false end
-            if hit.Transparency >= 0.3 or not hit.CanCollide then
+            if hit.Transparency >= 0.85 or (hit.Transparency >= 0.35 and (hit.Material == Enum.Material.Glass or not hit.CanCollide)) then
                 if #softIgnore < 64 then softIgnore[#softIgnore + 1] = hit end
                 visIgnore[#visIgnore + 1] = hit
                 visParams.FilterDescendantsInstances = visIgnore
@@ -9029,7 +9029,12 @@ local Aimbot = (function()
         lastFireInput = 0,
         m1Down = false,
         autoHeldM1 = false,
+        autoPressAt = 0,
         autoReleaseAt = 0,
+        checkingPhysM1 = false,
+        m1PressWorks = nil,
+        vuHeld = false,
+        m1InputObj = nil,
         rotAngle = 0,
         lastFrame = 0,
         lastTargetPart = nil,
@@ -9089,6 +9094,8 @@ local Aimbot = (function()
     wbRayParams.IgnoreWater = true
     wbRayParams.RespectCanCollide = false
 
+    local origFindRayIgnore = workspace and workspace.FindPartOnRayWithIgnoreList
+    local vuSvc = nil
     local rapidPatched = setmetatable({}, { __mode = "k" })
     local rapidLastPoll = 0
     local rapidLastMult = nil
@@ -9291,34 +9298,95 @@ local Aimbot = (function()
         return nil
     end
 
-    local function releaseAutoM1()
+    local function getVirtualUser()
+        if vuSvc == false then return nil end
+        if vuSvc == nil then
+            local ok, v = pcall(function() return game:GetService("VirtualUser") end)
+            vuSvc = (ok and v) or false
+        end
+        return vuSvc or nil
+    end
+
+    local function getFireSignal()
+        local g = getgenv_()
+        if type(firesignal) == "function" then return firesignal end
+        if g and type(g.firesignal) == "function" then return g.firesignal end
+        return nil
+    end
+
+    local function releaseAutoM1(cam)
         if visState.autoHeldM1 then
             visState.autoHeldM1 = false
             visState.autoReleaseAt = 0
             local rel = getMouse1Release()
             if rel then pcall(rel) end
+            if visState.vuHeld then
+                visState.vuHeld = false
+                local vu = getVirtualUser()
+                if vu then
+                    local c = cam or workspace.CurrentCamera
+                    pcall(function() vu:Button1Up(v2(0, 0), c and c.CFrame or cfNew()) end)
+                end
+            end
+            if visState.m1PressWorks == false then
+                local fs = getFireSignal()
+                if fs then
+                    if silentState.mouse then pcall(fs, silentState.mouse.Button1Up) end
+                    if visState.m1InputObj then pcall(fs, UIS.InputEnded, visState.m1InputObj, false) end
+                end
+            end
         end
     end
 
-    local function fireAutoInput(tool, burstCount, holdRate, nowFrame)
+    local function fireAutoInput(tool, burstCount, holdRate, nowFrame, cam)
+        local fs = getFireSignal()
         if tool then
             for _ = 1, burstCount do
                 pcall(function() tool:Activate() end)
+                if fs and tool.ManualActivationOnly then
+                    pcall(fs, tool.Activated)
+                end
             end
         end
         local m1p, m1r = getMouse1Press(), getMouse1Release()
+        local didSignal = false
         if m1p and m1r and (not tool or burstCount == 1) then
             pcall(m1p)
-            visState.autoHeldM1 = true
-            visState.autoReleaseAt = nowFrame + clamp(holdRate * 0.62, 0.025, 0.085)
-            return true
-        end
-        if not tool then
+            didSignal = true
+        elseif not tool then
             local m1 = getMouse1Click()
             if m1 then
                 for _ = 1, burstCount do pcall(m1) end
-                return true
+                didSignal = true
             end
+        end
+        if (not m1p) or (not m1r) or visState.m1PressWorks == false then
+            local vu = getVirtualUser()
+            if vu then
+                local c = cam or workspace.CurrentCamera
+                pcall(function()
+                    vu:CaptureController()
+                    vu:Button1Down(v2(0, 0), c and c.CFrame or cfNew())
+                end)
+                visState.vuHeld = true
+                didSignal = true
+            end
+            if fs then
+                if silentState.mouse then
+                    pcall(fs, silentState.mouse.Button1Down)
+                    didSignal = true
+                end
+                if visState.m1InputObj then
+                    pcall(fs, UIS.InputBegan, visState.m1InputObj, false)
+                    didSignal = true
+                end
+            end
+        end
+        if didSignal or (not tool) then
+            visState.autoHeldM1 = true
+            visState.autoPressAt = nowFrame
+            visState.autoReleaseAt = nowFrame + clamp(holdRate * 0.62, 0.025, 0.085)
+            return true
         end
         return tool ~= nil
     end
@@ -9500,7 +9568,7 @@ local Aimbot = (function()
         if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
         local myCustom = LP and getChar(LP)
         if myCustom and myCustom ~= (LP and LP.Character) then visIgnore[#visIgnore + 1] = myCustom end
-        for _, ignName in ipairs({ "Ignore", "Effects", "Debris", "RayIgnore" }) do
+        for _, ignName in ipairs({ "Effects", "Debris", "RayIgnore" }) do
             local ign = workspace:FindFirstChild(ignName)
             if ign then visIgnore[#visIgnore + 1] = ign end
         end
@@ -9521,8 +9589,9 @@ local Aimbot = (function()
                 end
                 local inst = hit.Instance
                 if inst:IsDescendantOf(char) then return true end
-                if not smart or inst:IsA("Terrain") then return false end
-                if inst.Transparency >= 0.3 or not inst.CanCollide then
+                if inst:IsA("Terrain") then return false end
+                local canSkip = smart and (inst.Transparency >= 0.85 or (inst.Transparency >= 0.35 and (inst.Material == Enum.Material.Glass or not inst.CanCollide)))
+                if canSkip then
                     visIgnore[#visIgnore + 1] = inst
                     visParams.FilterDescendantsInstances = visIgnore
                 else
@@ -9534,6 +9603,20 @@ local Aimbot = (function()
                 if finalHit then
                     if finalHit.Instance:IsDescendantOf(char) then return true end
                     return false
+                end
+            elseif origFindRayIgnore then
+                for _ = 1, 4 do
+                    rawRayDepth += 1
+                    local okF, hitF = pcall(origFindRayIgnore, workspace, Ray.new(segOrigin, segDelta), visIgnore, false, true)
+                    rawRayDepth -= 1
+                    if not (okF and hitF) then break end
+                    if hitF:IsDescendantOf(char) then return true end
+                    if hitF:IsA("Terrain") then return false end
+                    local canSkipF = smart and (hitF.Transparency >= 0.85 or (hitF.Transparency >= 0.35 and (hitF.Material == Enum.Material.Glass or not hitF.CanCollide)))
+                    if (not smart and hitF.Transparency < 0.85) or (not canSkipF and hitF.Transparency < 0.35) then
+                        return false
+                    end
+                    visIgnore[#visIgnore + 1] = hitF
                 end
             end
             traveled += segLen
@@ -10327,7 +10410,6 @@ local Aimbot = (function()
 
         local origWsRaycast = workspace and workspace.Raycast
         local origFindRay = workspace and workspace.FindPartOnRay
-        local origFindRayIgnore = workspace and workspace.FindPartOnRayWithIgnoreList
         local origFindRayWhite = workspace and workspace.FindPartOnRayWithWhitelist
 
         local function refreshMouse()
@@ -10566,10 +10648,34 @@ local Aimbot = (function()
         local function makeNamecallWrapper(getOld)
             return newCC(function(self, ...)
                 local oldNC = getOld()
-                if silentState.dead or silentState.inHook or not silentState.active or rawRayDepth > 0 or (chkCaller and chkCaller()) then
+                if silentState.dead or silentState.inHook or rawRayDepth > 0 or visState.checkingPhysM1 or (chkCaller and chkCaller()) then
                     return oldNC(self, ...)
                 end
                 local m = getNCM and getNCM() or ""
+                if visState.autoHeldM1 and rawequal(self, UIS) then
+                    if m == "IsMouseButtonPressed" or m == "isMouseButtonPressed" then
+                        local btn = ...
+                        if btn == Enum.UserInputType.MouseButton1 then
+                            return true
+                        end
+                    elseif m == "GetMouseButtonsPressed" or m == "getMouseButtonsPressed" then
+                        if setNCM then setNCM(m) end
+                        local res = oldNC(self, ...)
+                        if type(res) == "table" and visState.m1InputObj then
+                            local has = false
+                            for i = 1, #res do
+                                if res[i].UserInputType == Enum.UserInputType.MouseButton1 then has = true break end
+                            end
+                            if not has then res[#res + 1] = visState.m1InputObj end
+                        end
+                        return res
+                    end
+                    if setNCM then setNCM(m) end
+                    return oldNC(self, ...)
+                end
+                if not silentState.active then
+                    return oldNC(self, ...)
+                end
                 local isWs = rawequal(self, workspace)
                 local isCam = (not isWs) and silentState.cam ~= nil and rawequal(self, silentState.cam)
                 if not isWs and not isCam then
@@ -10983,9 +11089,19 @@ local Aimbot = (function()
         end
 
         local nowFrame = clock()
-        local isPhysM1 = (not blocked) and (not visState.autoHeldM1) and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+        visState.checkingPhysM1 = true
+        local rawM1 = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+        visState.checkingPhysM1 = false
+        if visState.autoHeldM1 and (nowFrame - visState.autoPressAt) >= 0.015 then
+            if rawM1 then
+                visState.m1PressWorks = true
+            elseif visState.m1PressWorks == nil then
+                visState.m1PressWorks = false
+            end
+        end
+        local isPhysM1 = (not blocked) and (not visState.autoHeldM1) and rawM1
         if visState.autoHeldM1 and (blocked or nowFrame >= visState.autoReleaseAt or not (A.SilentAutoFire or A.AutoFire)) then
-            releaseAutoM1()
+            releaseAutoM1(cam)
         end
         visState.m1Down = (not blocked) and (visState.autoHeldM1 or isPhysM1)
         if silentEnabled and A.SilentRapidFire and not selfDead and not isUnloaded then
@@ -11004,7 +11120,7 @@ local Aimbot = (function()
             silentState.active = false
             silentState.target = nil
             silentState.targetChar = nil
-            releaseAutoM1()
+            releaseAutoM1(cam)
             resetPredTracker(aimPredTrack)
             resetPredTracker(silentPredTrack)
             pendingAimState = nil
@@ -11046,30 +11162,26 @@ local Aimbot = (function()
                 updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A)
                 if A.SilentAutoFire and (not isPhysM1) and (not visState.autoHeldM1) and (nowFrame - lastSilentFire) >= effSilentRate then
                     local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-                    if fireAutoInput(tool, silentBurst, effSilentRate, nowFrame) then
+                    if fireAutoInput(tool, silentBurst, effSilentRate, nowFrame, cam) then
                         visState.lastFireInput = nowFrame
                         lastSilentFire = nowFrame
                         firedThisFrame = true
-                        if A.BulletTracers and (clock() - visState.lastBSpawn) > 0.04 then
-                            local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
-                            pushBulletTracer(startPt, partPos(newSilent), true, true)
-                        end
                     end
                 elseif (not A.SilentAutoFire) and not (A.AutoFire and aimActive) then
-                    releaseAutoM1()
+                    releaseAutoM1(cam)
                 end
             else
                 silentState.active = false
                 silentState.target = nil
                 silentState.targetChar = nil
-                if not (A.AutoFire and aimActive) then releaseAutoM1() end
+                if not (A.AutoFire and aimActive) then releaseAutoM1(cam) end
                 resetPredTracker(silentPredTrack)
             end
         else
             silentState.active = false
             silentState.target = nil
             silentState.targetChar = nil
-            if not (A.AutoFire and aimActive) then releaseAutoM1() end
+            if not (A.AutoFire and aimActive) then releaseAutoM1(cam) end
             resetPredTracker(silentPredTrack)
         end
 
@@ -11187,10 +11299,10 @@ local Aimbot = (function()
             end
             if canShoot then
                 local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-                if fireAutoInput(tool, 1, A.FireRate or 0.1, now) then
+                if fireAutoInput(tool, 1, A.FireRate or 0.1, now, cam) then
                     visState.lastFireInput = now
                     lastFire = now
-                    if A.BulletTracers and isPartValid(aimTarget) and (clock() - visState.lastBSpawn) > 0.04 then
+                    if (not silentActive) and A.BulletTracers and isPartValid(aimTarget) and (clock() - visState.lastBSpawn) > 0.04 then
                         local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
                         pushBulletTracer(startPt, partPos(aimTarget), false, true)
                     end
@@ -11212,7 +11324,7 @@ local Aimbot = (function()
         silentState.active = false
         silentState.target = nil
         silentState.targetChar = nil
-        releaseAutoM1()
+        releaseAutoM1(nil)
         visState.m1Down = false
         resetPredTracker(aimPredTrack)
         resetPredTracker(silentPredTrack)
@@ -11258,6 +11370,7 @@ local Aimbot = (function()
         toggleState = toggleState,
         toggleSilentState = toggleSilentState,
         cleanup = cleanup,
+        onM1Input = function(inp) visState.m1InputObj = inp end,
         getTarget = function() return aimTarget or silentState.target end,
     }
 end)()
@@ -22514,7 +22627,11 @@ local function matchesBind(input, optIdx, fallback)
 end
 
 inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
-    if isUnloaded or UIS:GetFocusedTextBox() or (Library and Library._listeningKey) then return end
+    if isUnloaded then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 and Aimbot and Aimbot.onM1Input then
+        Aimbot.onM1Input(input)
+    end
+    if UIS:GetFocusedTextBox() or (Library and Library._listeningKey) then return end
     Movement.onInputBegan(input)
     if cfg().Aimbot.Enabled and cfg().Aimbot.KeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) then
         if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeyAim", "LeftShift") then
