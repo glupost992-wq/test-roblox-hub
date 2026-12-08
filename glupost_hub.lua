@@ -561,6 +561,15 @@ local Profile = {
         AntiVoidMode = "Умный (Падение + Бездна)",
         AntiVoidDropDist = 65,
         NoSlowdown = false,
+        VehSpeedEnabled = false,
+        VehMode = "Умный (Velocity + Seat)",
+        VehDirMode = "По камере (WASD)",
+        VehSpeedValue = 110,
+        VehAutoSit = true,
+        VehSeatFilter = "Сначала VehicleSeat, затем Seat",
+        VehSearchRadius = 400,
+        VehAntiFlip = true,
+        VehBoost = true,
     },
     Combat = {
         AutoClosest = false,
@@ -6057,7 +6066,7 @@ local function updateDamagePopups()
 end
 
 local overlayObjs = {}
-local ovState = { rd = false, xh = false, wm = false, la = false, th = false, kb = false, hm = false, sp = false, vg = false, sl = false }
+local ovState = { rd = false, xh = false, wm = false, la = false, th = false, kb = false, hm = false, sp = false, vg = false, sl = false, aimActive = false, aimSilent = false }
 
 local function ov(name, cls, z)
     local o = overlayObjs[name]
@@ -6666,7 +6675,13 @@ local function updateCrosshair(dt)
 
     local vp = cam.ViewportSize
     local c = v2(floor(vp.X / 2), floor(vp.Y / 2))
-    local col = X.Rainbow and rainbow or X.Color
+    local lockedReact = (X.TargetReact == true) and ovState.aimActive
+    local baseCol = X.Rainbow and rainbow or X.Color
+    local col = baseCol
+    if lockedReact then
+        local lockCol = X.TargetReactColor or (ovState.aimSilent and rgb(105, 235, 255) or cfg().Aimbot.TargetColor or rgb(242, 66, 94))
+        col = baseCol:Lerp(lockCol, 0.85)
+    end
     local s, th, hasOut = X.Size, X.Thickness, X.Outline
 
     local targetDyn = 0
@@ -6680,7 +6695,8 @@ local function updateCrosshair(dt)
     xhDynGap = xhDynGap + (targetDyn - xhDynGap) * clamp((dt or 0.016) * 12, 0, 1)
     local hitAgo = clock() - hitmarkerState.born
     local hitPop = (hitAgo >= 0 and hitAgo < 0.12) and ((1 - hitAgo / 0.12) * 3.5) or 0
-    local g = X.Gap + xhDynGap + hitPop
+    local lockShrink = lockedReact and (-min(1.5, X.Gap * 0.25)) or 0
+    local g = max(0, X.Gap + xhDynGap + hitPop + lockShrink)
 
     if X.Spin then
         xhSpinAng = (xhSpinAng + (dt or 0.016) * 2.4) % (math.pi * 2)
@@ -7256,6 +7272,7 @@ local KB_DEFS = {
     { function() return cfg().Movement.FlyEnabled end, "Полёт (Fly)", "KeyFly", "X" },
     { function() return cfg().Movement.SpeedEnabled end, "SpeedHack" },
     { function() return cfg().Movement.TPSpeedEnabled end, "TP SpeedHack" },
+    { function() return cfg().Movement.VehSpeedEnabled end, "Vehicle Speed", "KeyVehSpeed", "B" },
     { function() return cfg().Movement.NoClip end, "NoClip", "KeyNoClip", "N" },
     { function() return cfg().Movement.BhopEnabled end, "CS BunnyHop" },
     { function() return cfg().Movement.DashEnabled end, "Рывок (Dash)", "KeyDash", "C" },
@@ -7352,6 +7369,10 @@ return {
     updateWatermark = updateWatermark,
     updateTargetHUD = updateTargetHUD,
     updateKeybindsHUD = updateKeybindsHUD,
+    setAimLocked = function(active, silent)
+        ovState.aimActive = active == true
+        ovState.aimSilent = silent == true
+    end,
 }
 end)()
 
@@ -8996,7 +9017,21 @@ local Aimbot = (function()
     local AIM_BIND_NAME = "GlupostAimActuation"
 
     local aimTarget = nil
-    local fovCircle, silentFovCircle, targetCircle, tracerLine, predDot, predLine = nil, nil, nil, nil, nil, nil
+    local visState = {
+        fovOut = nil, fovMain = nil, fovGlow = nil, fovFill = nil, fovSegs = {},
+        sFovOut = nil, sFovMain = nil, sFovGlow = nil, sFovFill = nil, sFovSegs = {},
+        tgtOut = {}, tgtMain = {}, tgtRingOut = nil, tgtRing = nil, tgtFill = nil, tgtLbl = nil,
+        tracerOut = nil, tracerMain = nil, tracerDotOut = nil, tracerDot = nil,
+        predLineOut = nil, predLine = nil, predDotOut = nil, predDot = nil, predRingOut = nil, predRing = nil,
+        bPool = {},
+        bEvents = {},
+        lastBSpawn = 0,
+        lastFireInput = 0,
+        rotAngle = 0,
+        lastFrame = 0,
+        lastTargetPart = nil,
+        lockAnimAt = 0,
+    }
     local aimStartTime = 0
     local lastPause = 0
     local driftPhase = 0
@@ -9764,13 +9799,181 @@ local Aimbot = (function()
         return basePos + leadVec + v3(0, dropY, 0)
     end
 
+    local function pushBulletTracer(fromPos, toPos, isSilent, fromAutoFire)
+        local A = Profile and Profile.Aimbot
+        if not (A and A.BulletTracers) then return end
+        if typeof(fromPos) ~= "Vector3" or typeof(toPos) ~= "Vector3" then return end
+        local now = clock()
+        if not fromAutoFire then
+            local m1 = false
+            pcall(function() m1 = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end)
+            if (not m1) and (now - visState.lastFireInput) > 0.16 then return end
+        end
+        if (toPos - fromPos).Magnitude < 0.25 then return end
+        if now - visState.lastBSpawn < 0.045 then return end
+        visState.lastBSpawn = now
+        local evs = visState.bEvents
+        if #evs >= 14 then
+            tremove(evs, 1)
+        end
+        evs[#evs + 1] = { p0 = fromPos, p1 = toPos, born = now, isSilent = (isSilent == true) }
+    end
+
+    local function hideFovGroup(kOut, kMain, kGlow, kFill, kSegs)
+        if visState[kOut] then visState[kOut].Visible = false end
+        if visState[kMain] then visState[kMain].Visible = false end
+        if visState[kGlow] then visState[kGlow].Visible = false end
+        if visState[kFill] then visState[kFill].Visible = false end
+        local segs = visState[kSegs]
+        if segs then
+            for i = 1, #segs do
+                local s = segs[i]
+                if s.o then s.o.Visible = false end
+                if s.l then s.l.Visible = false end
+            end
+        end
+    end
+
+    local function hideBulletPool()
+        for i = 1, #visState.bPool do
+            local b = visState.bPool[i]
+            if b.out then b.out.Visible = false end
+            if b.main then b.main.Visible = false end
+            if b.ringOut then b.ringOut.Visible = false end
+            if b.ring then b.ring.Visible = false end
+        end
+    end
+
     local function hideVisuals()
-        if fovCircle then fovCircle.Visible = false end
-        if silentFovCircle then silentFovCircle.Visible = false end
-        if targetCircle then targetCircle.Visible = false end
-        if tracerLine then tracerLine.Visible = false end
-        if predDot then predDot.Visible = false end
-        if predLine then predLine.Visible = false end
+        hideFovGroup("fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs")
+        hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs")
+        for i = 1, #visState.tgtOut do if visState.tgtOut[i] then visState.tgtOut[i].Visible = false end end
+        for i = 1, #visState.tgtMain do if visState.tgtMain[i] then visState.tgtMain[i].Visible = false end end
+        if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
+        if visState.tgtRing then visState.tgtRing.Visible = false end
+        if visState.tgtFill then visState.tgtFill.Visible = false end
+        if visState.tgtLbl then visState.tgtLbl.Visible = false end
+        if visState.tracerOut then visState.tracerOut.Visible = false end
+        if visState.tracerMain then visState.tracerMain.Visible = false end
+        if visState.tracerDotOut then visState.tracerDotOut.Visible = false end
+        if visState.tracerDot then visState.tracerDot.Visible = false end
+        if visState.predLineOut then visState.predLineOut.Visible = false end
+        if visState.predLine then visState.predLine.Visible = false end
+        if visState.predDotOut then visState.predDotOut.Visible = false end
+        if visState.predDot then visState.predDot.Visible = false end
+        if visState.predRingOut then visState.predRingOut.Visible = false end
+        if visState.predRing then visState.predRing.Visible = false end
+        hideBulletPool()
+        if HUD and HUD.setAimLocked then HUD.setAimLocked(false, false) end
+    end
+
+    local function drawFovGroup(center, rad, col, style, wantOut, lockBoost, kOut, kMain, kGlow, kFill, kSegs, rotAng, baseAlpha)
+        local drawCol = (style == "Радужный") and rainbow or col
+        if lockBoost then
+            drawCol = drawCol:Lerp(WHITE, 0.24)
+            baseAlpha = min(0.95, baseAlpha + 0.18)
+        end
+        local thick = lockBoost and 1.9 or 1.45
+
+        if style == "Сегменты (Spin)" then
+            if visState[kOut] then visState[kOut].Visible = false end
+            if visState[kGlow] then visState[kGlow].Visible = false end
+            if visState[kFill] then visState[kFill].Visible = false end
+            if not visState[kMain] then visState[kMain] = Drawing.new("Circle") end
+            GuiOcclude.setCircle(visState[kMain], center, rad, 64, false, drawCol, baseAlpha * 0.22, 1)
+
+            local segs = visState[kSegs]
+            local count = 10
+            local step = (math.pi * 2) / count
+            local arcSpan = step * 0.56
+            for i = 1, count do
+                local s = segs[i]
+                if not s then
+                    s = { o = Drawing.new("Line"), l = Drawing.new("Line") }
+                    segs[i] = s
+                end
+                local a0 = rotAng + (i - 1) * step
+                local a1 = a0 + arcSpan
+                local p0 = v2(center.X + cos(a0) * rad, center.Y + sin(a0) * rad)
+                local p1 = v2(center.X + cos(a1) * rad, center.Y + sin(a1) * rad)
+                if wantOut then
+                    GuiOcclude.setLine(s.o, p0, p1, BLACK, thick + 2.0, baseAlpha * 0.65)
+                elseif s.o then
+                    s.o.Visible = false
+                end
+                GuiOcclude.setLine(s.l, p0, p1, drawCol, thick, baseAlpha)
+            end
+            return
+        end
+
+        local segs = visState[kSegs]
+        for i = 1, #segs do
+            if segs[i].o then segs[i].o.Visible = false end
+            if segs[i].l then segs[i].l.Visible = false end
+        end
+
+        if style == "Закрашенный" then
+            if not visState[kFill] then visState[kFill] = Drawing.new("Circle") end
+            GuiOcclude.setCircle(visState[kFill], center, rad, 72, true, drawCol, lockBoost and 0.095 or 0.055, 1)
+        elseif visState[kFill] then
+            visState[kFill].Visible = false
+        end
+
+        if style == "Двойной (Glow)" or style == "Радужный" then
+            if not visState[kGlow] then visState[kGlow] = Drawing.new("Circle") end
+            GuiOcclude.setCircle(visState[kGlow], center, rad, 72, false, drawCol, baseAlpha * 0.20, thick + 4.5)
+        elseif visState[kGlow] then
+            visState[kGlow].Visible = false
+        end
+
+        if wantOut then
+            if not visState[kOut] then visState[kOut] = Drawing.new("Circle") end
+            GuiOcclude.setCircle(visState[kOut], center, rad, 72, false, BLACK, baseAlpha * 0.62, thick + 2.0)
+        elseif visState[kOut] then
+            visState[kOut].Visible = false
+        end
+
+        if not visState[kMain] then visState[kMain] = Drawing.new("Circle") end
+        GuiOcclude.setCircle(visState[kMain], center, rad, 72, false, drawCol, baseAlpha, thick)
+    end
+
+    local function setTgtSeg(idx, a, b, col, thick, alpha)
+        local o = visState.tgtOut[idx]
+        if not o then o = Drawing.new("Line"); visState.tgtOut[idx] = o end
+        GuiOcclude.setLine(o, a, b, BLACK, thick + 2.0, alpha * 0.72)
+        local l = visState.tgtMain[idx]
+        if not l then l = Drawing.new("Line"); visState.tgtMain[idx] = l end
+        GuiOcclude.setLine(l, a, b, col, thick, alpha)
+    end
+
+    local function projectSeg3D(cam, p0, p1)
+        local cf = cam.CFrame
+        local inv = cf:Inverse()
+        local c0 = inv * p0
+        local c1 = inv * p1
+        local nearZ = -0.15
+        if c0.Z > nearZ and c1.Z > nearZ then return nil, nil end
+        if c0.Z > nearZ then
+            local dz = c1.Z - c0.Z
+            if abs(dz) < 1e-5 then return nil, nil end
+            c0 = c0:Lerp(c1, (nearZ - c0.Z) / dz)
+        elseif c1.Z > nearZ then
+            local dz = c0.Z - c1.Z
+            if abs(dz) < 1e-5 then return nil, nil end
+            c1 = c1:Lerp(c0, (nearZ - c1.Z) / dz)
+        end
+        local sp0, on0 = cam:WorldToViewportPoint(cf * c0)
+        local sp1, on1 = cam:WorldToViewportPoint(cf * c1)
+        if sp0.Z <= 0.05 or sp1.Z <= 0.05 then return nil, nil end
+        if (not on0) and (not on1) then
+            local vp = cam.ViewportSize
+            local x0, y0, x1, y1 = sp0.X, sp0.Y, sp1.X, sp1.Y
+            if (x0 < -40 and x1 < -40) or (x0 > vp.X + 40 and x1 > vp.X + 40)
+                or (y0 < -40 and y1 < -40) or (y0 > vp.Y + 40 and y1 > vp.Y + 40) then
+                return nil, nil
+            end
+        end
+        return v2(sp0.X, sp0.Y), v2(sp1.X, sp1.Y)
     end
 
     local function drawVisuals(cam, A, visTarget)
@@ -9778,32 +9981,51 @@ local Aimbot = (function()
             hideVisuals()
             return
         end
-        local vp = cam.ViewportSize
-        local center = getFovCenter(cam, A)
-        local sCenter = getSilentFovCenter(cam)
-
-        if A.Enabled and A.ShowFOV then
-            if not fovCircle then fovCircle = Drawing.new("Circle") end
-            GuiOcclude.setCircle(fovCircle, center, clamp(A.FOV or 200, 10, 2000), 64, false, A.FOVColor, 0.62, 1.5)
-        elseif fovCircle then
-            fovCircle.Visible = false
-        end
-
-        if A.SilentAim and A.SilentShowFOV ~= false then
-            if not silentFovCircle then silentFovCircle = Drawing.new("Circle") end
-            local sCol = A.SilentFOVColor or rgb(105, 235, 255)
-            GuiOcclude.setCircle(silentFovCircle, sCenter, clamp(A.SilentFOV or 180, 10, 2000), 64, false, sCol, 0.68, 1.5)
-        elseif silentFovCircle then
-            silentFovCircle.Visible = false
-        end
+        local now = clock()
+        local dtVis = (visState.lastFrame > 0) and clamp(now - visState.lastFrame, 0.001, 0.08) or 0.016
+        visState.lastFrame = now
 
         local drawTgt = visTarget
         if not isPartValid(drawTgt) then
             drawTgt = isPartValid(aimTarget) and aimTarget or (isPartValid(silentState.target) and silentState.target or nil)
         end
+        local hasLock = isPartValid(drawTgt)
+        local isSilentTgt = hasLock and (drawTgt == silentState.target) and (drawTgt ~= aimTarget)
+        if drawTgt ~= visState.lastTargetPart then
+            visState.lastTargetPart = drawTgt
+            if hasLock then visState.lockAnimAt = now end
+        end
+        visState.rotAngle = (visState.rotAngle + dtVis * (hasLock and 1.85 or 0.85)) % (math.pi * 2)
+
+        if HUD and HUD.setAimLocked then
+            HUD.setAimLocked(hasLock, isSilentTgt)
+        end
+
+        local vp = cam.ViewportSize
+        local center = getFovCenter(cam, A)
+        local sCenter = getSilentFovCenter(cam)
+        local lockReact = (A.FOVLockReact ~= false)
+
+        if A.Enabled and A.ShowFOV then
+            local aimLocked = lockReact and isPartValid(aimTarget)
+            drawFovGroup(center, clamp(A.FOV or 200, 10, 2000), A.FOVColor or rgb(242, 66, 94),
+                A.FOVStyle or "Двойной (Glow)", (A.FOVOutline ~= false), aimLocked,
+                "fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs", visState.rotAngle, 0.68)
+        else
+            hideFovGroup("fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs")
+        end
+
+        if A.SilentAim and A.SilentShowFOV ~= false then
+            local sLocked = lockReact and isPartValid(silentState.target)
+            drawFovGroup(sCenter, clamp(A.SilentFOV or 180, 10, 2000), A.SilentFOVColor or rgb(105, 235, 255),
+                A.SilentFOVStyle or "Двойной (Glow)", (A.SilentFOVOutline ~= false), sLocked,
+                "sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", -visState.rotAngle * 1.15, 0.70)
+        else
+            hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs")
+        end
 
         local targetOn, scr, rawPos = false, nil, nil
-        if isPartValid(drawTgt) then
+        if hasLock then
             rawPos = partPos(drawTgt)
             if A.ShowTarget or A.DrawTracer or A.ShowPredictDot then
                 local sp, on = cam:WorldToViewportPoint(rawPos)
@@ -9814,19 +10036,124 @@ local Aimbot = (function()
             end
         end
 
+        local usedTgtLines = 0
         if A.ShowTarget and targetOn then
-            if not targetCircle then targetCircle = Drawing.new("Circle") end
-            GuiOcclude.setCircle(targetCircle, scr, 14, 32, false, A.TargetColor, 0.85, 2)
-        elseif targetCircle then
-            targetCircle.Visible = false
+            local tCol = isSilentTgt and (A.SilentFOVColor or rgb(105, 235, 255)) or (A.TargetColor or rgb(255, 80, 80))
+            local tStyle = A.TargetStyle or "Тактический (Ромб)"
+            local pop = clamp(1 - (now - visState.lockAnimAt) / 0.16, 0, 1) * 8
+            local pulse = sin(now * 6) * 1.2
+            local rad = 13 + pop + pulse
+
+            if tStyle == "Кольцо (Circle)" then
+                if not visState.tgtRingOut then visState.tgtRingOut = Drawing.new("Circle") end
+                if not visState.tgtRing then visState.tgtRing = Drawing.new("Circle") end
+                if not visState.tgtFill then visState.tgtFill = Drawing.new("Circle") end
+                GuiOcclude.setCircle(visState.tgtRingOut, scr, rad, 36, false, BLACK, 0.72, 3.8)
+                GuiOcclude.setCircle(visState.tgtRing, scr, rad, 36, false, tCol, 0.90, 1.8)
+                GuiOcclude.setCircle(visState.tgtFill, scr, 2.8, 12, true, tCol:Lerp(WHITE, 0.35), 0.92, 1)
+            elseif tStyle == "Прицел (Reticle)" then
+                if not visState.tgtRingOut then visState.tgtRingOut = Drawing.new("Circle") end
+                if not visState.tgtRing then visState.tgtRing = Drawing.new("Circle") end
+                if visState.tgtFill then visState.tgtFill.Visible = false end
+                GuiOcclude.setCircle(visState.tgtRingOut, scr, rad * 0.68, 28, false, BLACK, 0.72, 3.2)
+                GuiOcclude.setCircle(visState.tgtRing, scr, rad * 0.68, 28, false, tCol, 0.88, 1.4)
+                local inR = rad * 0.45
+                local outR = rad * 1.15
+                usedTgtLines = 4
+                setTgtSeg(1, scr + v2(0, -outR), scr + v2(0, -inR), tCol, 1.7, 0.92)
+                setTgtSeg(2, scr + v2(0, inR), scr + v2(0, outR), tCol, 1.7, 0.92)
+                setTgtSeg(3, scr + v2(-outR, 0), scr + v2(-inR, 0), tCol, 1.7, 0.92)
+                setTgtSeg(4, scr + v2(inR, 0), scr + v2(outR, 0), tCol, 1.7, 0.92)
+            elseif tStyle == "Уголки (Brackets)" then
+                if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
+                if visState.tgtRing then visState.tgtRing.Visible = false end
+                if not visState.tgtFill then visState.tgtFill = Drawing.new("Circle") end
+                GuiOcclude.setCircle(visState.tgtFill, scr, 2.5, 12, true, tCol:Lerp(WHITE, 0.35), 0.90, 1)
+                local arm = 5.5
+                local r = rad
+                usedTgtLines = 8
+                setTgtSeg(1, scr + v2(-r, -r), scr + v2(-r + arm, -r), tCol, 1.7, 0.92)
+                setTgtSeg(2, scr + v2(-r, -r), scr + v2(-r, -r + arm), tCol, 1.7, 0.92)
+                setTgtSeg(3, scr + v2(r, -r), scr + v2(r - arm, -r), tCol, 1.7, 0.92)
+                setTgtSeg(4, scr + v2(r, -r), scr + v2(r, -r + arm), tCol, 1.7, 0.92)
+                setTgtSeg(5, scr + v2(-r, r), scr + v2(-r + arm, r), tCol, 1.7, 0.92)
+                setTgtSeg(6, scr + v2(-r, r), scr + v2(-r, r - arm), tCol, 1.7, 0.92)
+                setTgtSeg(7, scr + v2(r, r), scr + v2(r - arm, r), tCol, 1.7, 0.92)
+                setTgtSeg(8, scr + v2(r, r), scr + v2(r, r - arm), tCol, 1.7, 0.92)
+            else
+                if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
+                if visState.tgtRing then visState.tgtRing.Visible = false end
+                if not visState.tgtFill then visState.tgtFill = Drawing.new("Circle") end
+                GuiOcclude.setCircle(visState.tgtFill, scr, 2.6, 12, true, tCol:Lerp(WHITE, 0.4), 0.94, 1)
+                local spin = sin(now * 2.2) * 0.14
+                local pA = scr + v2(cos(spin - math.pi * 0.5) * rad, sin(spin - math.pi * 0.5) * rad)
+                local pB = scr + v2(cos(spin) * rad, sin(spin) * rad)
+                local pC = scr + v2(cos(spin + math.pi * 0.5) * rad, sin(spin + math.pi * 0.5) * rad)
+                local pD = scr + v2(cos(spin + math.pi) * rad, sin(spin + math.pi) * rad)
+                usedTgtLines = 8
+                setTgtSeg(1, pA, pB, tCol, 1.6, 0.92)
+                setTgtSeg(2, pB, pC, tCol, 1.6, 0.92)
+                setTgtSeg(3, pC, pD, tCol, 1.6, 0.92)
+                setTgtSeg(4, pD, pA, tCol, 1.6, 0.92)
+                local tickIn, tickOut = rad * 0.66, rad * 1.18
+                setTgtSeg(5, scr + v2(0, -tickOut), scr + v2(0, -tickIn), tCol:Lerp(WHITE, 0.3), 1.4, 0.88)
+                setTgtSeg(6, scr + v2(0, tickIn), scr + v2(0, tickOut), tCol:Lerp(WHITE, 0.3), 1.4, 0.88)
+                setTgtSeg(7, scr + v2(-tickOut, 0), scr + v2(-tickIn, 0), tCol:Lerp(WHITE, 0.3), 1.4, 0.88)
+                setTgtSeg(8, scr + v2(tickIn, 0), scr + v2(tickOut, 0), tCol:Lerp(WHITE, 0.3), 1.4, 0.88)
+            end
+
+            if A.TargetInfo ~= false then
+                local tChar = drawTgt:FindFirstAncestorOfClass("Model")
+                local tPlr = tChar and Players:GetPlayerFromCharacter(tChar)
+                local dispName = tPlr and Module.getName(tPlr, tChar) or (tChar and tChar.Name or drawTgt.Name)
+                dispName = utf8Trunc(tostring(dispName or "?"), 14)
+                local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
+                local hpCur = tChar and select(1, Module.getHealth(tChar, tHum))
+                local distSt = floor((rawPos - cam.CFrame.Position).Magnitude + 0.5)
+                local tagMode = isSilentTgt and "SILENT" or "AIM"
+                local hpStr = (type(hpCur) == "number" and hpCur > 0) and string.format(" • %d HP", floor(hpCur + 0.5)) or ""
+                local infoStr = string.format("[%s] %s • %d ст%s", tagMode, dispName, distSt, hpStr)
+                if not visState.tgtLbl then visState.tgtLbl = Drawing.new("Text") end
+                GuiOcclude.setText(visState.tgtLbl, v2(floor(scr.X + 0.5), floor(scr.Y + rad + 7)),
+                    infoStr, 13, FONTS[cfg().ESP.FontName] or 0, tCol:Lerp(WHITE, 0.55), 0.95, true, true)
+            elseif visState.tgtLbl then
+                visState.tgtLbl.Visible = false
+            end
+        else
+            if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
+            if visState.tgtRing then visState.tgtRing.Visible = false end
+            if visState.tgtFill then visState.tgtFill.Visible = false end
+            if visState.tgtLbl then visState.tgtLbl.Visible = false end
+        end
+        for i = usedTgtLines + 1, #visState.tgtOut do
+            if visState.tgtOut[i] then visState.tgtOut[i].Visible = false end
+            if visState.tgtMain[i] then visState.tgtMain[i].Visible = false end
         end
 
         if A.DrawTracer and targetOn then
-            if not tracerLine then tracerLine = Drawing.new("Line") end
-            local tStart = (A.SilentAim and not A.Enabled) and sCenter or v2(vp.X * 0.5, vp.Y)
-            GuiOcclude.setLine(tracerLine, tStart, scr, A.TracerColor, 1.2, 0.55)
-        elseif tracerLine then
-            tracerLine.Visible = false
+            local orig = A.TracerOrigin or "Центр экрана (FOV)"
+            local tStart
+            if orig == "Низ экрана" then
+                tStart = v2(vp.X * 0.5, vp.Y - 4)
+            elseif orig == "Курсор" then
+                tStart = (UIS.MouseBehavior == Enum.MouseBehavior.Default) and UIS:GetMouseLocation() or center
+            else
+                tStart = isSilentTgt and sCenter or center
+            end
+            local trCol = A.TracerColor or WHITE
+            if not visState.tracerOut then visState.tracerOut = Drawing.new("Line") end
+            if not visState.tracerMain then visState.tracerMain = Drawing.new("Line") end
+            if not visState.tracerDotOut then visState.tracerDotOut = Drawing.new("Circle") end
+            if not visState.tracerDot then visState.tracerDot = Drawing.new("Circle") end
+            GuiOcclude.setLine(visState.tracerOut, tStart, scr, BLACK, 3.2, 0.52)
+            GuiOcclude.setLine(visState.tracerMain, tStart, scr, trCol, 1.4, 0.80)
+            GuiOcclude.setCircle(visState.tracerDotOut, scr, 4.0, 12, true, BLACK, 0.65, 1)
+            GuiOcclude.setCircle(visState.tracerDot, scr, 2.4, 12, true, trCol, 0.92, 1)
+        else
+            if visState.tracerOut then visState.tracerOut.Visible = false end
+            if visState.tracerMain then visState.tracerMain.Visible = false end
+            if visState.tracerDotOut then visState.tracerDotOut.Visible = false end
+            if visState.tracerDot then visState.tracerDot.Visible = false end
         end
 
         local predShown = false
@@ -9837,22 +10164,96 @@ local Aimbot = (function()
                 local psp, pon = cam:WorldToViewportPoint(predPos)
                 if pon and psp.Z > 0 then
                     local p2 = v2(psp.X, psp.Y)
-                    local pCol = rgb(105, 235, 255)
+                    local pCol = A.PredictColor or rgb(105, 235, 255)
                     if targetOn then
-                        if not predLine then predLine = Drawing.new("Line") end
-                        GuiOcclude.setLine(predLine, scr, p2, pCol, 1.3, 0.72)
-                    elseif predLine then
-                        predLine.Visible = false
+                        if not visState.predLineOut then visState.predLineOut = Drawing.new("Line") end
+                        if not visState.predLine then visState.predLine = Drawing.new("Line") end
+                        GuiOcclude.setLine(visState.predLineOut, scr, p2, BLACK, 3.2, 0.55)
+                        GuiOcclude.setLine(visState.predLine, scr, p2, pCol, 1.4, 0.82)
+                    else
+                        if visState.predLineOut then visState.predLineOut.Visible = false end
+                        if visState.predLine then visState.predLine.Visible = false end
                     end
-                    if not predDot then predDot = Drawing.new("Circle") end
-                    GuiOcclude.setCircle(predDot, p2, 4.2, 16, true, pCol, 0.94, 1)
+                    if not visState.predRingOut then visState.predRingOut = Drawing.new("Circle") end
+                    if not visState.predRing then visState.predRing = Drawing.new("Circle") end
+                    if not visState.predDotOut then visState.predDotOut = Drawing.new("Circle") end
+                    if not visState.predDot then visState.predDot = Drawing.new("Circle") end
+                    GuiOcclude.setCircle(visState.predRingOut, p2, 7.2, 20, false, BLACK, 0.65, 2.8)
+                    GuiOcclude.setCircle(visState.predRing, p2, 7.2, 20, false, pCol, 0.78, 1.3)
+                    GuiOcclude.setCircle(visState.predDotOut, p2, 4.4, 16, true, BLACK, 0.82, 1)
+                    GuiOcclude.setCircle(visState.predDot, p2, 3.0, 16, true, pCol:Lerp(WHITE, 0.25), 0.96, 1)
                     predShown = true
                 end
             end
         end
         if not predShown then
-            if predDot then predDot.Visible = false end
-            if predLine then predLine.Visible = false end
+            if visState.predLineOut then visState.predLineOut.Visible = false end
+            if visState.predLine then visState.predLine.Visible = false end
+            if visState.predRingOut then visState.predRingOut.Visible = false end
+            if visState.predRing then visState.predRing.Visible = false end
+            if visState.predDotOut then visState.predDotOut.Visible = false end
+            if visState.predDot then visState.predDot.Visible = false end
+        end
+
+        local evs = visState.bEvents
+        if A.BulletTracers and #evs > 0 then
+            local life = clamp(A.BulletTracerLife or 0.45, 0.15, 1.50)
+            local bW = clamp(A.BulletTracerWidth or 2.0, 1.0, 5.0)
+            local bCol = A.BulletTracerColor or rgb(242, 66, 94)
+            local wantRing = (A.BulletImpactRing ~= false)
+            local poolIdx = 0
+            for i = #evs, 1, -1 do
+                local ev = evs[i]
+                local age = now - ev.born
+                if age < 0 or age >= life then
+                    tremove(evs, i)
+                else
+                    local s0, s1 = projectSeg3D(cam, ev.p0, ev.p1)
+                    if s0 and s1 then
+                        poolIdx += 1
+                        local slot = visState.bPool[poolIdx]
+                        if not slot then
+                            slot = {
+                                out = Drawing.new("Line"),
+                                main = Drawing.new("Line"),
+                                ringOut = Drawing.new("Circle"),
+                                ring = Drawing.new("Circle"),
+                            }
+                            visState.bPool[poolIdx] = slot
+                        end
+                        local prog = age / life
+                        local alpha = (1 - prog) * (1 - prog)
+                        local c = ev.isSilent and bCol or bCol:Lerp(WHITE, 0.2)
+                        GuiOcclude.setLine(slot.out, s0, s1, BLACK, bW + 2.4, alpha * 0.60)
+                        GuiOcclude.setLine(slot.main, s0, s1, c, bW, alpha * 0.95)
+                        if wantRing then
+                            local sp1, on1 = cam:WorldToViewportPoint(ev.p1)
+                            if on1 and sp1.Z > 0.1 then
+                                local impPt = v2(sp1.X, sp1.Y)
+                                local rRad = 4 + prog * 14
+                                GuiOcclude.setCircle(slot.ringOut, impPt, rRad, 20, false, BLACK, alpha * 0.55, 2.8)
+                                GuiOcclude.setCircle(slot.ring, impPt, rRad, 20, false, c:Lerp(WHITE, 0.25), alpha * 0.85, 1.3)
+                            else
+                                slot.ringOut.Visible = false
+                                slot.ring.Visible = false
+                            end
+                        else
+                            slot.ringOut.Visible = false
+                            slot.ring.Visible = false
+                        end
+                    end
+                end
+            end
+            for i = poolIdx + 1, #visState.bPool do
+                local slot = visState.bPool[i]
+                slot.out.Visible = false
+                slot.main.Visible = false
+                slot.ringOut.Visible = false
+                slot.ring.Visible = false
+            end
+        else
+            if not A.BulletTracers and #evs > 0 then table.clear(evs) end
+            hideBulletPool()
         end
     end
 
@@ -9965,6 +10366,7 @@ local Aimbot = (function()
                     if ncMethod and setNCM then setNCM(ncMethod) end
                     res = castFn(ws, mbOrigin, mbDir, p)
                 end
+                pushBulletTracer(origin, (res and res.Position) or rawPos, true, false)
                 return res, true
             elseif isWB then
                 local startOff = (targetDist > 14500) and (targetDist - 14000) or 0
@@ -9988,6 +10390,7 @@ local Aimbot = (function()
                         res = castFn(ws, orig2, u2 * len2, p)
                     end
                 end
+                pushBulletTracer(origin, (res and res.Position) or aimPos, true, false)
                 return res, true
             else
                 local startOff = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
@@ -10006,6 +10409,7 @@ local Aimbot = (function()
                     local res2 = (params ~= nil) and castFn(ws, orig2, u2 * len2, params) or castFn(ws, orig2, u2 * len2)
                     if res2 ~= nil then res = res2 end
                 end
+                pushBulletTracer(origin, (res and res.Position) or aimPos, true, false)
                 return res, true
             end
         end
@@ -10063,6 +10467,7 @@ local Aimbot = (function()
                                 if not hp and targetChar and targetChar ~= tPart then
                                     hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { targetChar })
                                 end
+                                pushBulletTracer(ray.Origin, hpos or rawPos, true, false)
                                 return hp, hpos, hn, hm
                             else
                                 local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
@@ -10075,8 +10480,12 @@ local Aimbot = (function()
                                     local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
                                     local snapRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
                                     local hp2, hpos2, hn2, hm2 = origFn(ws, snapRay, a2, a3, a4, ...)
-                                    if hp2 then return hp2, hpos2, hn2, hm2 end
+                                    if hp2 then
+                                        pushBulletTracer(ray.Origin, hpos2 or rawPos, true, false)
+                                        return hp2, hpos2, hn2, hm2
+                                    end
                                 end
+                                pushBulletTracer(ray.Origin, hpos or aimPos, true, false)
                                 return hp, hpos, hn, hm
                             end
                         end
@@ -10150,6 +10559,7 @@ local Aimbot = (function()
                                     if not hp and targetChar and targetChar ~= tPart then
                                         hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { targetChar })
                                     end
+                                    pushBulletTracer(ray.Origin, hpos or rawPos, true, false)
                                     return hp, hpos, hn, hm
                                 end
 
@@ -10185,8 +10595,12 @@ local Aimbot = (function()
                                     else
                                         hp2, hpos2, hn2, hm2 = oldNC(self, snapRay)
                                     end
-                                    if hp2 then return hp2, hpos2, hn2, hm2 end
+                                    if hp2 then
+                                        pushBulletTracer(ray.Origin, hpos2 or rawPos, true, false)
+                                        return hp2, hpos2, hn2, hm2
+                                    end
                                 end
+                                pushBulletTracer(ray.Origin, hpos or aimPos, true, false)
                                 return hp, hpos, hn, hm
                             end
                         end
@@ -10208,8 +10622,10 @@ local Aimbot = (function()
                             local aimPt = tPart.Position
                             local u = safeUnit(aimPt - origRay.Origin, origRay.Direction)
                             local mbOff = clamp(A.SilentMagicDist or 2.5, 0.8, 6.0)
+                            pushBulletTracer(origRay.Origin, aimPt, true, false)
                             return Ray.new(aimPt - u * mbOff, u)
                         end
+                        pushBulletTracer(origRay.Origin, tPos, true, false)
                         return Ray.new(origRay.Origin, safeUnit(tPos - origRay.Origin, origRay.Direction))
                     end
                     return origRay
@@ -10567,6 +10983,7 @@ local Aimbot = (function()
                 silentState.active = true
                 updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A)
                 if A.SilentAutoFire and (nowFrame - lastSilentFire) >= effSilentRate then
+                    visState.lastFireInput = nowFrame
                     local tool = myChar and myChar:FindFirstChildOfClass("Tool")
                     if tool then
                         for _ = 1, silentBurst do
@@ -10580,6 +10997,10 @@ local Aimbot = (function()
                     end
                     lastSilentFire = nowFrame
                     firedThisFrame = true
+                    if A.BulletTracers and (clock() - visState.lastBSpawn) > 0.04 then
+                        local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
+                        pushBulletTracer(startPt, partPos(newSilent), true, true)
+                    end
                 end
             else
                 silentState.active = false
@@ -10711,6 +11132,7 @@ local Aimbot = (function()
                 end
             end
             if canShoot then
+                visState.lastFireInput = now
                 local tool = myChar and myChar:FindFirstChildOfClass("Tool")
                 if tool then
                     pcall(function() tool:Activate() end)
@@ -10719,6 +11141,10 @@ local Aimbot = (function()
                     if m1 then pcall(m1) end
                 end
                 lastFire = now
+                if A.BulletTracers and isPartValid(aimTarget) and (clock() - visState.lastBSpawn) > 0.04 then
+                    local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
+                    pushBulletTracer(startPt, partPos(aimTarget), false, true)
+                end
             end
         end
     end
@@ -10747,12 +11173,27 @@ local Aimbot = (function()
         silentToggleActive = false
         ensureBound(false)
         setCursorLocked(false, cfg().Aimbot)
-        safeDestroy(fovCircle); fovCircle = nil
-        safeDestroy(silentFovCircle); silentFovCircle = nil
-        safeDestroy(targetCircle); targetCircle = nil
-        safeDestroy(tracerLine); tracerLine = nil
-        safeDestroy(predDot); predDot = nil
-        safeDestroy(predLine); predLine = nil
+        for _, k in ipairs({ "fovOut", "fovMain", "fovGlow", "fovFill", "sFovOut", "sFovMain", "sFovGlow", "sFovFill",
+            "tgtRingOut", "tgtRing", "tgtFill", "tgtLbl", "tracerOut", "tracerMain", "tracerDotOut", "tracerDot",
+            "predLineOut", "predLine", "predDotOut", "predDot", "predRingOut", "predRing" }) do
+            if visState[k] then safeDestroy(visState[k]); visState[k] = nil end
+        end
+        for _, segKey in ipairs({ "fovSegs", "sFovSegs" }) do
+            for _, s in ipairs(visState[segKey]) do
+                safeDestroy(s.o); safeDestroy(s.l)
+            end
+            table.clear(visState[segKey])
+        end
+        for _, o in ipairs(visState.tgtOut) do safeDestroy(o) end
+        for _, o in ipairs(visState.tgtMain) do safeDestroy(o) end
+        table.clear(visState.tgtOut); table.clear(visState.tgtMain)
+        for _, b in ipairs(visState.bPool) do
+            safeDestroy(b.out); safeDestroy(b.main); safeDestroy(b.ringOut); safeDestroy(b.ring)
+        end
+        table.clear(visState.bPool)
+        table.clear(visState.bEvents)
+        visState.lastTargetPart = nil
+        if HUD and HUD.setAimLocked then HUD.setAimLocked(false, false) end
         restoreRapidTools()
         if isUnloaded or cleaned then
             restoreSilentHooks()
@@ -10857,6 +11298,19 @@ local Movement = (function()
         cfFallback = false,
         lastCFDelta = ZERO_VEC,
         lowHopLast = 0,
+    }
+
+    local vehState = {
+        seatCache = {},
+        lastScan = 0,
+        lastSitTry = 0,
+        sitTries = {},
+        badSeats = {},
+        lastSeat = nil,
+        origSeatProps = {},
+        velActive = false,
+        velTarget = ZERO_VEC,
+        root = nil,
     }
 
     local function fillRayIgnore(char, cam)
@@ -11063,6 +11517,10 @@ local Movement = (function()
             local cv = hrp.AssemblyLinearVelocity
             hrp.AssemblyLinearVelocity = v3(spdState.velTarget.X, cv.Y, spdState.velTarget.Z)
         end
+        if vehState.velActive and M.VehSpeedEnabled and vehState.root and vehState.root.Parent and not vehState.root.Anchored then
+            local vcv = vehState.root.AssemblyLinearVelocity
+            vehState.root.AssemblyLinearVelocity = v3(vehState.velTarget.X, vcv.Y, vehState.velTarget.Z)
+        end
     end
 
     local function syncStepConn(needStep)
@@ -11149,6 +11607,133 @@ local Movement = (function()
         if origGravity ~= nil then
             pcall(function() workspace.Gravity = origGravity end)
             origGravity = nil
+        end
+    end
+
+    local function restoreVehicleSeat(onlySeat)
+        for seat, props in pairs(vehState.origSeatProps) do
+            if not onlySeat or seat == onlySeat then
+                if seat and seat.Parent and seat:IsA("VehicleSeat") then
+                    pcall(function()
+                        seat.MaxSpeed = props.maxSpd
+                        seat.Torque = props.torque
+                        seat.TurnSpeed = props.turnSpd
+                    end)
+                end
+                vehState.origSeatProps[seat] = nil
+            end
+        end
+        if not onlySeat or vehState.lastSeat == onlySeat then
+            vehState.lastSeat = nil
+        end
+        if not onlySeat then
+            vehState.velActive = false
+            vehState.velTarget = ZERO_VEC
+            vehState.root = nil
+        end
+    end
+
+    local function scanSeats(now)
+        if now - vehState.lastScan < 0.45 then return end
+        vehState.lastScan = now
+        tclear(vehState.seatCache)
+        for _, inst in ipairs(workspace:GetDescendants()) do
+            if inst:IsA("VehicleSeat") or inst:IsA("Seat") then
+                tinsert(vehState.seatCache, inst)
+            end
+        end
+    end
+
+    local function findNearestSeat(hrp, char, M, now)
+        scanSeats(now)
+        local filter = M.VehSeatFilter or "Сначала VehicleSeat, затем Seat"
+        local maxR = clamp(M.VehSearchRadius or 400, 20, 3000)
+        local myPos = hrp.Position
+        local bestSeat, bestTier, bestDist = nil, 99, maxR + 1
+
+        for i = #vehState.seatCache, 1, -1 do
+            local s = vehState.seatCache[i]
+            if not (s and s.Parent and s:IsDescendantOf(workspace)) then
+                tremove(vehState.seatCache, i)
+            else
+                local isVeh = s:IsA("VehicleSeat")
+                local allowed = isVeh or (filter ~= "Только VehicleSeat")
+                if allowed and not s.Disabled and s.Occupant == nil then
+                    local badUntil = vehState.badSeats[s]
+                    if not (badUntil and now < badUntil) then
+                        local anc = s:FindFirstAncestorOfClass("Model")
+                        if anc == workspace then anc = nil end
+                        if not (anc and (anc == char or Players:GetPlayerFromCharacter(anc))) then
+                            local d = (s.Position - myPos).Magnitude
+                            if d <= maxR then
+                                local tier = 99
+                                if isVeh then
+                                    tier = (not s.Anchored) and 1 or 2
+                                elseif not s.Anchored then
+                                    tier = 3
+                                elseif filter == "Любое сиденье (Seat)" then
+                                    tier = 4
+                                end
+                                if tier < bestTier or (tier == bestTier and d < bestDist) then
+                                    bestSeat, bestTier, bestDist = s, tier, d
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return bestSeat, bestDist
+    end
+
+    local function trySitInSeat(seat, hum, hrp, dist, now)
+        if not (seat and seat.Parent and hum and hum.Parent and hrp and hrp.Parent) then return end
+        if now - vehState.lastSitTry < 0.45 then return end
+        vehState.lastSitTry = now
+
+        local tries = (vehState.sitTries[seat] or 0) + 1
+        vehState.sitTries[seat] = tries
+        if tries > 4 then
+            vehState.badSeats[seat] = now + 4.0
+            vehState.sitTries[seat] = 0
+            return
+        end
+
+        if dist > 7 then
+            hrp.AssemblyLinearVelocity = ZERO_VEC
+            hrp.AssemblyAngularVelocity = ZERO_VEC
+            hrp.CFrame = seat.CFrame * cfNew(0, 1.8, 0)
+        end
+
+        if hum.Sit then
+            pcall(function() hum.Sit = false end)
+        end
+        pcall(seat.Sit, seat, hum)
+
+        local g = getgenv_()
+        local fti = (type(firetouchinterest) == "function" and firetouchinterest) or (g and type(g.firetouchinterest) == "function" and g.firetouchinterest) or nil
+        if fti then
+            pcall(fti, hrp, seat, 0)
+            task.delay(0.04, function()
+                if not isUnloaded and hrp and hrp.Parent and seat and seat.Parent then
+                    pcall(fti, hrp, seat, 1)
+                end
+            end)
+        end
+        local fpp = (type(fireproximityprompt) == "function" and fireproximityprompt) or (g and type(g.fireproximityprompt) == "function" and g.fireproximityprompt) or nil
+        if fpp then
+            local pScope = seat:FindFirstAncestorOfClass("Model")
+            if pScope == workspace or not pScope then pScope = seat.Parent end
+            if pScope then
+                for _, ch in ipairs(pScope:GetDescendants()) do
+                    if ch:IsA("ProximityPrompt") and ch.Enabled and (ch.Parent and ch.Parent:IsA("BasePart")) then
+                        if (ch.Parent.Position - seat.Position).Magnitude <= 14 then
+                            pcall(fpp, ch)
+                            break
+                        end
+                    end
+                end
+            end
         end
     end
 
@@ -11472,11 +12057,12 @@ local Movement = (function()
         if not M then return end
 
         local now = clock()
-        local anyActive = M.FlyEnabled or M.SpeedEnabled or M.TPSpeedEnabled or M.NoClip
+        local anyActive = M.FlyEnabled or M.SpeedEnabled or M.TPSpeedEnabled or M.VehSpeedEnabled or M.NoClip
             or M.JumpEnabled or M.GravityEnabled or M.BhopEnabled
             or M.SpiderEnabled or M.AntiVoid or M.NoSlowdown or (now <= dashUntil)
         local hasPending = (origGravity ~= nil) or (origWalkSpeed ~= nil) or (origJumpPower ~= nil)
             or (origJumpHeight ~= nil) or (flyHum ~= nil) or (noclipChar ~= nil) or ctrlState.flyActive
+            or (vehState.lastSeat ~= nil) or vehState.velActive
             or simHeldA or simHeldD or simWReleased or (stepConn ~= nil) or (preSimConn ~= nil) or (hbConn ~= nil)
         if not anyActive and not hasPending then
             return
@@ -11507,6 +12093,7 @@ local Movement = (function()
             spdState.prevPos = nil
             spdState.cfFallback = false
             spdState.velAppliedFrames = 0
+            restoreVehicleSeat(nil)
             restoreFly(hum, hrp)
             restoreSpeed(nil)
             restoreJump(nil)
@@ -11617,8 +12204,11 @@ local Movement = (function()
         spdState.prevDir = ZERO_VEC
         spdState.prevSpeedOut = 0
 
+        local seatedPart = (hum and hum.Parent) and hum.SeatPart or nil
+        if seatedPart and (not seatedPart.Parent or seatedPart == hrp) then seatedPart = nil end
+
         local inRollback = (now < spdState.rollbackUntil)
-        if M.SpeedEnabled and not M.FlyEnabled and not inRollback then
+        if M.SpeedEnabled and not M.FlyEnabled and not seatedPart and not inRollback then
             local mode = M.SpeedMode or "Pulse (Обход интервалов)"
             local rawSpd = clamp(M.SpeedValue or 32, 4, 250)
             local dir = resolveMoveXZ(hum, cam, typing, menuOpen)
@@ -11840,10 +12430,165 @@ local Movement = (function()
             restoreFly(hum, hrp)
         end
 
-        syncPhysConn(spdState.velActive or M.FlyEnabled)
+        -- Vehicle SpeedHack Anti-Cheat Bypass (Auto-Sit + VehicleSeat / Velocity / CFrame Drive)
+        vehState.velActive = false
+        vehState.root = nil
+        if M.VehSpeedEnabled and not M.FlyEnabled then
+            if seatedPart then
+                vehState.sitTries[seatedPart] = nil
+                if vehState.lastSeat and vehState.lastSeat ~= seatedPart then
+                    restoreVehicleSeat(vehState.lastSeat)
+                end
+                vehState.lastSeat = seatedPart
+
+                local vehModel = seatedPart:FindFirstAncestorOfClass("Model")
+                if vehModel == workspace or vehModel == char then vehModel = nil end
+                local vehRoot = seatedPart.AssemblyRootPart
+                if not vehRoot or vehRoot:IsDescendantOf(char) then
+                    vehRoot = (vehModel and vehModel.PrimaryPart and not vehModel.PrimaryPart:IsDescendantOf(char) and vehModel.PrimaryPart) or seatedPart
+                end
+                local vMode = M.VehMode or "Умный (Velocity + Seat)"
+                local targetSpd = clamp(M.VehSpeedValue or 110, 16, 400)
+                if M.VehBoost and not typing and not menuOpen and UIS:IsKeyDown(Enum.KeyCode.LeftShift) then
+                    targetSpd *= 1.5
+                end
+
+                if seatedPart:IsA("VehicleSeat") then
+                    if not vehState.origSeatProps[seatedPart] then
+                        vehState.origSeatProps[seatedPart] = {
+                            maxSpd = seatedPart.MaxSpeed,
+                            torque = seatedPart.Torque,
+                            turnSpd = seatedPart.TurnSpeed,
+                        }
+                    end
+                    if vMode == "Умный (Velocity + Seat)" or vMode == "Параметры Seat (Легит)" then
+                        local orig = vehState.origSeatProps[seatedPart]
+                        seatedPart.MaxSpeed = max(orig.maxSpd, targetSpd)
+                        seatedPart.Torque = max(orig.torque, clamp(targetSpd * 30, 500, 15000))
+                        seatedPart.TurnSpeed = max(orig.turnSpd, 3.0)
+                    end
+                end
+
+                local throttleIn, steerIn = 0, 0
+                if not typing and not menuOpen then
+                    if UIS:IsKeyDown(Enum.KeyCode.W) then throttleIn += 1 end
+                    if UIS:IsKeyDown(Enum.KeyCode.S) then throttleIn -= 1 end
+                    if UIS:IsKeyDown(Enum.KeyCode.D) then steerIn += 1 end
+                    if UIS:IsKeyDown(Enum.KeyCode.A) then steerIn -= 1 end
+                end
+                if throttleIn == 0 and steerIn == 0 and seatedPart:IsA("VehicleSeat") then
+                    throttleIn = seatedPart.ThrottleFloat
+                    steerIn = seatedPart.SteerFloat
+                end
+
+                local driveDir = ZERO_VEC
+                if M.VehDirMode == "По курсу транспорта (Руль)" then
+                    local lv = seatedPart.CFrame.LookVector
+                    local xz = v3(lv.X, 0, lv.Z)
+                    local fwd = xz.Magnitude > 1e-4 and (xz / xz.Magnitude) or ZERO_VEC
+                    if abs(throttleIn) > 0.05 then
+                        driveDir = fwd * (throttleIn > 0 and 1 or -1)
+                    end
+                    if not vehRoot.Anchored and abs(steerIn) > 0.05 then
+                        local av = vehRoot.AssemblyAngularVelocity
+                        local steerDir = (throttleIn < -0.05) and steerIn or -steerIn
+                        vehRoot.AssemblyAngularVelocity = v3(av.X, steerDir * 2.4, av.Z)
+                    end
+                else
+                    driveDir = camMoveDir(cam, false, typing or menuOpen, true)
+                    if driveDir.Magnitude < 0.05 and hum and hum.MoveDirection.Magnitude > 0.05 then
+                        local md = hum.MoveDirection
+                        local mxz = v3(md.X, 0, md.Z)
+                        driveDir = mxz.Magnitude > 1e-4 and (mxz / mxz.Magnitude) or ZERO_VEC
+                    end
+                end
+
+                local useCF = (vMode == "CFrame (Все транспорты)") or vehRoot.Anchored
+                if vMode == "Параметры Seat (Легит)" and seatedPart:IsA("VehicleSeat") and not vehRoot.Anchored then
+                    -- Pure VehicleSeat property boost only
+                elseif useCF then
+                    if driveDir.Magnitude > 0.05 then
+                        local stepDist = targetSpd * stepDt
+                        local lift = 0
+                        tclear(movRayIgnore)
+                        movRayIgnore[1] = char
+                        local rn = 1
+                        if cam then rn += 1; movRayIgnore[rn] = cam end
+                        if vehModel then rn += 1; movRayIgnore[rn] = vehModel else rn += 1; movRayIgnore[rn] = vehRoot end
+                        movRayParams.FilterDescendantsInstances = movRayIgnore
+                        local rHit = rawRay(vehRoot.Position, driveDir * (stepDist + 3.5), movRayParams)
+                        if rHit and rHit.Instance and rHit.Instance.CanCollide then
+                            local hi = rawRay(vehRoot.Position + v3(0, 3.0, 0), driveDir * (stepDist + 3.5), movRayParams)
+                            if not hi or not hi.Instance or not hi.Instance.CanCollide then
+                                lift = 1.6 * stepDt * 12
+                            else
+                                stepDist = max(0, rHit.Distance - 3.2)
+                            end
+                        end
+                        if stepDist > 0.001 then
+                            local deltaV = driveDir * stepDist + v3(0, lift, 0)
+                            if vehModel then
+                                pcall(function() vehModel:PivotTo(vehModel:GetPivot() + deltaV) end)
+                            else
+                                vehRoot.CFrame = vehRoot.CFrame + deltaV
+                            end
+                            if not vehRoot.Anchored then
+                                local cv = vehRoot.AssemblyLinearVelocity
+                                vehRoot.AssemblyLinearVelocity = v3(0, cv.Y, 0)
+                            end
+                        end
+                    end
+                else
+                    if M.VehAntiFlip ~= false and seatedPart.CFrame.UpVector.Y < 0.62 then
+                        local av = vehRoot.AssemblyAngularVelocity
+                        local fix = seatedPart.CFrame.UpVector:Cross(UP_AXIS) * 14
+                        vehRoot.AssemblyAngularVelocity = v3(av.X * 0.25 + fix.X, av.Y, av.Z * 0.25 + fix.Z)
+                    end
+                    if driveDir.Magnitude > 0.05 then
+                        if M.VehDirMode ~= "По курсу транспорта (Руль)" and not vehRoot.Anchored then
+                            local lv = seatedPart.CFrame.LookVector
+                            local curFwd = v3(lv.X, 0, lv.Z)
+                            if curFwd.Magnitude > 1e-4 then
+                                curFwd = curFwd / curFwd.Magnitude
+                                local crossY = curFwd.X * driveDir.Z - curFwd.Z * driveDir.X
+                                local dotY = curFwd.X * driveDir.X + curFwd.Z * driveDir.Z
+                                local angErr = math.atan2(-crossY, dotY)
+                                if abs(angErr) > 0.06 and abs(angErr) < 2.6 then
+                                    local av = vehRoot.AssemblyAngularVelocity
+                                    vehRoot.AssemblyAngularVelocity = v3(av.X, clamp(angErr * 5.0, -4.5, 4.5), av.Z)
+                                end
+                            end
+                        end
+                        local curVehVel = vehRoot.AssemblyLinearVelocity
+                        local curXZ = v3(curVehVel.X, 0, curVehVel.Z)
+                        local wantXZ = driveDir * targetSpd
+                        local alpha = clamp(stepDt * 11, 0, 1)
+                        local outXZ = curXZ:Lerp(wantXZ, alpha)
+                        vehState.velTarget = outXZ
+                        vehState.velActive = true
+                        vehState.root = vehRoot
+                        vehRoot.AssemblyLinearVelocity = v3(outXZ.X, curVehVel.Y, outXZ.Z)
+                    end
+                end
+            else
+                if vehState.lastSeat then
+                    restoreVehicleSeat(vehState.lastSeat)
+                end
+                if M.VehAutoSit ~= false and not typing then
+                    local bestSeat, bestDist = findNearestSeat(hrp, char, M, now)
+                    if bestSeat then
+                        trySitInSeat(bestSeat, hum, hrp, bestDist, now)
+                    end
+                end
+            end
+        elseif vehState.lastSeat ~= nil or next(vehState.origSeatProps) ~= nil then
+            restoreVehicleSeat(nil)
+        end
+
+        syncPhysConn(spdState.velActive or M.FlyEnabled or vehState.velActive)
 
         -- Dash Motion
-        if now <= dashUntil and not M.FlyEnabled then
+        if now <= dashUntil and not M.FlyEnabled and not seatedPart then
             local p = clamp(M.DashPower or 68, 20, 180)
             local dStep, lift = wallSafeStep(char, cam, hrp.Position, dashDir, p * 0.28 * stepDt)
             if dStep > 0.001 then
@@ -11852,7 +12597,7 @@ local Movement = (function()
         end
 
         -- TP SpeedHack (Continuous or Interval Pulse + Slope Climbing + Walk Subtract)
-        if M.TPSpeedEnabled and not M.FlyEnabled and not typing and not inRollback then
+        if M.TPSpeedEnabled and not M.FlyEnabled and not seatedPart and not typing and not inRollback then
             local moveXZ = resolveMoveXZ(hum, cam, typing, menuOpen)
             if moveXZ.Magnitude > 0.05 then
                 local rawTP = clamp(M.TPSpeedValue or 36, 4, 250)
@@ -11890,7 +12635,7 @@ local Movement = (function()
         end
 
         -- Smart Multi-Direction Spider + Ledge Vault
-        if M.SpiderEnabled and not M.FlyEnabled and not M.NoClip and not typing and not menuOpen then
+        if M.SpiderEnabled and not M.FlyEnabled and not seatedPart and not M.NoClip and not typing and not menuOpen then
             local probeDir = resolveMoveXZ(hum, cam, typing, menuOpen)
             if probeDir.Magnitude < 0.05 then
                 local lv = hrp.CFrame.LookVector
@@ -11916,7 +12661,7 @@ local Movement = (function()
 
         -- Pure CS-Clone BunnyHop (NO artificial WalkSpeed / horizontal velocity / CFrame boost)
         local spaceHeld = physSpace or ((not simSpaceIgnore) and not typing and UIS:IsKeyDown(Enum.KeyCode.Space))
-        local bhopActive = M.BhopEnabled and (not M.FlyEnabled) and (not typing) and (not menuOpen)
+        local bhopActive = M.BhopEnabled and (not M.FlyEnabled) and (not seatedPart) and (not typing) and (not menuOpen)
             and ((not M.BhopRequireSpace) or spaceHeld)
 
         if bhopActive then
@@ -12028,6 +12773,8 @@ local Movement = (function()
         if stepConn then safeDestroy(stepConn); stepConn = nil end
         if preSimConn then safeDestroy(preSimConn); preSimConn = nil end
         if hbConn then safeDestroy(hbConn); hbConn = nil end
+        restoreVehicleSeat(nil)
+        tclear(vehState.seatCache); tclear(vehState.sitTries); tclear(vehState.badSeats)
         restoreNoClip()
         restoreGravity()
         local _, hum, hrp = resolveLocalRig(workspace.CurrentCamera)
@@ -19454,6 +20201,11 @@ do
     addToggle(sa, "AimSilentShowFOV", "Показывать круг Silent FOV", { "Aimbot", "SilentShowFOV" },
         "Рисует отдельный круг FOV для Silent Aim.")
     withDep(sa, "AimSilentShowFOV", true, function(d)
+        addDropdown(d, "AimSilentFOVStyle", "Стиль Silent FOV", { "Aimbot", "SilentFOVStyle" },
+            { "Двойной (Glow)", "Классический", "Закрашенный", "Сегменты (Spin)", "Радужный" },
+            "Стиль отображения круга Silent FOV (свечение, заливка, вращающиеся сегменты или радуга).")
+        addToggle(d, "AimSilentFOVOutline", "Контур Silent FOV", { "Aimbot", "SilentFOVOutline" },
+            "Тёмная контрастная обводка вокруг круга Silent FOV.")
         addColorPicker(d, "AimSilentFOVCol", "Цвет круга Silent", { "Aimbot", "SilentFOVColor" })
     end)
     addDropdown(sa, "AimSilentPart", "Часть тела Silent", { "Aimbot", "SilentTargetPart" },
@@ -19513,17 +20265,43 @@ do
     addToggle(av, "AimShowFOV", "Показывать круг FOV", { "Aimbot", "ShowFOV" },
         "Рисует радиус захвата целей вокруг центра экрана (прячется за открытым меню).")
     withDep(av, "AimShowFOV", true, function(d)
+        addDropdown(d, "AimFOVStyle", "Стиль круга FOV", { "Aimbot", "FOVStyle" },
+            { "Двойной (Glow)", "Классический", "Закрашенный", "Сегменты (Spin)", "Радужный" },
+            "Двойной (Glow) — свечение и чёткий контур; Закрашенный — лёгкая тонировка внутри; Сегменты — вращающиеся дуги; Радужный — перелив.")
+        addToggle(d, "AimFOVOutline", "Контур круга FOV", { "Aimbot", "FOVOutline" },
+            "Тёмная контрастная обводка, чтобы круг не терялся на ярком фоне.")
+        addToggle(d, "AimFOVLockReact", "Реакция FOV на цель", { "Aimbot", "FOVLockReact" },
+            "Подсвечивает и уплотняет круг FOV, когда цель находится в захвате.")
         addColorPicker(d, "AimFOVCol", "Цвет круга FOV", { "Aimbot", "FOVColor" })
     end)
     addToggle(av, "AimShowTarget", "Маркер на цели", { "Aimbot", "ShowTarget" },
-        "Рисует круг на текущей захваченной цели.")
+        "Рисует тактический индикатор на текущей захваченной цели.")
     withDep(av, "AimShowTarget", true, function(d)
+        addDropdown(d, "AimTargetStyle", "Стиль маркера", { "Aimbot", "TargetStyle" },
+            { "Тактический (Ромб)", "Уголки (Brackets)", "Прицел (Reticle)", "Кольцо (Circle)" },
+            "Форма прицельного маркера на захваченной цели (ромб с рисками, уголки, перекрестие или двойное кольцо).")
+        addToggle(d, "AimTargetInfo", "Инфо о цели (Имя/Дист/HP)", { "Aimbot", "TargetInfo" },
+            "Показывает режим захвата [AIM]/[SILENT], имя, дистанцию и HP прямо под маркером.")
         addColorPicker(d, "AimTargetCol", "Цвет маркера цели", { "Aimbot", "TargetColor" })
     end)
     addToggle(av, "AimTracer", "Трейсер к цели", { "Aimbot", "DrawTracer" },
-        "Проводит линию от низа экрана к захваченной цели.")
+        "Проводит контрастную линию с точкой к захваченной цели.")
     withDep(av, "AimTracer", true, function(d)
+        addDropdown(d, "AimTracerOrigin", "Откуда рисовать", { "Aimbot", "TracerOrigin" },
+            { "Центр экрана (FOV)", "Низ экрана", "Курсор" },
+            "Начальная точка линии трейсера аимбота.")
         addColorPicker(d, "AimTracerCol", "Цвет трейсера", { "Aimbot", "TracerColor" })
+    end)
+    addToggle(av, "AimBulletTracers", "Трассеры пуль (Bullet Tracers)", { "Aimbot", "BulletTracers" },
+        "Рисует светящийся след выстрела и волну попадания при стрельбе с Silent Aim или Аимботом.")
+    withDep(av, "AimBulletTracers", true, function(d)
+        addSlider(d, "AimBulletTracerLife", "Длительность следа (сек)", { "Aimbot", "BulletTracerLife" }, 0.15, 1.50, 2,
+            "Сколько секунд след пули остаётся на экране перед затуханием.")
+        addSlider(d, "AimBulletTracerWidth", "Толщина трассера", { "Aimbot", "BulletTracerWidth" }, 1.0, 5.0, 1,
+            "Толщина линии трассера выстрела в пикселях.")
+        addToggle(d, "AimBulletImpactRing", "Кольцо попадания", { "Aimbot", "BulletImpactRing" },
+            "Расширяющееся ударное кольцо в точке попадания пули.")
+        addColorPicker(d, "AimBulletTracerCol", "Цвет трассеров пуль", { "Aimbot", "BulletTracerColor" })
     end)
 
     CUR_GROUP = "Предикт и Баллистика"
@@ -19550,7 +20328,10 @@ do
     addToggle(pr, "AimPredictResolver", "Резолвер (Anti-Desync)", { "Aimbot", "PredictResolver" },
         "Сглаживает дёрганную скорость и защищает от фейк-скорости / анти-аима по реальному смещению позиции.")
     addToggle(pr, "AimShowPredict", "Показывать точку предикта", { "Aimbot", "ShowPredictDot" },
-        "Рисует голубую точку упреждения и линию от тела цели туда, куда реально пойдёт выстрел.")
+        "Рисует прицельное кольцо упреждения и линию от тела цели туда, куда реально пойдёт выстрел.")
+    withDep(pr, "AimShowPredict", true, function(d)
+        addColorPicker(d, "AimPredictCol", "Цвет точки предикта", { "Aimbot", "PredictColor" })
+    end)
 
     CUR_GROUP = "Плавность и Джиттер"
     local sm = Tabs.Aimbot:AddRightGroupbox("Плавность и Джиттер")
@@ -20111,6 +20892,9 @@ do
             "Плавно вращает прицел вокруг своей оси.")
         addToggle(d, "XhRainbow", "Радужный цвет", { "Crosshair", "Rainbow" },
             "Прицел плавно переливается цветами радуги.")
+        addToggle(d, "XhTargetReact", "Реакция на захват (Aimbot)", { "Crosshair", "TargetReact" },
+            "Окрашивает и слегка сжимает кастомный прицел при захвате цели Аимботом или Silent Aim.")
+        addColorPicker(d, "XhTargetReactCol", "Цвет реакции прицела", { "Crosshair", "TargetReactColor" })
         addColorPicker(d, "XhColor", "Цвет прицела", { "Crosshair", "Color" })
     end)
 
@@ -20632,6 +21416,38 @@ do
         addSlider(d, "MovGravVal", "Гравитация (Gravity)", { "Movement", "Gravity" }, 5, 450, 1,
             "Уровень гравитации мира (стандарт в Roblox — 196.2).")
     end)
+
+    CUR_GROUP = "Транспорт (Обход АЧ)"
+    local vh = Tabs.Movement:AddRightGroupbox("Транспорт (Обход АЧ)")
+    addToggle(vh, "MovVehSpeedOn", "Спидхак на транспорте (Обход)", { "Movement", "VehSpeedEnabled" },
+        "Ищет ближайший свободный транспорт, сажает персонажа и ускоряет сам транспорт вместо игрока — античиты на скорость бега почти всегда игнорируют транспорт.")
+    vh:AddLabel("Клавиша транспорта"):AddKeyPicker("KeyVehSpeed", {
+        Default = "B", Mode = "Toggle", NoUI = true, Text = "Vehicle Speed",
+    })
+    regSearch("Клавиша транспорта (KeyVehSpeed)", "Включает или выключает спидхак на транспорте (по умолчанию B)")
+    withDep(vh, "MovVehSpeedOn", true, function(d)
+        addDropdown(d, "MovVehMode", "Режим ускорения", { "Movement", "VehMode" },
+            { "Умный (Velocity + Seat)", "Параметры Seat (Легит)", "Velocity (Физика)", "CFrame (Все транспорты)" },
+            "Умный — повышает лимиты VehicleSeat + плавно разгоняет физику транспорта; Параметры Seat — только нативные свойства кресла; CFrame — работает даже на статичных/скриптовых сиденьях.")
+        addDropdown(d, "MovVehDir", "Управление движением", { "Movement", "VehDirMode" },
+            { "По камере (WASD)", "По курсу транспорта (Руль)" },
+            "По камере — едет туда, куда направлена камера с автоповоротом; По курсу — газ/назад по носу транспорта и руль A/D.")
+        addSlider(d, "MovVehSpeed", "Скорость транспорта", { "Movement", "VehSpeedValue" }, 16, 400, 0,
+            "Целевая скорость разгона транспорта в стадах/сек.")
+        addToggle(d, "MovVehBoost", "Ускорение на LeftShift (x1.5)", { "Movement", "VehBoost" },
+            "При зажатом LeftShift временно ускоряет транспорт в 1.5 раза.")
+        addToggle(d, "MovVehAntiFlip", "Стабилизация (Не переворачиваться)", { "Movement", "VehAntiFlip" },
+            "Не даёт транспорту перевернуться на кочках при высокой скорости.")
+        addToggle(d, "MovVehAutoSit", "Авто-посадка в ближайший транспорт", { "Movement", "VehAutoSit" },
+            "Автоматически находит ближайший свободный транспорт в радиусе и сажает персонажа (через Sit, Touch и ProximityPrompt).")
+        withDep(d, "MovVehAutoSit", true, function(sd)
+            addDropdown(sd, "MovVehSeatType", "Тип сидений", { "Movement", "VehSeatFilter" },
+                { "Сначала VehicleSeat, затем Seat", "Только VehicleSeat", "Любое сиденье (Seat)" },
+                "Приоритет поиска: водительские VehicleSeat (машины/лодки/вертолёты) или любые свободные сиденья Seat.")
+            addSlider(sd, "MovVehRadius", "Радиус поиска (стады)", { "Movement", "VehSearchRadius" }, 25, 2500, 0,
+                "Максимальное расстояние поиска ближайшего свободного транспорта.")
+        end)
+    end)
 end
 
 do
@@ -20803,12 +21619,14 @@ do
         ["Аимбот (Aimbot и Humanization)"] = table.concat({
             "• Активация: включите «Включить Аимбот» и выберите режим клавиши — Зажатие (Hold, по умолчанию LeftShift), Переключение (Toggle) или Всегда.",
             "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
+            "• Визуалы аимбота: стили FOV (Двойной Glow, Закрашенный, вращающиеся Сегменты, Радужный) с реакцией на цель, тактические маркеры (Ромб, Уголки, Прицел, Кольцо) с инфо-плашкой [AIM]/[SILENT], трассеры пуль (Bullet Tracers) с ударным кольцом и реакция кастомного прицела на захват.",
             "• Предикт и Баллистика: Авто-режим сам адаптируется под текущий пинг, скорость/ускорение цели и баллистику; Ручной режим даёт точное значение в секундах (0.000–0.400), множитель Y, учёт дистанции, скорость пули, Drop Comp и резолвер с визуальной точкой предикта.",
             "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, дистанция до 25000, Wallbang прострел стен, Magic Bullet, Rapid Fire ускорение оружия, Дальний довод и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а также авто-лок в 1-м лице и умная фиксация курсора.",
         }, "\n"),
         ["Мувмент и CS BunnyHop"] = table.concat({
             "• Полёт (Fly, бинд X): Физика (Velocity без проседания), Стелс (без PlatformStand — обход античитов) и CFrame (со ступеньками), ускорение на LeftShift и NoClip.",
             "• SpeedHack и обход интервалов: Pulse (короткие импульсы + восстановление), Safe +35% (внутри допуска лага), LowHop (ускорение в воздухе), Velocity (без WalkSpeed) и WalkSpeed + авто-Анти-откат (Anti-Rubberband).",
+            "• Транспорт (Обход АЧ, бинд B): автоматически ищет ближайший свободный транспорт, сажает персонажа и разгоняет сам транспорт (через VehicleSeat / Velocity / CFrame) со стабилизацией от переворота.",
             "• TP SpeedHack и NoSlowdown: плавный и импульсный режимы CFrame с вычитанием обычного шага и подъёмом по ступенькам + независимое Анти-замедление.",
             "• Доп. мувмент: Рывок / Dash (бинд C, WASD или 3D по камере), Click TP (отступ от потолков/стен), всесторонний Spider с перепрыгиванием края и Умный Anti-Void.",
             "• CS BunnyHop (без искусственного ускорения): НЕ меняет WalkSpeed и не толкает вперёд — прыжки на 1-й кадр приземления, FPS-независимые автострейфы A/D, плавный синус-зигзаг, Edge Jump с уступа и умное отпускание W.",
@@ -20945,7 +21763,7 @@ do
         root.Aimbot.SilentRapidFire = false
         root.Aimbot.SilentAutoFire = false
         local M = root.Movement
-        M.FlyEnabled, M.SpeedEnabled, M.TPSpeedEnabled, M.NoClip, M.InfJump, M.JumpEnabled, M.GravityEnabled, M.BhopEnabled = false, false, false, false, false, false, false, false
+        M.FlyEnabled, M.SpeedEnabled, M.TPSpeedEnabled, M.VehSpeedEnabled, M.NoClip, M.InfJump, M.JumpEnabled, M.GravityEnabled, M.BhopEnabled = false, false, false, false, false, false, false, false, false
         M.DashEnabled, M.ClickTPEnabled, M.SpiderEnabled, M.AntiVoid, M.NoSlowdown = false, false, false, false, false
         local C = root.Combat
         C.AutoClosest, C.Tracer, C.LookAtTarget, C.TargetGlue, C.MeleeBackTP = false, false, false, false, false
@@ -21431,6 +22249,23 @@ do
     if type(p.Aimbot.PredictGravity) ~= "number" then p.Aimbot.PredictGravity = 0.00 end
     if p.Aimbot.PredictResolver == nil then p.Aimbot.PredictResolver = true end
     if p.Aimbot.ShowPredictDot == nil then p.Aimbot.ShowPredictDot = true end
+    if typeof(p.Aimbot.PredictColor) ~= "Color3" then p.Aimbot.PredictColor = rgb(105, 235, 255) end
+    if not p.Aimbot.FOVStyle or p.Aimbot.FOVStyle == "" then p.Aimbot.FOVStyle = "Двойной (Glow)" end
+    if p.Aimbot.FOVOutline == nil then p.Aimbot.FOVOutline = true end
+    if p.Aimbot.FOVLockReact == nil then p.Aimbot.FOVLockReact = true end
+    if not p.Aimbot.SilentFOVStyle or p.Aimbot.SilentFOVStyle == "" then p.Aimbot.SilentFOVStyle = "Двойной (Glow)" end
+    if p.Aimbot.SilentFOVOutline == nil then p.Aimbot.SilentFOVOutline = true end
+    if not p.Aimbot.TargetStyle or p.Aimbot.TargetStyle == "" then p.Aimbot.TargetStyle = "Тактический (Ромб)" end
+    if p.Aimbot.TargetInfo == nil then p.Aimbot.TargetInfo = true end
+    if not p.Aimbot.TracerOrigin or p.Aimbot.TracerOrigin == "" then p.Aimbot.TracerOrigin = "Центр экрана (FOV)" end
+    if p.Aimbot.BulletTracers == nil then p.Aimbot.BulletTracers = true end
+    if typeof(p.Aimbot.BulletTracerColor) ~= "Color3" then p.Aimbot.BulletTracerColor = rgb(242, 66, 94) end
+    if type(p.Aimbot.BulletTracerLife) ~= "number" or p.Aimbot.BulletTracerLife < 0.1 then p.Aimbot.BulletTracerLife = 0.45 end
+    if type(p.Aimbot.BulletTracerWidth) ~= "number" or p.Aimbot.BulletTracerWidth < 0.5 then p.Aimbot.BulletTracerWidth = 2.0 end
+    if p.Aimbot.BulletImpactRing == nil then p.Aimbot.BulletImpactRing = true end
+    if type(p.Crosshair) ~= "table" then p.Crosshair = {} end
+    if p.Crosshair.TargetReact == nil then p.Crosshair.TargetReact = false end
+    if typeof(p.Crosshair.TargetReactColor) ~= "Color3" then p.Crosshair.TargetReactColor = rgb(242, 66, 94) end
     if p.World.Fullbright == nil then p.World.Fullbright = false end
     if type(p.World.FullbrightLevel) ~= "number" or p.World.FullbrightLevel < 1 then p.World.FullbrightLevel = 2.0 end
     if p.World.NoShadows == nil then p.World.NoShadows = false end
@@ -21483,6 +22318,15 @@ do
     if p.Movement.SpiderEnabled == nil then p.Movement.SpiderEnabled = false end
     if type(p.Movement.SpiderSpeed) ~= "number" then p.Movement.SpiderSpeed = 32 end
     if p.Movement.AntiVoid == nil then p.Movement.AntiVoid = false end
+    if p.Movement.VehSpeedEnabled == nil then p.Movement.VehSpeedEnabled = false end
+    if not p.Movement.VehMode or p.Movement.VehMode == "" then p.Movement.VehMode = "Умный (Velocity + Seat)" end
+    if not p.Movement.VehDirMode or p.Movement.VehDirMode == "" then p.Movement.VehDirMode = "По камере (WASD)" end
+    if type(p.Movement.VehSpeedValue) ~= "number" then p.Movement.VehSpeedValue = 110 end
+    if p.Movement.VehAutoSit == nil then p.Movement.VehAutoSit = true end
+    if not p.Movement.VehSeatFilter or p.Movement.VehSeatFilter == "" then p.Movement.VehSeatFilter = "Сначала VehicleSeat, затем Seat" end
+    if type(p.Movement.VehSearchRadius) ~= "number" then p.Movement.VehSearchRadius = 400 end
+    if p.Movement.VehAntiFlip == nil then p.Movement.VehAntiFlip = true end
+    if p.Movement.VehBoost == nil then p.Movement.VehBoost = true end
     if not p.Movement.AntiVoidMode or p.Movement.AntiVoidMode == "" then p.Movement.AntiVoidMode = "Умный (Падение + Бездна)" end
     if type(p.Movement.AntiVoidDropDist) ~= "number" then p.Movement.AntiVoidDropDist = 65 end
     if p.Movement.NoSlowdown == nil then p.Movement.NoSlowdown = false end
@@ -21663,6 +22507,10 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
         local m = cfg().Movement
         m.FlyEnabled = not m.FlyEnabled
         safeSet("MovFlyOn", m.FlyEnabled)
+    elseif matchesBind(input, "KeyVehSpeed", "B") then
+        local m = cfg().Movement
+        m.VehSpeedEnabled = not m.VehSpeedEnabled
+        safeSet("MovVehSpeedOn", m.VehSpeedEnabled)
     elseif matchesBind(input, "KeyNoClip", "N") then
         local m = cfg().Movement
         m.NoClip = not m.NoClip
