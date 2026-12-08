@@ -342,6 +342,9 @@ local Profile = {
         SilentRapidMult = 3.0,
         SilentBurstCount = 1,
         SilentRapidAutoClick = false,
+        SilentRapidDeepScan = true,
+        SilentRapidAnim = true,
+        SilentRapidWaitBypass = false,
         AutoFire = false,
         FireRate = 0.10,
 
@@ -374,15 +377,28 @@ local Profile = {
 
         ShowFOV = true,
         FOVColor = Color3.fromRGB(242, 66, 94),
+        FOVSecondColor = Color3.fromRGB(105, 235, 255),
         FOVStyle = "Двойной (Glow)",
+        FOVThickness = 1.6,
+        FOVAlpha = 0.78,
+        FOVFill = true,
+        FOVFillAlpha = 0.14,
+        FOVFillCustom = false,
+        FOVFillColor = Color3.fromRGB(242, 66, 94),
+        FOVGlow = true,
+        FOVGlowAlpha = 0.24,
         FOVOutline = true,
+        FOVSpinSpeed = 1.0,
+        FOVCenterCross = false,
         FOVLockReact = true,
         ShowTarget = true,
         TargetStyle = "Тактический (Ромб)",
+        TargetSize = 14,
         TargetInfo = true,
         TargetColor = Color3.fromRGB(255, 80, 80),
         DrawTracer = false,
         TracerOrigin = "Центр экрана (FOV)",
+        TracerThickness = 1.5,
         TracerColor = Color3.fromRGB(255, 255, 255),
         BulletTracers = true,
         BulletTracerColor = Color3.fromRGB(242, 66, 94),
@@ -394,6 +410,15 @@ local Profile = {
         HideCursor = false,
         CursorLock = false,
         MouseSens = 1.00,
+    },
+    Weapon = {
+        NoRecoil = false,
+        RecoilReducePct = 100,
+        NoRecoilCam = true,
+        NoRecoilTables = true,
+        NoSpread = false,
+        SpreadReducePct = 100,
+        NoSpreadDeep = true,
     },
     Radar = {
         Enabled = false, Size = 148, Range = 300, Position = "BottomLeft",
@@ -7281,7 +7306,7 @@ local KB_DEFS = {
     { function() return cfg().AnimeWings.Enabled end, "Крылья / Хвосты" },
     { function() return cfg().ParticleTrail.Enabled end, "Ленты (Trail)" },
     { function() return cfg().Overlay.SpeedLines end, "Линии скорости" },
-    { function() return cfg().Movement.FlyEnabled end, "Полёт (Fly)", "KeyFly", "X" },
+    { function() return cfg().Movement.FlyEnabled end, "Полёт (Fly)", "KeyFly", "Z" },
     { function() return cfg().Movement.SpeedEnabled end, "SpeedHack" },
     { function() return cfg().Movement.TPSpeedEnabled end, "TP SpeedHack" },
     { function() return cfg().Movement.VehSpeedEnabled end, "Vehicle Speed", "KeyVehSpeed", "B" },
@@ -9030,8 +9055,8 @@ local Aimbot = (function()
 
     local aimTarget = nil
     local visState = {
-        fovOut = nil, fovMain = nil, fovGlow = nil, fovFill = nil, fovSegs = {}, fovArcs = {},
-        sFovOut = nil, sFovMain = nil, sFovGlow = nil, sFovFill = nil, sFovSegs = {}, sFovArcs = {},
+        fovOut = nil, fovMain = nil, fovGlow = nil, fovFill = nil, fovSegs = {}, fovArcs = {}, fovCross = {},
+        sFovOut = nil, sFovMain = nil, sFovGlow = nil, sFovFill = nil, sFovSegs = {}, sFovArcs = {}, sFovCross = {},
         tgtOut = {}, tgtMain = {}, tgtRingOut = nil, tgtRing = nil, tgtFill = nil, tgtLbl = nil,
         tracerOut = nil, tracerMain = nil, tracerDotOut = nil, tracerDot = nil,
         predLineOut = nil, predLine = nil, predDotOut = nil, predDot = nil, predRingOut = nil, predRing = nil,
@@ -9053,6 +9078,9 @@ local Aimbot = (function()
         lastFrame = 0,
         lastTargetPart = nil,
         lockAnimAt = 0,
+        lastShotAt = 0,
+        recoilAnchorPitch = nil,
+        recoilBindActive = false,
     }
     local aimStartTime = 0
     local lastPause = 0
@@ -9114,134 +9142,655 @@ local Aimbot = (function()
     local rapidLastPoll = 0
     local rapidLastMult = nil
 
-    local function classifyRapidKey(lowerKey, val)
-        if type(val) == "boolean" then
-            if lowerKey == "auto" or lowerKey == "automatic" or lowerKey == "fullauto" or lowerKey == "isauto" then
-                return "auto"
-            end
-            return nil
-        end
-        if type(val) ~= "number" or val <= 0 then return nil end
-        if lowerKey:find("rpm", 1, true) or lowerKey:find("rps", 1, true)
-            or lowerKey:find("shotsper", 1, true) or lowerKey:find("attackspeed", 1, true) then
-            return "rate"
-        end
-        if lowerKey:find("firerate", 1, true) or lowerKey:find("fire_rate", 1, true) or lowerKey:find("rateoffire", 1, true) then
-            return (val >= 20) and "rate" or "delay"
-        end
-        if lowerKey:find("cooldown", 1, true) or lowerKey:find("delay", 1, true) or lowerKey:find("debounce", 1, true)
-            or lowerKey:find("firetime", 1, true) or lowerKey:find("cycletime", 1, true) then
-            return "delay"
-        end
-        return nil
+    local rapidHookState = {
+        hookedTask = false,
+        hookedWait = false,
+        origTaskWait = nil,
+        origWait = nil,
+        active = false,
+        mult = 3.0,
+        char = nil,
+        tool = nil,
+    }
+    local rapidLastGcAt = 0
+
+    local function getRapidApi()
+        local g = getgenv_()
+        return {
+            getgc = getgc or (g and g.getgc),
+            getsenv = getsenv or (g and g.getsenv),
+            getupvalues = getupvalues or (debug and debug.getupvalues) or (g and g.getupvalues),
+            hookfunction = hookfunction or (g and g.hookfunction),
+            getcallingscript = getcallingscript or (g and g.getcallingscript),
+            checkcaller = checkcaller or (g and g.checkcaller),
+        }
     end
 
-    local function applyRapidEntry(tool, entry, mult)
+    local function isUnsafeWeaponKey(lowerKey)
+        return lowerKey:find("respawn", 1, true) or lowerKey:find("despawn", 1, true)
+            or lowerKey:find("destroy", 1, true) or lowerKey:find("fade", 1, true)
+            or lowerKey:find("cleanup", 1, true) or lowerKey:find("regen", 1, true)
+            or lowerKey:find("heal", 1, true) or lowerKey:find("walk", 1, true)
+            or lowerKey:find("run", 1, true) or lowerKey:find("jump", 1, true)
+            or lowerKey:find("damage", 1, true) or lowerKey:find("dmg", 1, true)
+            or lowerKey:find("maxammo", 1, true) or lowerKey:find("ammo", 1, true)
+            or lowerKey:find("mag", 1, true) or lowerKey:find("clip", 1, true)
+            or lowerKey:find("equip", 1, true) or lowerKey:find("holster", 1, true)
+            or lowerKey:find("crit", 1, true) or lowerKey:find("health", 1, true)
+            or lowerKey:find("stamina", 1, true) or lowerKey:find("armor", 1, true)
+            or lowerKey:find("shield", 1, true) or lowerKey:find("fov", 1, true)
+            or lowerKey:find("zoom", 1, true) or lowerKey:find("color", 1, true)
+            or lowerKey:find("sound", 1, true) or lowerKey:find("volume", 1, true)
+            or lowerKey:find("pitch", 1, true) or lowerKey:find("weight", 1, true)
+            or lowerKey:find("mass", 1, true) or lowerKey:find("price", 1, true)
+            or lowerKey:find("cost", 1, true) or lowerKey:find("dir", 1, true)
+            or lowerKey:find("axis", 1, true) or lowerKey:find("normal", 1, true)
+            or lowerKey:find("ui", 1, true) or lowerKey:find("hud", 1, true)
+            or lowerKey:find("icon", 1, true) or lowerKey:find("image", 1, true)
+            or lowerKey:find("mesh", 1, true) or lowerKey:find("anim", 1, true)
+    end
+
+    local function isRecoilRecoveryKey(lk)
+        return lk:find("recover", 1, true) or lk:find("damp", 1, true)
+            or lk:find("reset", 1, true) or lk:find("decay", 1, true)
+            or lk:find("return", 1, true) or lk:find("lerp", 1, true)
+            or lk:find("smooth", 1, true) or lk:find("decrease", 1, true)
+            or lk:find("speed", 1, true)
+    end
+
+    local function classifyWeaponKey(lowerKey, val, subMode)
+        local t = type(val)
+        local vt = typeof(val)
+        local inWeaponTable = (subMode == "weapon" or subMode == "recoil" or subMode == "spread")
+
+        if t == "boolean" then
+            if lowerKey == "auto" or lowerKey == "automatic" or lowerKey == "fullauto"
+                or lowerKey == "isauto" or lowerKey == "autofire" or lowerKey == "canauto" then
+                return "auto", "rapid"
+            elseif lowerKey == "semi" or lowerKey == "semiauto" or lowerKey == "issemi" or lowerKey == "singlefire" then
+                return "semi", "rapid"
+            end
+            return nil, nil
+        end
+        if t == "string" then
+            if lowerKey == "firemode" or lowerKey == "shootmode" or lowerKey == "firingmode"
+                or lowerKey == "selectfire" or lowerKey == "gunmode" or (inWeaponTable and lowerKey == "mode") then
+                local lv = string.lower(val)
+                if lv == "semi" or lv == "single" or lv == "manual" or lv == "semi-auto" or lv == "semiauto" or lv == "burst" then
+                    return "strmode", "rapid"
+                end
+            end
+            return nil, nil
+        end
+
+        if isUnsafeWeaponKey(lowerKey) then return nil, nil end
+
+        local isNum = (t == "number" and val > 0 and val == val)
+        local isZeroVec = (vt == "Vector2" or vt == "Vector3" or vt == "NumberRange")
+        if (not isNum) and (not isZeroVec) then return nil, nil end
+
+        -- 1. Recoil keys
+        if not isRecoilRecoveryKey(lowerKey) then
+            local isRecKey = lowerKey:find("recoil", 1, true) or lowerKey:find("kick", 1, true)
+                or lowerKey:find("camerapunch", 1, true) or lowerKey:find("viewpunch", 1, true)
+                or lowerKey:find("camshake", 1, true) or lowerKey:find("camerashake", 1, true)
+                or lowerKey:find("screenshake", 1, true) or lowerKey:find("gunshake", 1, true)
+                or lowerKey:find("muzzlerise", 1, true) or lowerKey == "climb" or lowerKey == "gunrise"
+            if (not isRecKey) and subMode == "recoil" then
+                if lowerKey == "x" or lowerKey == "y" or lowerKey == "z" or lowerKey == "min" or lowerKey == "max"
+                    or lowerKey == "up" or lowerKey == "down" or lowerKey == "left" or lowerKey == "right"
+                    or lowerKey == "side" or lowerKey == "back" or lowerKey == "vertical" or lowerKey == "horizontal"
+                    or lowerKey == "vert" or lowerKey == "horiz" or lowerKey == "amount" or lowerKey == "force"
+                    or lowerKey == "power" or lowerKey == "strength" or lowerKey == "angle" or lowerKey == "mult"
+                    or lowerKey == "scale" or lowerKey == "hip" or lowerKey == "aim" or lowerKey == "ads"
+                    or lowerKey == "crouch" or lowerKey == "stand" or lowerKey == "base" or lowerKey == "value" then
+                    isRecKey = true
+                end
+            end
+            if isRecKey then
+                local zk = isNum and "zero_num" or (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or "zero_nr"
+                return zk, "recoil"
+            end
+        end
+
+        -- 2. Spread keys
+        if not isRecoilRecoveryKey(lowerKey) and not lowerKey:find("range", 1, true) and not lowerKey:find("reload", 1, true) then
+            local isSprKey = lowerKey:find("spread", 1, true) or lowerKey:find("bloom", 1, true)
+                or lowerKey:find("inaccuracy", 1, true) or lowerKey:find("deviation", 1, true)
+                or lowerKey:find("errorangle", 1, true) or lowerKey == "cone" or lowerKey == "coneangle"
+                or lowerKey == "scatter" or lowerKey == "spray"
+            if (not isSprKey) and subMode == "spread" then
+                if lowerKey == "min" or lowerKey == "max" or lowerKey == "base" or lowerKey == "hip"
+                    or lowerKey == "aim" or lowerKey == "ads" or lowerKey == "crouch" or lowerKey == "stand"
+                    or lowerKey == "air" or lowerKey == "amount" or lowerKey == "angle" or lowerKey == "mult"
+                    or lowerKey == "scale" or lowerKey == "increase" or lowerKey == "x" or lowerKey == "y"
+                    or lowerKey == "z" or lowerKey == "value" then
+                    isSprKey = true
+                end
+            end
+            if isSprKey then
+                local zk = isNum and "zero_num" or (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or "zero_nr"
+                return zk, "spread"
+            end
+        end
+
+        -- 3. Rapid fire keys (numbers only)
+        if not isNum then return nil, nil end
+        if lowerKey:find("reload", 1, true) or lowerKey:find("range", 1, true)
+            or lowerKey:find("spread", 1, true) or lowerKey:find("recoil", 1, true)
+            or lowerKey:find("kick", 1, true) or lowerKey:find("recover", 1, true)
+            or lowerKey:find("damp", 1, true) or lowerKey:find("reset", 1, true) then
+            return nil, nil
+        end
+        if lowerKey:find("rpm", 1, true) or lowerKey:find("rps", 1, true)
+            or lowerKey:find("shotsper", 1, true) or lowerKey:find("attackspeed", 1, true)
+            or lowerKey:find("firespeed", 1, true) or lowerKey:find("fire_speed", 1, true)
+            or lowerKey:find("shootspeed", 1, true) or lowerKey:find("shoot_speed", 1, true)
+            or lowerKey:find("swingspeed", 1, true) or lowerKey:find("slashspeed", 1, true) then
+            return "rate", "rapid"
+        end
+        if lowerKey:find("firerate", 1, true) or lowerKey:find("fire_rate", 1, true) or lowerKey:find("rateoffire", 1, true) then
+            return ((val >= 20) and "rate" or "delay"), "rapid"
+        end
+        if subMode == "weapon" and (lowerKey == "rate" or lowerKey == "speed") then
+            return ((val >= 20) and "rate" or "delay"), "rapid"
+        end
+        if lowerKey:find("cooldown", 1, true) or lowerKey:find("debounce", 1, true)
+            or lowerKey:find("firetime", 1, true) or lowerKey:find("cycletime", 1, true)
+            or lowerKey:find("firedelay", 1, true) or lowerKey:find("fire_delay", 1, true)
+            or lowerKey:find("shootdelay", 1, true) or lowerKey:find("shoot_delay", 1, true)
+            or lowerKey:find("shotdelay", 1, true) or lowerKey:find("shot_delay", 1, true)
+            or lowerKey:find("shotcooldown", 1, true) or lowerKey:find("shootcooldown", 1, true)
+            or lowerKey:find("timebetweenshots", 1, true) or lowerKey:find("fireinterval", 1, true)
+            or lowerKey:find("shotinterval", 1, true) or lowerKey:find("refire", 1, true)
+            or lowerKey:find("attackdelay", 1, true) or lowerKey:find("attackcooldown", 1, true)
+            or lowerKey:find("swingdelay", 1, true) or lowerKey:find("swingcooldown", 1, true)
+            or lowerKey:find("slashdelay", 1, true) or lowerKey:find("slashcooldown", 1, true)
+            or lowerKey:find("burstdelay", 1, true) or lowerKey:find("burstcooldown", 1, true)
+            or lowerKey:find("triggerdelay", 1, true) or lowerKey:find("chambertime", 1, true)
+            or lowerKey:find("bolttime", 1, true) or lowerKey:find("pumpdelay", 1, true)
+            or lowerKey:find("waittime", 1, true) or lowerKey:find("wait_time", 1, true)
+            or lowerKey == "cd" or lowerKey == "delay" or lowerKey == "interval" then
+            return "delay", "rapid"
+        end
+        return nil, nil
+    end
+
+    local function hasWeaponSignature(tbl, toolNameLower)
+        local hasMod = false
+        local hasWeapon = false
+        for k, v in pairs(tbl) do
+            if type(k) == "string" then
+                local lk = string.lower(k)
+                if not hasMod then
+                    local mk = classifyWeaponKey(lk, v, "none")
+                    if mk ~= nil then hasMod = true end
+                end
+                if not hasWeapon then
+                    if (lk == "name" or lk == "weaponname" or lk == "gunname") and type(v) == "string" and string.lower(v) == toolNameLower then
+                        hasWeapon = true
+                    elseif lk:find("damage", 1, true) or lk == "dmg" or lk:find("ammo", 1, true)
+                        or lk:find("mag", 1, true) or lk:find("clip", 1, true)
+                        or lk:find("bulletspeed", 1, true) or lk:find("projectilespeed", 1, true)
+                        or lk:find("reload", 1, true) or lk:find("muzzle", 1, true)
+                        or lk:find("headshot", 1, true) or lk:find("pellet", 1, true)
+                        or lk == "range" or lk == "automatic" or lk == "fullauto" or lk == "firemode" then
+                        hasWeapon = true
+                    end
+                end
+                if hasMod and hasWeapon then return true end
+            end
+        end
+        return false
+    end
+
+    local function scanRapidTable(entry, tbl, depth, visited, subMode)
+        if type(tbl) ~= "table" or depth > 4 or visited[tbl] then return end
+        if type(table.isfrozen) == "function" and table.isfrozen(tbl) then return end
+        visited[tbl] = true
+        local keyMap = entry.modules[tbl]
+        for k, v in pairs(tbl) do
+            if type(k) == "string" then
+                local lk = string.lower(k)
+                local kind, cat = classifyWeaponKey(lk, v, subMode)
+                if kind then
+                    if kind == "auto" and v == true then entry.nativeAuto = true end
+                    if not keyMap then keyMap = {} end
+                    if not keyMap[k] then
+                        keyMap[k] = { orig = v, kind = kind, cat = cat }
+                    end
+                elseif type(v) == "table" and depth < 4 then
+                    if (not isRecoilRecoveryKey(lk)) and (lk:find("recoil", 1, true) or lk:find("kick", 1, true)
+                        or lk == "punch" or lk == "camerapunch" or lk == "shake" or lk == "camerashake") then
+                        scanRapidTable(entry, v, depth + 1, visited, "recoil")
+                    elseif (not isRecoilRecoveryKey(lk)) and (lk:find("spread", 1, true) or lk:find("bloom", 1, true)
+                        or lk:find("inaccuracy", 1, true) or lk:find("deviation", 1, true) or lk == "cone") then
+                        scanRapidTable(entry, v, depth + 1, visited, "spread")
+                    elseif lk == "stats" or lk == "config" or lk == "settings" or lk == "data"
+                        or lk == "fire" or lk == "firing" or lk == "gun" or lk == "weapon"
+                        or lk == "modes" or lk == "primary" or lk == "shoot" or lk == "attack"
+                        or lk == "ballistics" or lk == "handling" or lk == "camera" or lk == "accuracy" then
+                        scanRapidTable(entry, v, depth + 1, visited, "weapon")
+                    end
+                end
+            elseif type(k) == "number" and (subMode == "recoil" or subMode == "spread") then
+                local vt = typeof(v)
+                if type(v) == "number" and v > 0 and v == v then
+                    if not keyMap then keyMap = {} end
+                    if not keyMap[k] then keyMap[k] = { orig = v, kind = "zero_num", cat = subMode } end
+                elseif vt == "Vector2" or vt == "Vector3" or vt == "NumberRange" then
+                    if not keyMap then keyMap = {} end
+                    local zk = (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or "zero_nr"
+                    if not keyMap[k] then keyMap[k] = { orig = v, kind = zk, cat = subMode } end
+                elseif type(v) == "table" and depth < 4 then
+                    scanRapidTable(entry, v, depth + 1, visited, subMode)
+                end
+            elseif type(v) == "table" and depth < 3 and (subMode == "weapon" or subMode == "recoil" or subMode == "spread") then
+                scanRapidTable(entry, v, depth + 1, visited, subMode)
+            end
+        end
+        if keyMap then entry.modules[tbl] = keyMap end
+    end
+
+    local function scanRapidContainer(entry, root, visitedInst, visitedTbl, reqFn)
+        if not root or visitedInst[root] then return end
+        visitedInst[root] = true
+        pcall(function()
+            for attrName, attrVal in pairs(root:GetAttributes()) do
+                local kind, cat = classifyWeaponKey(string.lower(tostring(attrName)), attrVal, "weapon")
+                if kind then
+                    if kind == "auto" and attrVal == true then entry.nativeAuto = true end
+                    if not entry.attrs[root] then entry.attrs[root] = {} end
+                    if not entry.attrs[root][attrName] then
+                        entry.attrs[root][attrName] = { orig = attrVal, kind = kind, cat = cat }
+                    end
+                end
+            end
+        end)
+        for _, desc in ipairs(root:GetDescendants()) do
+            pcall(function()
+                for attrName, attrVal in pairs(desc:GetAttributes()) do
+                    local kind, cat = classifyWeaponKey(string.lower(tostring(attrName)), attrVal, "weapon")
+                    if kind then
+                        if kind == "auto" and attrVal == true then entry.nativeAuto = true end
+                        if not entry.attrs[desc] then entry.attrs[desc] = {} end
+                        if not entry.attrs[desc][attrName] then
+                            entry.attrs[desc][attrName] = { orig = attrVal, kind = kind, cat = cat }
+                        end
+                    end
+                end
+            end)
+            if desc:IsA("NumberValue") or desc:IsA("IntValue") or desc:IsA("BoolValue") or desc:IsA("StringValue") or desc:IsA("Vector3Value") then
+                local kind, cat = classifyWeaponKey(string.lower(desc.Name), desc.Value, "weapon")
+                if kind then
+                    if kind == "auto" and desc.Value == true then entry.nativeAuto = true end
+                    if not entry.values[desc] then
+                        entry.values[desc] = { orig = desc.Value, kind = kind, cat = cat }
+                    end
+                end
+            elseif reqFn and desc:IsA("ModuleScript") then
+                local okM, tbl = pcall(reqFn, desc)
+                if okM and type(tbl) == "table" then
+                    scanRapidTable(entry, tbl, 1, visitedTbl, "weapon")
+                end
+            end
+        end
+    end
+
+    local function computeScaledWeaponVal(orig, kind, keepFrac, isInt)
+        if kind == "zero_num" then
+            local tgt = orig * keepFrac
+            return isInt and floor(tgt + 0.5) or tgt
+        elseif kind == "zero_v2" then
+            return v2(orig.X * keepFrac, orig.Y * keepFrac)
+        elseif kind == "zero_v3" then
+            return v3(orig.X * keepFrac, orig.Y * keepFrac, orig.Z * keepFrac)
+        elseif kind == "zero_nr" then
+            return NumberRange.new(orig.Min * keepFrac, orig.Max * keepFrac)
+        end
+        return orig
+    end
+
+    local function computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, isInt)
+        if info.cat == "rapid" then
+            if not rapidOn then return info.orig end
+            if info.kind == "auto" then return true
+            elseif info.kind == "semi" then return false
+            elseif info.kind == "strmode" then return "Auto"
+            elseif info.kind == "delay" then
+                local tgt = max(0.005, info.orig / mult)
+                return isInt and floor(tgt + 0.5) or tgt
+            elseif info.kind == "rate" then
+                local tgt = min(20000, info.orig * mult)
+                return isInt and max(1, floor(tgt + 0.5)) or tgt
+            end
+        elseif info.cat == "recoil" then
+            if not recoilOn then return info.orig end
+            return computeScaledWeaponVal(info.orig, info.kind, recoilKeep, isInt)
+        elseif info.cat == "spread" then
+            if not spreadOn then return info.orig end
+            return computeScaledWeaponVal(info.orig, info.kind, spreadKeep, isInt)
+        end
+        return info.orig
+    end
+
+    local function applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep)
         if not (tool and tool.Parent and entry) then return end
         for valObj, info in pairs(entry.values) do
             if valObj and valObj.Parent then
                 local isInt = valObj:IsA("IntValue")
-                if info.kind == "auto" then
-                    if valObj.Value ~= true then pcall(function() valObj.Value = true end) end
-                elseif info.kind == "delay" then
-                    local tgt = max(0.008, info.orig / mult)
-                    if isInt then tgt = floor(tgt + 0.5) end
-                    if abs(valObj.Value - tgt) > (isInt and 0 or 0.001) then pcall(function() valObj.Value = tgt end) end
-                elseif info.kind == "rate" then
-                    local tgt = min(12000, info.orig * mult)
-                    if isInt then tgt = max(1, floor(tgt + 0.5)) end
-                    if abs(valObj.Value - tgt) > (isInt and 0 or 0.05) then pcall(function() valObj.Value = tgt end) end
+                local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, isInt)
+                local diff = true
+                if type(tgt) == "number" and type(valObj.Value) == "number" then
+                    diff = abs(valObj.Value - tgt) > (isInt and 0 or 0.001)
+                else
+                    diff = (valObj.Value ~= tgt)
                 end
+                if diff then pcall(function() valObj.Value = tgt end) end
             end
         end
-        for attrName, info in pairs(entry.attrs) do
-            if info.kind == "auto" then
-                if tool:GetAttribute(attrName) ~= true then pcall(function() tool:SetAttribute(attrName, true) end) end
-            elseif info.kind == "delay" then
-                local tgt = max(0.008, info.orig / mult)
-                local cur = tool:GetAttribute(attrName)
-                if type(cur) ~= "number" or abs(cur - tgt) > 0.001 then
-                    pcall(function() tool:SetAttribute(attrName, tgt) end)
-                end
-            elseif info.kind == "rate" then
-                local tgt = min(12000, info.orig * mult)
-                local cur = tool:GetAttribute(attrName)
-                if type(cur) ~= "number" or abs(cur - tgt) > 0.05 then
-                    pcall(function() tool:SetAttribute(attrName, tgt) end)
+        for inst, attrMap in pairs(entry.attrs) do
+            if inst and inst.Parent then
+                for attrName, info in pairs(attrMap) do
+                    local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, false)
+                    local cur = inst:GetAttribute(attrName)
+                    local diff = true
+                    if type(tgt) == "number" and type(cur) == "number" then
+                        diff = abs(cur - tgt) > 0.001
+                    else
+                        diff = (cur ~= tgt)
+                    end
+                    if diff then pcall(function() inst:SetAttribute(attrName, tgt) end) end
                 end
             end
         end
         for tbl, keys in pairs(entry.modules) do
             for k, info in pairs(keys) do
-                if info.kind == "auto" then
-                    tbl[k] = true
-                elseif info.kind == "delay" then
-                    tbl[k] = max(0.008, info.orig / mult)
-                elseif info.kind == "rate" then
-                    tbl[k] = min(12000, info.orig * mult)
+                local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, false)
+                if rawget(tbl, k) ~= tgt then
+                    pcall(function() tbl[k] = tgt end)
                 end
             end
         end
     end
 
-    local function applyRapidToChar(char, A, now)
-        local tool = char and char:FindFirstChildOfClass("Tool")
-        if not tool then return end
-        local mult = clamp(A.SilentRapidMult or 3.0, 1.1, 10.0)
-        local entry = rapidPatched[tool]
-        if not entry then
-            entry = { values = {}, attrs = {}, modules = {}, nativeAuto = false }
-            pcall(function()
-                for attrName, attrVal in pairs(tool:GetAttributes()) do
-                    local kind = classifyRapidKey(string.lower(tostring(attrName)), attrVal)
-                    if kind then
-                        if kind == "auto" and attrVal == true then entry.nativeAuto = true end
-                        entry.attrs[attrName] = { orig = attrVal, kind = kind }
+    local function syncRapidWaitHook(wantOn)
+        if not wantOn then
+            rapidHookState.active = false
+            if rapidHookState.hookedTask and rapidHookState.origTaskWait and type(hookfunction) == "function" then
+                pcall(hookfunction, task.wait, rapidHookState.origTaskWait)
+                rapidHookState.hookedTask = false
+            end
+            if rapidHookState.hookedWait and rapidHookState.origWait and type(hookfunction) == "function" then
+                pcall(hookfunction, wait, rapidHookState.origWait)
+                rapidHookState.hookedWait = false
+            end
+            return
+        end
+        rapidHookState.active = true
+        if rapidHookState.hookedTask then return end
+        local api = getRapidApi()
+        if type(api.hookfunction) ~= "function" or type(api.getcallingscript) ~= "function" then return end
+        local getCaller = api.getcallingscript
+        local chkC = api.checkcaller
+        local origTW
+        local okT = pcall(function()
+            origTW = api.hookfunction(task.wait, newcclosure and newcclosure(function(dur, ...)
+                if rapidHookState.active and (not chkC or not chkC()) and type(dur) == "number" and dur >= 0.025 and dur <= 2.5 then
+                    local okS, scr = pcall(getCaller)
+                    if okS and typeof(scr) == "Instance" then
+                        local ch = rapidHookState.char
+                        local tl = rapidHookState.tool
+                        if (tl and scr:IsDescendantOf(tl)) or (ch and scr:IsDescendantOf(ch))
+                            or (LP and LP.Backpack and scr:IsDescendantOf(LP.Backpack)) then
+                            dur = max(0.004, dur / rapidHookState.mult)
+                        end
                     end
                 end
-            end)
-            local reqFn = (type(require) == "function") and require or nil
-            for _, desc in ipairs(tool:GetDescendants()) do
-                if desc:IsA("NumberValue") or desc:IsA("IntValue") or desc:IsA("BoolValue") then
-                    local kind = classifyRapidKey(string.lower(desc.Name), desc.Value)
-                    if kind then
-                        if kind == "auto" and desc.Value == true then entry.nativeAuto = true end
-                        entry.values[desc] = { orig = desc.Value, kind = kind }
+                return origTW(dur, ...)
+            end) or function(dur, ...)
+                if rapidHookState.active and (not chkC or not chkC()) and type(dur) == "number" and dur >= 0.025 and dur <= 2.5 then
+                    local okS, scr = pcall(getCaller)
+                    if okS and typeof(scr) == "Instance" then
+                        local ch = rapidHookState.char
+                        local tl = rapidHookState.tool
+                        if (tl and scr:IsDescendantOf(tl)) or (ch and scr:IsDescendantOf(ch))
+                            or (LP and LP.Backpack and scr:IsDescendantOf(LP.Backpack)) then
+                            dur = max(0.004, dur / rapidHookState.mult)
+                        end
                     end
-                elseif reqFn and desc:IsA("ModuleScript") then
-                    local ln = string.lower(desc.Name)
-                    if ln:find("config", 1, true) or ln:find("setting", 1, true) or ln:find("stat", 1, true)
-                        or ln:find("data", 1, true) or ln:find("gun", 1, true) or ln:find("weapon", 1, true) then
-                        local okM, tbl = pcall(reqFn, desc)
-                        if okM and type(tbl) == "table" then
-                            local keyMap = nil
-                            for k, v in pairs(tbl) do
-                                if type(k) == "string" then
-                                    local kind = classifyRapidKey(string.lower(k), v)
-                                    if kind then
-                                        if kind == "auto" and v == true then entry.nativeAuto = true end
-                                        if not keyMap then keyMap = {} end
-                                        keyMap[k] = { orig = v, kind = kind }
+                end
+                return origTW(dur, ...)
+            end)
+        end)
+        if okT and type(origTW) == "function" then
+            rapidHookState.origTaskWait = origTW
+            rapidHookState.hookedTask = true
+        end
+        local origW
+        local okW = pcall(function()
+            origW = api.hookfunction(wait, newcclosure and newcclosure(function(dur, ...)
+                if rapidHookState.active and (not chkC or not chkC()) and type(dur) == "number" and dur >= 0.025 and dur <= 2.5 then
+                    local okS, scr = pcall(getCaller)
+                    if okS and typeof(scr) == "Instance" then
+                        local ch = rapidHookState.char
+                        local tl = rapidHookState.tool
+                        if (tl and scr:IsDescendantOf(tl)) or (ch and scr:IsDescendantOf(ch))
+                            or (LP and LP.Backpack and scr:IsDescendantOf(LP.Backpack)) then
+                            dur = max(0.004, dur / rapidHookState.mult)
+                        end
+                    end
+                end
+                return origW(dur, ...)
+            end) or function(dur, ...)
+                if rapidHookState.active and (not chkC or not chkC()) and type(dur) == "number" and dur >= 0.025 and dur <= 2.5 then
+                    local okS, scr = pcall(getCaller)
+                    if okS and typeof(scr) == "Instance" then
+                        local ch = rapidHookState.char
+                        local tl = rapidHookState.tool
+                        if (tl and scr:IsDescendantOf(tl)) or (ch and scr:IsDescendantOf(ch))
+                            or (LP and LP.Backpack and scr:IsDescendantOf(LP.Backpack)) then
+                            dur = max(0.004, dur / rapidHookState.mult)
+                        end
+                    end
+                end
+                return origW(dur, ...)
+            end)
+        end)
+        if okW and type(origW) == "function" then
+            rapidHookState.origWait = origW
+            rapidHookState.hookedWait = true
+        end
+    end
+
+    local function boostRapidAnims(char, tool, mult)
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        local animator = hum:FindFirstChildOfClass("Animator") or hum
+        local okT, tracks = pcall(function() return animator:GetPlayingAnimationTracks() end)
+        if not (okT and type(tracks) == "table") then return end
+        for i = 1, #tracks do
+            local tr = tracks[i]
+            local anim = tr and tr.Animation
+            if anim then
+                local ln = string.lower(anim.Name or "")
+                local isWeaponAnim = (tool and anim:IsDescendantOf(tool))
+                    or ((not ln:find("idle", 1, true) and not ln:find("walk", 1, true) and not ln:find("run", 1, true)
+                        and not ln:find("jump", 1, true) and not ln:find("fall", 1, true) and not ln:find("reload", 1, true))
+                        and (ln:find("fire", 1, true) or ln:find("shoot", 1, true) or ln:find("attack", 1, true)
+                            or ln:find("swing", 1, true) or ln:find("slash", 1, true) or ln:find("punch", 1, true)
+                            or ln:find("strike", 1, true) or ln:find("bolt", 1, true) or ln:find("pump", 1, true)
+                            or ln:find("cock", 1, true) or ln:find("shot", 1, true)))
+                if isWeaponAnim and tr.Speed < mult * 0.9 then
+                    pcall(function() tr:AdjustSpeed(mult) end)
+                end
+            end
+        end
+    end
+
+    local function findEquippedWeaponKey(char)
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if tool then return tool end
+        local cam = workspace.CurrentCamera
+        if cam then
+            for _, ch in ipairs(cam:GetChildren()) do
+                if ch:IsA("Model") then
+                    local cn = string.lower(ch.Name)
+                    if cn:find("viewmodel", 1, true) or cn:find("gun", 1, true) or cn:find("weapon", 1, true)
+                        or ch:FindFirstChildOfClass("AnimationController") then
+                        return ch
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function applyRapidToChar(char, A, W, now)
+        local rapidOn = (A.SilentRapidFire == true)
+        local mult = clamp(A.SilentRapidMult or 3.0, 1.1, 15.0)
+        local recoilOn = (W and W.NoRecoil == true and W.NoRecoilTables ~= false) or false
+        local recoilKeep = recoilOn and clamp(1 - (W.RecoilReducePct or 100) / 100, 0, 1) or 1
+        local spreadOn = (W and W.NoSpread == true) or false
+        local spreadKeep = spreadOn and clamp(1 - (W.SpreadReducePct or 100) / 100, 0, 1) or 1
+
+        local tool = findEquippedWeaponKey(char)
+        rapidHookState.mult = mult
+        rapidHookState.char = char
+        rapidHookState.tool = tool
+        syncRapidWaitHook(rapidOn and A.SilentRapidWaitBypass == true and (visState.m1Down or visState.autoHeldM1))
+        if not tool then return end
+        if rapidOn and A.SilentRapidAnim ~= false then
+            boostRapidAnims(char, tool, mult)
+        end
+        local deepOn = (rapidOn and A.SilentRapidDeepScan ~= false) or recoilOn or (spreadOn and W.NoSpreadDeep ~= false)
+        local entry = rapidPatched[tool]
+        local stateKey = tostring(rapidOn) .. ":" .. tostring(mult) .. ":" .. tostring(recoilKeep) .. ":" .. tostring(spreadKeep)
+        if not entry or (deepOn and not entry.deepDone and (now - rapidLastGcAt) >= 0.45) then
+            local isNew = (entry == nil)
+            if isNew then
+                entry = { values = {}, attrs = {}, modules = {}, nativeAuto = false, deepDone = false }
+            end
+            local reqFn = (type(require) == "function") and require or nil
+            local visitedInst, visitedTbl = {}, {}
+            local toolLower = string.lower(tool.Name)
+            if isNew then
+                scanRapidContainer(entry, tool, visitedInst, visitedTbl, reqFn)
+                local cam = workspace.CurrentCamera
+                if cam then
+                    for _, ch in ipairs(cam:GetChildren()) do
+                        if ch:IsA("Model") and ch ~= tool then
+                            local cn = string.lower(ch.Name)
+                            if cn == toolLower or cn:find("viewmodel", 1, true) or cn:find("gun", 1, true) or cn:find("weapon", 1, true) then
+                                scanRapidContainer(entry, ch, visitedInst, visitedTbl, reqFn)
+                            end
+                        end
+                    end
+                end
+            end
+            if deepOn and not entry.deepDone then
+                entry.deepDone = true
+                rapidLastGcAt = now
+                local rs = game:GetService("ReplicatedStorage")
+                if rs then
+                    for _, desc in ipairs(rs:GetDescendants()) do
+                        local dn = string.lower(desc.Name)
+                        if dn == toolLower then
+                            if desc:IsA("ModuleScript") and reqFn then
+                                local okM, tbl = pcall(reqFn, desc)
+                                if okM and type(tbl) == "table" then
+                                    scanRapidTable(entry, tbl, 1, visitedTbl, "weapon")
+                                end
+                            elseif desc:IsA("Folder") or desc:IsA("Configuration") or desc:IsA("Model") or desc:IsA("Tool") then
+                                scanRapidContainer(entry, desc, visitedInst, visitedTbl, reqFn)
+                            end
+                        elseif reqFn and desc:IsA("ModuleScript") and (dn:find("weapon", 1, true) or dn:find("gun", 1, true)
+                            or dn:find("stat", 1, true) or dn:find("config", 1, true) or dn:find("item", 1, true)) then
+                            local okM, tbl = pcall(reqFn, desc)
+                            if okM and type(tbl) == "table" then
+                                local sub = tbl[tool.Name]
+                                if type(sub) ~= "table" then
+                                    for k, v in pairs(tbl) do
+                                        if type(k) == "string" and string.lower(k) == toolLower and type(v) == "table" then
+                                            sub = v
+                                            break
+                                        end
+                                    end
+                                end
+                                if type(sub) == "table" then
+                                    scanRapidTable(entry, sub, 1, visitedTbl, "weapon")
+                                end
+                            end
+                        end
+                    end
+                end
+                local api = getRapidApi()
+                local toolScripts = {}
+                for _, desc in ipairs(tool:GetDescendants()) do
+                    if desc:IsA("LocalScript") then
+                        toolScripts[desc] = true
+                        if api.getsenv then
+                            local okE, env = pcall(api.getsenv, desc)
+                            if okE and type(env) == "table" then
+                                scanRapidTable(entry, env, 1, visitedTbl, "weapon")
+                            end
+                        end
+                    end
+                end
+                if api.getgc and api.getupvalues and next(toolScripts) ~= nil then
+                    local okF, fns = pcall(api.getgc, false)
+                    if okF and type(fns) == "table" then
+                        for i = 1, #fns do
+                            local fn = fns[i]
+                            if type(fn) == "function" then
+                                local okEnv, fenv = pcall(getfenv, fn)
+                                local fscr = okEnv and type(fenv) == "table" and rawget(fenv, "script")
+                                if fscr and toolScripts[fscr] then
+                                    local okU, ups = pcall(api.getupvalues, fn)
+                                    if okU and type(ups) == "table" then
+                                        for _, uv in pairs(ups) do
+                                            if type(uv) == "table" then
+                                                scanRapidTable(entry, uv, 1, visitedTbl, "weapon")
+                                            end
+                                        end
                                     end
                                 end
                             end
-                            if keyMap then entry.modules[tbl] = keyMap end
+                        end
+                    end
+                end
+                if api.getgc then
+                    local okG, objs = pcall(api.getgc, true)
+                    if okG and type(objs) == "table" then
+                        for i = 1, #objs do
+                            local obj = objs[i]
+                            if type(obj) == "table" and not visitedTbl[obj] then
+                                local sub = rawget(obj, tool.Name)
+                                if type(sub) == "table" then
+                                    scanRapidTable(entry, sub, 1, visitedTbl, "weapon")
+                                elseif hasWeaponSignature(obj, toolLower) then
+                                    scanRapidTable(entry, obj, 1, visitedTbl, "weapon")
+                                end
+                            end
                         end
                     end
                 end
             end
             rapidPatched[tool] = entry
-            applyRapidEntry(tool, entry, mult)
-            rapidLastMult = mult
+            applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep)
+            rapidLastMult = stateKey
             rapidLastPoll = now
-        elseif rapidLastMult ~= mult or (now - rapidLastPoll) >= 0.25 then
-            applyRapidEntry(tool, entry, mult)
-            rapidLastMult = mult
+        elseif rapidLastMult ~= stateKey or (now - rapidLastPoll) >= 0.25 then
+            applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep)
+            rapidLastMult = stateKey
             rapidLastPoll = now
         end
     end
 
     local function restoreRapidTools()
+        syncRapidWaitHook(false)
+        rapidHookState.char = nil
+        rapidHookState.tool = nil
         if next(rapidPatched) == nil then
             rapidLastMult = nil
             return
@@ -9251,8 +9800,12 @@ local Aimbot = (function()
                 for valObj, info in pairs(entry.values) do
                     if valObj and valObj.Parent then pcall(function() valObj.Value = info.orig end) end
                 end
-                for attrName, info in pairs(entry.attrs) do
-                    pcall(function() tool:SetAttribute(attrName, info.orig) end)
+            end
+            for inst, attrMap in pairs(entry.attrs) do
+                if inst and inst.Parent then
+                    for attrName, info in pairs(attrMap) do
+                        pcall(function() inst:SetAttribute(attrName, info.orig) end)
+                    end
                 end
             end
             for tbl, keys in pairs(entry.modules) do
@@ -10022,12 +10575,17 @@ local Aimbot = (function()
         end
     end
 
-    local function hideFovGroup(kOut, kMain, kGlow, kFill, kSegs, kArcs)
-        if visState[kOut] then visState[kOut].Visible = false end
-        if visState[kMain] then visState[kMain].Visible = false end
-        if visState[kGlow] then visState[kGlow].Visible = false end
-        if visState[kFill] then visState[kFill].Visible = false end
-        local segs = visState[kSegs]
+    local FOV_SLOTS = {
+        aim = { out = "fovOut", main = "fovMain", glow = "fovGlow", fill = "fovFill", segs = "fovSegs", arcs = "fovArcs", cross = "fovCross" },
+        silent = { out = "sFovOut", main = "sFovMain", glow = "sFovGlow", fill = "sFovFill", segs = "sFovSegs", arcs = "sFovArcs", cross = "sFovCross" },
+    }
+
+    local function hideFovGroup(slot)
+        if visState[slot.out] then visState[slot.out].Visible = false end
+        if visState[slot.main] then visState[slot.main].Visible = false end
+        if visState[slot.glow] then visState[slot.glow].Visible = false end
+        if visState[slot.fill] then visState[slot.fill].Visible = false end
+        local segs = visState[slot.segs]
         if segs then
             for i = 1, #segs do
                 local s = segs[i]
@@ -10035,7 +10593,14 @@ local Aimbot = (function()
                 if s.l then s.l.Visible = false end
             end
         end
-        hideArcPool(visState[kArcs])
+        hideArcPool(visState[slot.arcs])
+        local crs = visState[slot.cross]
+        if crs then
+            for i = 1, #crs do
+                if crs[i].o then crs[i].o.Visible = false end
+                if crs[i].l then crs[i].l.Visible = false end
+            end
+        end
     end
 
     local function hideBulletPool()
@@ -10049,8 +10614,8 @@ local Aimbot = (function()
     end
 
     local function hideVisuals()
-        hideFovGroup("fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs", "fovArcs")
-        hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", "sFovArcs")
+        hideFovGroup(FOV_SLOTS.aim)
+        hideFovGroup(FOV_SLOTS.silent)
         for i = 1, #visState.tgtOut do if visState.tgtOut[i] then visState.tgtOut[i].Visible = false end end
         for i = 1, #visState.tgtMain do if visState.tgtMain[i] then visState.tgtMain[i].Visible = false end end
         if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
@@ -10071,7 +10636,7 @@ local Aimbot = (function()
         if HUD and HUD.setAimLocked then HUD.setAimLocked(false, false) end
     end
 
-    local function drawClippedRing(arcs, center, rad, col, baseAlpha, thick, wantOut, wantGlow)
+    local function drawClippedRing(arcs, center, rad, col, col2, mode, rotAng, baseAlpha, glowAlpha, thick, wantOut, wantGlow)
         local sides = 48
         local step = (math.pi * 2) / sides
         local prevPt = v2(center.X + rad, center.Y)
@@ -10087,44 +10652,110 @@ local Aimbot = (function()
             end
             local ang = i * step
             local curPt = v2(center.X + cos(ang) * rad, center.Y + sin(ang) * rad)
+            local segCol = col
+            if mode == "rainbow" then
+                segCol = hsv(((rotAng / (math.pi * 2)) + (i / sides)) % 1, 0.85, 1)
+            elseif mode == "gradient" then
+                local blend = (sin(ang + rotAng) + 1) * 0.5
+                segCol = col:Lerp(col2, blend)
+            end
             if wantGlow then
-                GuiOcclude.setLine(s.g, prevPt, curPt, col, thick + 4.5, baseAlpha * 0.20)
+                GuiOcclude.setLine(s.g, prevPt, curPt, segCol, thick + 4.5, glowAlpha)
             elseif s.g then
                 s.g.Visible = false
             end
             if wantOut then
-                GuiOcclude.setLine(s.o, prevPt, curPt, BLACK, thick + 2.0, baseAlpha * 0.62)
+                GuiOcclude.setLine(s.o, prevPt, curPt, BLACK, thick + 2.0, baseAlpha * 0.65)
             elseif s.o then
                 s.o.Visible = false
             end
-            GuiOcclude.setLine(s.l, prevPt, curPt, col, thick, baseAlpha)
+            GuiOcclude.setLine(s.l, prevPt, curPt, segCol, thick, baseAlpha)
             prevPt = curPt
         end
     end
 
-    local function drawFovGroup(center, rad, col, style, wantOut, lockBoost, kOut, kMain, kGlow, kFill, kSegs, kArcs, rotAng, baseAlpha)
+    local function drawFovGroup(center, rad, col, A, lockBoost, slot, rotAng, baseAlpha, now)
+        local style = A.FOVStyle or "Двойной (Glow)"
         local drawCol = (style == "Радужный") and rainbow or col
+        local col2 = A.FOVSecondColor or rgb(105, 235, 255)
+        local ringAlpha = clamp((A.FOVAlpha or 0.78) * (baseAlpha / 0.70), 0.12, 1.0)
+        local glowAlpha = clamp(A.FOVGlowAlpha or 0.24, 0.04, 0.65)
+        local fillAlpha = clamp(A.FOVFillAlpha or 0.14, 0.02, 0.65)
+        local thick = clamp(A.FOVThickness or 1.6, 0.8, 4.5)
         if lockBoost then
-            drawCol = drawCol:Lerp(WHITE, 0.24)
-            baseAlpha = min(0.95, baseAlpha + 0.18)
+            drawCol = drawCol:Lerp(WHITE, 0.22)
+            col2 = col2:Lerp(WHITE, 0.18)
+            ringAlpha = min(0.98, ringAlpha + 0.16)
+            glowAlpha = min(0.72, glowAlpha + 0.10)
+            fillAlpha = min(0.72, fillAlpha + 0.05)
+            thick = thick + 0.45
+            rad = rad + sin(now * 8) * 1.4
+        elseif style == "Неон (Pulse)" then
+            local pWave = (sin(now * 3.2) + 1) * 0.5
+            rad = rad + (pWave - 0.5) * 3.4
+            glowAlpha = clamp(glowAlpha * (0.75 + pWave * 0.65), 0.04, 0.72)
+            ringAlpha = clamp(ringAlpha * (0.86 + pWave * 0.14), 0.12, 1.0)
         end
-        local thick = lockBoost and 1.9 or 1.45
+
+        local wantOut = (A.FOVOutline ~= false)
+        local wantGlow = (A.FOVGlow ~= false) or style == "Двойной (Glow)" or style == "Неон (Pulse)"
+        local wantFill = (A.FOVFill ~= false) or style == "Закрашенный"
+        local fillCol = (A.FOVFillCustom and A.FOVFillColor) or drawCol
+        local fillBlocked = GuiOcclude.rectHit(center.X - rad * 0.60, center.Y - rad * 0.60, center.X + rad * 0.60, center.Y + rad * 0.60)
+        if wantFill and not fillBlocked then
+            if not visState[slot.fill] then visState[slot.fill] = newDraw("Circle", 1) end
+            local f = visState[slot.fill]
+            f.Position, f.Radius, f.NumSides, f.Filled = center, rad, 72, true
+            f.Color, f.Transparency, f.Visible = fillCol, fillAlpha, true
+        elseif visState[slot.fill] then
+            visState[slot.fill].Visible = false
+        end
+
+        local crs = visState[slot.cross]
+        if A.FOVCenterCross and not GuiOcclude.rectHit(center.X - 6, center.Y - 6, center.X + 6, center.Y + 6) then
+            for ci = 1, 2 do
+                if not crs[ci] then crs[ci] = { o = newDraw("Line", 4), l = newDraw("Line", 5) } end
+            end
+            local crLen = 4.5
+            GuiOcclude.setLine(crs[1].o, center - v2(crLen + 1, 0), center + v2(crLen + 1, 0), BLACK, 3.0, ringAlpha * 0.65)
+            GuiOcclude.setLine(crs[1].l, center - v2(crLen, 0), center + v2(crLen, 0), drawCol, 1.2, ringAlpha)
+            GuiOcclude.setLine(crs[2].o, center - v2(0, crLen + 1), center + v2(0, crLen + 1), BLACK, 3.0, ringAlpha * 0.65)
+            GuiOcclude.setLine(crs[2].l, center - v2(0, crLen), center + v2(0, crLen), drawCol, 1.2, ringAlpha)
+        else
+            for ci = 1, #crs do
+                if crs[ci].o then crs[ci].o.Visible = false end
+                if crs[ci].l then crs[ci].l.Visible = false end
+            end
+        end
+
         local needClip = GuiOcclude.rectHit(center.X - rad - 6, center.Y - rad - 6, center.X + rad + 6, center.Y + rad + 6)
+        local segs = visState[slot.segs]
+
+        if style == "Градиент (Dual Color)" or style == "Радужный" then
+            if visState[slot.out] then visState[slot.out].Visible = false end
+            if visState[slot.glow] then visState[slot.glow].Visible = false end
+            if visState[slot.main] then visState[slot.main].Visible = false end
+            for i = 1, #segs do
+                if segs[i].o then segs[i].o.Visible = false end
+                if segs[i].l then segs[i].l.Visible = false end
+            end
+            local mode = (style == "Радужный") and "rainbow" or "gradient"
+            drawClippedRing(visState[slot.arcs], center, rad, col, col2, mode, rotAng, ringAlpha, glowAlpha, thick, wantOut, wantGlow)
+            return
+        end
 
         if style == "Сегменты (Spin)" then
-            if visState[kOut] then visState[kOut].Visible = false end
-            if visState[kGlow] then visState[kGlow].Visible = false end
-            if visState[kFill] then visState[kFill].Visible = false end
+            if visState[slot.out] then visState[slot.out].Visible = false end
+            if visState[slot.glow] then visState[slot.glow].Visible = false end
             if needClip then
-                if visState[kMain] then visState[kMain].Visible = false end
-                drawClippedRing(visState[kArcs], center, rad, drawCol, baseAlpha * 0.22, 1, false, false)
+                if visState[slot.main] then visState[slot.main].Visible = false end
+                drawClippedRing(visState[slot.arcs], center, rad, drawCol, col2, "solid", rotAng, ringAlpha * 0.25, glowAlpha * 0.5, 1, false, false)
             else
-                hideArcPool(visState[kArcs])
-                if not visState[kMain] then visState[kMain] = newDraw("Circle", 4) end
-                GuiOcclude.setCircle(visState[kMain], center, rad, 64, false, drawCol, baseAlpha * 0.22, 1)
+                hideArcPool(visState[slot.arcs])
+                if not visState[slot.main] then visState[slot.main] = newDraw("Circle", 4) end
+                GuiOcclude.setCircle(visState[slot.main], center, rad, 64, false, drawCol, ringAlpha * 0.25, 1)
             end
 
-            local segs = visState[kSegs]
             local count = 10
             local step = (math.pi * 2) / count
             local arcSpan = step * 0.56
@@ -10139,55 +10770,72 @@ local Aimbot = (function()
                 local p0 = v2(center.X + cos(a0) * rad, center.Y + sin(a0) * rad)
                 local p1 = v2(center.X + cos(a1) * rad, center.Y + sin(a1) * rad)
                 if wantOut then
-                    GuiOcclude.setLine(s.o, p0, p1, BLACK, thick + 2.0, baseAlpha * 0.65)
+                    GuiOcclude.setLine(s.o, p0, p1, BLACK, thick + 2.0, ringAlpha * 0.65)
                 elseif s.o then
                     s.o.Visible = false
                 end
-                GuiOcclude.setLine(s.l, p0, p1, drawCol, thick, baseAlpha)
+                GuiOcclude.setLine(s.l, p0, p1, drawCol, thick, ringAlpha)
             end
             return
         end
 
-        local segs = visState[kSegs]
-        for i = 1, #segs do
+        local usedSegs = 0
+        if style == "Тактический (Риски)" then
+            local inOff = lockBoost and 8 or 5
+            local outOff = lockBoost and 4 or 6
+            for ti = 1, 4 do
+                local ang = (ti - 1) * (math.pi * 0.5)
+                local ux, uy = cos(ang), sin(ang)
+                local pA = v2(center.X + ux * max(4, rad - inOff), center.Y + uy * max(4, rad - inOff))
+                local pB = v2(center.X + ux * (rad + outOff), center.Y + uy * (rad + outOff))
+                usedSegs += 1
+                local s = segs[usedSegs]
+                if not s then s = { o = newDraw("Line", 3), l = newDraw("Line", 4) }; segs[usedSegs] = s end
+                if wantOut then GuiOcclude.setLine(s.o, pA, pB, BLACK, thick + 2.2, ringAlpha * 0.68) elseif s.o then s.o.Visible = false end
+                GuiOcclude.setLine(s.l, pA, pB, drawCol:Lerp(WHITE, 0.25), thick + 0.4, min(1, ringAlpha + 0.1))
+            end
+            for ti = 1, 4 do
+                local ang = (ti - 0.5) * (math.pi * 0.5)
+                local ux, uy = cos(ang), sin(ang)
+                local pA = v2(center.X + ux * max(4, rad - 3.5), center.Y + uy * max(4, rad - 3.5))
+                local pB = v2(center.X + ux * (rad + 3.5), center.Y + uy * (rad + 3.5))
+                usedSegs += 1
+                local s = segs[usedSegs]
+                if not s then s = { o = newDraw("Line", 3), l = newDraw("Line", 4) }; segs[usedSegs] = s end
+                if wantOut then GuiOcclude.setLine(s.o, pA, pB, BLACK, thick + 1.8, ringAlpha * 0.55) elseif s.o then s.o.Visible = false end
+                GuiOcclude.setLine(s.l, pA, pB, drawCol, thick, ringAlpha * 0.85)
+            end
+        end
+        for i = usedSegs + 1, #segs do
             if segs[i].o then segs[i].o.Visible = false end
             if segs[i].l then segs[i].l.Visible = false end
         end
 
-        local wantGlow = (style == "Двойной (Glow)" or style == "Радужный")
         if needClip then
-            if visState[kFill] then visState[kFill].Visible = false end
-            if visState[kGlow] then visState[kGlow].Visible = false end
-            if visState[kOut] then visState[kOut].Visible = false end
-            if visState[kMain] then visState[kMain].Visible = false end
-            drawClippedRing(visState[kArcs], center, rad, drawCol, baseAlpha, thick, wantOut, wantGlow)
+            if visState[slot.glow] then visState[slot.glow].Visible = false end
+            if visState[slot.out] then visState[slot.out].Visible = false end
+            if visState[slot.main] then visState[slot.main].Visible = false end
+            drawClippedRing(visState[slot.arcs], center, rad, drawCol, col2, "solid", rotAng, ringAlpha, glowAlpha, thick, wantOut, wantGlow)
             return
         end
-        hideArcPool(visState[kArcs])
-
-        if style == "Закрашенный" then
-            if not visState[kFill] then visState[kFill] = newDraw("Circle", 1) end
-            GuiOcclude.setCircle(visState[kFill], center, rad, 72, true, drawCol, lockBoost and 0.095 or 0.055, 1)
-        elseif visState[kFill] then
-            visState[kFill].Visible = false
-        end
+        hideArcPool(visState[slot.arcs])
 
         if wantGlow then
-            if not visState[kGlow] then visState[kGlow] = newDraw("Circle", 2) end
-            GuiOcclude.setCircle(visState[kGlow], center, rad, 72, false, drawCol, baseAlpha * 0.20, thick + 4.5)
-        elseif visState[kGlow] then
-            visState[kGlow].Visible = false
+            if not visState[slot.glow] then visState[slot.glow] = newDraw("Circle", 2) end
+            GuiOcclude.setCircle(visState[slot.glow], center, rad, 72, false, drawCol, glowAlpha, thick + 4.8)
+        elseif visState[slot.glow] then
+            visState[slot.glow].Visible = false
         end
 
         if wantOut then
-            if not visState[kOut] then visState[kOut] = newDraw("Circle", 3) end
-            GuiOcclude.setCircle(visState[kOut], center, rad, 72, false, BLACK, baseAlpha * 0.62, thick + 2.0)
-        elseif visState[kOut] then
-            visState[kOut].Visible = false
+            if not visState[slot.out] then visState[slot.out] = newDraw("Circle", 3) end
+            GuiOcclude.setCircle(visState[slot.out], center, rad, 72, false, BLACK, ringAlpha * 0.62, thick + 2.0)
+        elseif visState[slot.out] then
+            visState[slot.out].Visible = false
         end
 
-        if not visState[kMain] then visState[kMain] = newDraw("Circle", 4) end
-        GuiOcclude.setCircle(visState[kMain], center, rad, 72, false, drawCol, baseAlpha, thick)
+        if not visState[slot.main] then visState[slot.main] = newDraw("Circle", 4) end
+        GuiOcclude.setCircle(visState[slot.main], center, rad, 72, false, drawCol, ringAlpha, thick)
     end
 
     local function setTgtSeg(idx, a, b, col, thick, alpha)
@@ -10251,7 +10899,8 @@ local Aimbot = (function()
             visState.lastTargetPart = drawTgt
             if hasLock then visState.lockAnimAt = now end
         end
-        visState.rotAngle = (visState.rotAngle + dtVis * (hasLock and 1.85 or 0.85)) % (math.pi * 2)
+        local spinSpd = clamp(A.FOVSpinSpeed or 1.0, 0.0, 4.0)
+        visState.rotAngle = (visState.rotAngle + dtVis * spinSpd * (hasLock and 1.85 or 0.85)) % (math.pi * 2)
 
         if HUD and HUD.setAimLocked then
             HUD.setAimLocked(hasLock, isSilentTgt)
@@ -10265,19 +10914,17 @@ local Aimbot = (function()
         if A.Enabled and A.ShowFOV then
             local aimLocked = lockReact and hasAimL
             drawFovGroup(center, clamp(A.FOV or 200, 10, 2000), A.FOVColor or rgb(242, 66, 94),
-                A.FOVStyle or "Двойной (Glow)", (A.FOVOutline ~= false), aimLocked,
-                "fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs", "fovArcs", visState.rotAngle, 0.68)
+                A, aimLocked, FOV_SLOTS.aim, visState.rotAngle, 0.70, now)
         else
-            hideFovGroup("fovOut", "fovMain", "fovGlow", "fovFill", "fovSegs", "fovArcs")
+            hideFovGroup(FOV_SLOTS.aim)
         end
 
         if A.SilentAim and A.SilentShowFOV ~= false then
             local sLocked = lockReact and hasSilentL
             drawFovGroup(sCenter, clamp(A.SilentFOV or 180, 10, 2000), A.SilentFOVColor or rgb(105, 235, 255),
-                A.FOVStyle or "Двойной (Glow)", (A.FOVOutline ~= false), sLocked,
-                "sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", "sFovArcs", -visState.rotAngle * 1.15, 0.70)
+                A, sLocked, FOV_SLOTS.silent, -visState.rotAngle * 1.15, 0.72, now)
         else
-            hideFovGroup("sFovOut", "sFovMain", "sFovGlow", "sFovFill", "sFovSegs", "sFovArcs")
+            hideFovGroup(FOV_SLOTS.silent)
         end
 
         local targetOn, scr, rawPos = false, nil, nil
@@ -10296,9 +10943,10 @@ local Aimbot = (function()
         if A.ShowTarget and targetOn then
             local tCol = A.TargetColor or rgb(255, 80, 80)
             local tStyle = A.TargetStyle or "Тактический (Ромб)"
-            local pop = clamp(1 - (now - visState.lockAnimAt) / 0.16, 0, 1) * 8
+            local baseSz = clamp(A.TargetSize or 14, 8, 28)
+            local pop = clamp(1 - (now - visState.lockAnimAt) / 0.16, 0, 1) * (baseSz * 0.55)
             local pulse = sin(now * 6) * 1.2
-            local rad = 13 + pop + pulse
+            local rad = baseSz + pop + pulse
 
             if tStyle == "Кольцо (Circle)" then
                 if not visState.tgtRingOut then visState.tgtRingOut = newDraw("Circle", 9) end
@@ -10320,6 +10968,17 @@ local Aimbot = (function()
                 setTgtSeg(2, scr + v2(0, inR), scr + v2(0, outR), tCol, 1.7, 0.92)
                 setTgtSeg(3, scr + v2(-outR, 0), scr + v2(-inR, 0), tCol, 1.7, 0.92)
                 setTgtSeg(4, scr + v2(inR, 0), scr + v2(outR, 0), tCol, 1.7, 0.92)
+            elseif tStyle == "Квадрат (Box)" then
+                if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
+                if visState.tgtRing then visState.tgtRing.Visible = false end
+                if not visState.tgtFill then visState.tgtFill = newDraw("Circle", 10) end
+                GuiOcclude.setCircle(visState.tgtFill, scr, 2.4, 12, true, tCol:Lerp(WHITE, 0.35), 0.92, 1)
+                local r = rad
+                usedTgtLines = 4
+                setTgtSeg(1, scr + v2(-r, -r), scr + v2(r, -r), tCol, 1.6, 0.92)
+                setTgtSeg(2, scr + v2(r, -r), scr + v2(r, r), tCol, 1.6, 0.92)
+                setTgtSeg(3, scr + v2(r, r), scr + v2(-r, r), tCol, 1.6, 0.92)
+                setTgtSeg(4, scr + v2(-r, r), scr + v2(-r, -r), tCol, 1.6, 0.92)
             elseif tStyle == "Уголки (Brackets)" then
                 if visState.tgtRingOut then visState.tgtRingOut.Visible = false end
                 if visState.tgtRing then visState.tgtRing.Visible = false end
@@ -10398,14 +11057,15 @@ local Aimbot = (function()
                 tStart = isSilentTgt and sCenter or center
             end
             local trCol = A.TracerColor or WHITE
+            local trW = clamp(A.TracerThickness or 1.5, 0.8, 4.0)
             if not visState.tracerOut then visState.tracerOut = newDraw("Line", 5) end
             if not visState.tracerMain then visState.tracerMain = newDraw("Line", 6) end
             if not visState.tracerDotOut then visState.tracerDotOut = newDraw("Circle", 7) end
             if not visState.tracerDot then visState.tracerDot = newDraw("Circle", 8) end
-            GuiOcclude.setLine(visState.tracerOut, tStart, scr, BLACK, 3.2, 0.52)
-            GuiOcclude.setLine(visState.tracerMain, tStart, scr, trCol, 1.4, 0.80)
-            GuiOcclude.setCircle(visState.tracerDotOut, scr, 4.0, 12, true, BLACK, 0.65, 1)
-            GuiOcclude.setCircle(visState.tracerDot, scr, 2.4, 12, true, trCol, 0.92, 1)
+            GuiOcclude.setLine(visState.tracerOut, tStart, scr, BLACK, trW + 1.8, 0.52)
+            GuiOcclude.setLine(visState.tracerMain, tStart, scr, trCol, trW, 0.82)
+            GuiOcclude.setCircle(visState.tracerDotOut, scr, trW + 2.5, 12, true, BLACK, 0.65, 1)
+            GuiOcclude.setCircle(visState.tracerDot, scr, trW + 1.0, 12, true, trCol, 0.92, 1)
         else
             if visState.tracerOut then visState.tracerOut.Visible = false end
             if visState.tracerMain then visState.tracerMain.Visible = false end
@@ -11155,8 +11815,89 @@ local Aimbot = (function()
         end
     end
 
+    local function ensureRecoilBound(wantBind)
+        if wantBind and not visState.recoilBindActive then
+            local ok = pcall(function()
+                RunService:BindToRenderStep("GlupostAntiRecoil", Enum.RenderPriority.Last.Value + 4, function()
+                    if isUnloaded then return end
+                    local P = cfg()
+                    local W = P and P.Weapon
+                    if not (W and W.NoRecoil and W.NoRecoilCam ~= false) then
+                        visState.recoilAnchorPitch = nil
+                        return
+                    end
+                    local cam = workspace.CurrentCamera
+                    if not cam then visState.recoilAnchorPitch = nil return end
+                    if (Library and Library._window and Library._window._visible) or (UIS:GetFocusedTextBox() ~= nil) then
+                        visState.recoilAnchorPitch = nil
+                        return
+                    end
+                    local myChar = (LP and getChar(LP)) or (LP and LP.Character)
+                    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+                    if myHum and myHum.MaxHealth > 0 and myHum.Health <= 0 then
+                        visState.recoilAnchorPitch = nil
+                        return
+                    end
+                    local A = P.Aimbot
+                    if A and A.Enabled and isAimKeyActive(A) and isPartValid(aimTarget) then
+                        visState.recoilAnchorPitch = nil
+                        return
+                    end
+                    local now = clock()
+                    local shootingNow = visState.m1Down or visState.autoHeldM1 or (now - visState.lastShotAt) <= 0.24
+                    if not shootingNow then
+                        visState.recoilAnchorPitch = nil
+                        return
+                    end
+                    if UIS.MouseBehavior == Enum.MouseBehavior.Default and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+                        visState.recoilAnchorPitch = nil
+                        return
+                    end
+                    local red = clamp((W.RecoilReducePct or 100) / 100, 0.1, 1.0)
+                    if myHum and (not (P.ThirdPerson and P.ThirdPerson.Enabled)) then
+                        local co = myHum.CameraOffset
+                        if co.Magnitude > 0.015 and co.Magnitude < 2.5 then
+                            myHum.CameraOffset = co * (1 - red)
+                        end
+                    end
+                    local camCF = cam.CFrame
+                    local look = camCF.LookVector
+                    local curPitch = math.asin(clamp(look.Y, -0.999, 0.999))
+                    local md = UIS:GetMouseDelta()
+                    if visState.recoilAnchorPitch == nil then
+                        visState.recoilAnchorPitch = curPitch
+                        return
+                    end
+                    if md.Y > 0.35 then
+                        visState.recoilAnchorPitch = min(visState.recoilAnchorPitch, curPitch)
+                    elseif md.Y < -1.8 then
+                        visState.recoilAnchorPitch = curPitch
+                    end
+                    local kick = curPitch - visState.recoilAnchorPitch
+                    if kick > 0.0006 and kick < 0.32 then
+                        local targetPitch = clamp(curPitch - kick * red, -1.52, 1.52)
+                        local hLen = math.sqrt(look.X * look.X + look.Z * look.Z)
+                        if hLen > 1e-4 then
+                            local cosP = cos(targetPitch)
+                            local newLook = v3((look.X / hLen) * cosP, sin(targetPitch), (look.Z / hLen) * cosP)
+                            cam.CFrame = cfNew(camCF.Position, camCF.Position + newLook)
+                            visState.recoilAnchorPitch = targetPitch
+                        end
+                    end
+                end)
+            end)
+            visState.recoilBindActive = ok
+        elseif not wantBind and visState.recoilBindActive then
+            pcall(function() RunService:UnbindFromRenderStep("GlupostAntiRecoil") end)
+            visState.recoilBindActive = false
+            visState.recoilAnchorPitch = nil
+        end
+    end
+
     local function update(dt)
-        local A = cfg().Aimbot
+        local P = cfg()
+        local A = P.Aimbot
+        local W = P.Weapon
         local cam = workspace.CurrentCamera
         if not cam then
             silentState.active = false
@@ -11176,7 +11917,11 @@ local Aimbot = (function()
 
         local aimEnabled = (A.Enabled == true)
         local silentEnabled = (A.SilentAim == true)
-        local anyEnabled = aimEnabled or silentEnabled
+        local rapidEnabled = (A.SilentRapidFire == true)
+        local noRecoilEnabled = (W and W.NoRecoil == true) or false
+        local noSpreadEnabled = (W and W.NoSpread == true) or false
+        local weaponModsEnabled = rapidEnabled or noRecoilEnabled or noSpreadEnabled
+        local anyEnabled = aimEnabled or silentEnabled or weaponModsEnabled
 
         if (not aimEnabled) or (A.KeyMode ~= "Переключение (Toggle)") then
             toggleActive = false
@@ -11223,18 +11968,20 @@ local Aimbot = (function()
             releaseAutoM1(cam)
         end
         visState.m1Down = (not blocked) and (visState.autoHeldM1 or isPhysM1)
-        if silentEnabled and A.SilentRapidFire and not selfDead and not isUnloaded then
-            applyRapidToChar(myChar, A, nowFrame)
+        if visState.m1Down then visState.lastShotAt = nowFrame end
+        ensureRecoilBound(noRecoilEnabled and (W.NoRecoilCam ~= false) and (not selfDead) and (not isUnloaded))
+        if weaponModsEnabled and not selfDead and not isUnloaded then
+            applyRapidToChar(myChar, A, W, nowFrame)
         else
             restoreRapidTools()
         end
 
-        local effSilentRate = A.SilentRapidFire
-            and max(0.008, (A.SilentFireRate or 0.10) / clamp(A.SilentRapidMult or 3.0, 1.1, 10.0))
+        local effSilentRate = rapidEnabled
+            and max(0.006, (A.SilentFireRate or 0.10) / clamp(A.SilentRapidMult or 3.0, 1.1, 15.0))
             or (A.SilentFireRate or 0.10)
-        local silentBurst = A.SilentRapidFire and clamp(floor((A.SilentBurstCount or 1) + 0.5), 1, 5) or 1
+        local silentBurst = rapidEnabled and clamp(floor((A.SilentBurstCount or 1) + 0.5), 1, 8) or 1
 
-        local wantPreview = anyEnabled and (not selfDead) and (A.ShowTarget or A.DrawTracer or A.ShowPredictDot or (A.FOVLockReact ~= false) or cfg().Crosshair.TargetReact)
+        local wantPreview = (aimEnabled or silentEnabled) and (not selfDead) and (A.ShowTarget or A.DrawTracer or A.ShowPredictDot or (A.FOVLockReact ~= false) or cfg().Crosshair.TargetReact)
 
         if (not aimActive) and (not silentActive) then
             aimTarget = nil
@@ -11250,12 +11997,16 @@ local Aimbot = (function()
             remX, remY = 0, 0
             setCursorLocked(false, A)
             ensureBound(false)
-            if silentEnabled and A.SilentRapidFire and A.SilentRapidAutoClick and not blocked
+            if rapidEnabled and A.SilentRapidAutoClick and not blocked
                 and isPhysM1
                 and (nowFrame - lastSilentFire) >= effSilentRate then
                 local tool = myChar and myChar:FindFirstChildOfClass("Tool")
                 if tool and not isToolAuto(tool) then
-                    for _ = 1, silentBurst do pcall(function() tool:Activate() end) end
+                    local fs = getFireSignal()
+                    for _ = 1, silentBurst do
+                        pcall(function() tool:Activate() end)
+                        if fs then pcall(fs, tool.Activated) end
+                    end
                     lastSilentFire = nowFrame
                 end
             end
@@ -11330,13 +12081,15 @@ local Aimbot = (function()
             end
         end
 
-        if (not firedThisFrame) and silentEnabled and A.SilentRapidFire and A.SilentRapidAutoClick
+        if (not firedThisFrame) and rapidEnabled and A.SilentRapidAutoClick
             and (not blocked) and isPhysM1
             and (nowFrame - lastSilentFire) >= effSilentRate then
             local tool = myChar and myChar:FindFirstChildOfClass("Tool")
             if tool and not isToolAuto(tool) then
+                local fs = getFireSignal()
                 for _ = 1, silentBurst do
                     pcall(function() tool:Activate() end)
+                    if fs then pcall(fs, tool.Activated) end
                 end
                 lastSilentFire = nowFrame
             end
@@ -11526,6 +12279,12 @@ local Aimbot = (function()
             end
             table.clear(visState[arcKey])
         end
+        for _, crKey in ipairs({ "fovCross", "sFovCross" }) do
+            for _, s in ipairs(visState[crKey]) do
+                safeDestroy(s.o); safeDestroy(s.l)
+            end
+            table.clear(visState[crKey])
+        end
         for _, o in ipairs(visState.tgtOut) do safeDestroy(o) end
         for _, o in ipairs(visState.tgtMain) do safeDestroy(o) end
         table.clear(visState.tgtOut); table.clear(visState.tgtMain)
@@ -11536,6 +12295,7 @@ local Aimbot = (function()
         table.clear(visState.bEvents)
         visState.lastTargetPart = nil
         if HUD and HUD.setAimLocked then HUD.setAimLocked(false, false) end
+        ensureRecoilBound(false)
         restoreRapidTools()
         if isUnloaded or cleaned then
             restoreSilentHooks()
@@ -11547,10 +12307,15 @@ local Aimbot = (function()
         toggleState = toggleState,
         toggleSilentState = toggleSilentState,
         cleanup = cleanup,
+        resetWeaponMods = function()
+            restoreRapidTools()
+        end,
         onM1Input = function(inp, gp)
             visState.m1InputObj = inp
             if (not gp) and not (Library and Library._window and Library._window._visible) then
-                visState.lastFireInput = clock()
+                local now = clock()
+                visState.lastFireInput = now
+                visState.lastShotAt = now
                 visState.pendingManualTracer = true
             end
         end,
@@ -14425,6 +15190,11 @@ Library, SaveManager = (function()
             part(6.2, 1.0, 2.2, 6.2, 1, 22)
             part(3.8, 6.0, 6.4, 2.0, 1)
             part(5.6, 6.8, 2.2, 6.2, 1, 22)
+        elseif kind == "weapon" then
+            part(1.2, 3.6, 11.4, 2.8, 1)
+            part(9.2, 2.7, 2.2, 1.0, 0)
+            part(2.2, 6.2, 3.0, 5.4, 1, -12)
+            part(5.2, 6.2, 2.6, 1.8, 1)
         elseif kind == "skull" then
             ring(2, 1, 10, 9, 4, 1.3)
             part(4.2, 4.2, 2.0, 2.2, 99); part(7.8, 4.2, 2.0, 2.2, 99)
@@ -15115,7 +15885,7 @@ Library, SaveManager = (function()
             if UIS:GetFocusedTextBox() then return end
             if lib._listeningKey then return end
             local kb = lib.ToggleKeybind
-            local keyName = kb and kb.Value or "RightShift"
+            local keyName = kb and kb.Value or "X"
             if keyName == "None" or keyName == "" then return end
             if inp.KeyCode ~= Enum.KeyCode.Unknown and inp.KeyCode.Name == keyName then
                 win:SetVisible(not win._visible)
@@ -18433,8 +19203,8 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 5 or order == 8 or order == 10 then
-                local secTxt = (order == 1 and "AIM И ВХ") or (order == 5 and "ЭФФЕКТЫ И HUD") or (order == 8 and "МИР И УТИЛИТЫ") or "СИСТЕМА"
+            if order == 1 or order == 6 or order == 9 or order == 11 then
+                local secTxt = (order == 1 and "AIM И БОЙ") or (order == 6 and "ЭФФЕКТЫ И HUD") or (order == 9 and "МИР И УТИЛИТЫ") or "СИСТЕМА"
                 regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 20),
                     BackgroundTransparency = 1,
@@ -18842,6 +19612,7 @@ Toggles = Library.Toggles
 local Tabs = {
     ESP       = Window:AddTab("ВХ (ESP)", "eye"),
     Aimbot    = Window:AddTab("Аимбот", "crosshair"),
+    Weapon    = Window:AddTab("Оружие", "weapon"),
     Movement  = Window:AddTab("Мувмент", "bolt"),
     Combat    = Window:AddTab("Anti-Aim и PvP", "skull"),
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
@@ -20524,12 +21295,6 @@ do
         "Не наводится на игроков вашей команды.")
     addToggle(am, "AimWallCheck", "Проверка стен", { "Aimbot", "WallCheck" },
         "Игнорирует врагов за стенами (пробивает стекло/листву, если включено в ВХ).")
-    addToggle(am, "AimAutoFire", "Авто-выстрел (Auto Fire)", { "Aimbot", "AutoFire" },
-        "Автоматически активирует экипированное оружие (Tool:Activate), когда цель захвачена.")
-    withDep(am, "AimAutoFire", true, function(d)
-        addSlider(d, "AimFireRate", "Интервал огня (сек)", { "Aimbot", "FireRate" }, 0.01, 1.00, 2,
-            "Задержка между выстрелами в секундах.")
-    end)
 
     CUR_GROUP = "Silent Aim (Сайлент)"
     local sa = Tabs.Aimbot:AddLeftGroupbox("Silent Aim (Сайлент)")
@@ -20571,22 +21336,6 @@ do
         "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под игру.")
     addSlider(sa, "AimSilentHit", "Шанс попадания (%)", { "Aimbot", "SilentHitChance" }, 10, 100, 0,
         "Вероятность срабатывания Silent Aim на выстрел (100% — всегда точно в цель).")
-    addToggle(sa, "AimSilentAutoFire", "Авто-выстрел (Silent)", { "Aimbot", "SilentAutoFire" },
-        "Автоматически стреляет, когда цель находится внутри Silent FOV.")
-    withDep(sa, "AimSilentAutoFire", true, function(d)
-        addSlider(d, "AimSilentFireRate", "Интервал огня Silent (сек)", { "Aimbot", "SilentFireRate" }, 0.01, 1.00, 2,
-            "Задержка между авто-выстрелами Silent Aim в секундах.")
-    end)
-    addToggle(sa, "AimSilentRapid", "Rapid Fire (Рапид)", { "Aimbot", "SilentRapidFire" },
-        "Ускоряет скорострельность оружия в руках (FireRate/Cooldown/RPM), включает авто-стрельбу зажатием ЛКМ и мульти-выстрел.")
-    withDep(sa, "AimSilentRapid", true, function(d)
-        addSlider(d, "AimSilentRapidMult", "Множитель Rapid Fire", { "Aimbot", "SilentRapidMult" }, 1.5, 10.0, 1,
-            "Во сколько раз ускорить темп стрельбы оружия и авто-выстрела (откатывается при выключении).")
-        addSlider(d, "AimSilentBurst", "Мульти-выстрел (Burst)", { "Aimbot", "SilentBurstCount" }, 1, 5, 0,
-            "Сколько раз срабатывает выстрел за один цикл (полезно для полуавтомата и быстрого сбривания).")
-        addToggle(d, "AimSilentRapidHold", "Авто-клик для одиночных Tool", { "Aimbot", "SilentRapidAutoClick" },
-            "Повторяет Tool:Activate() для полуавтоматического оружия при зажатии ЛКМ (не требуется для автоматического оружия).")
-    end)
 
     CUR_GROUP = "Камера и курсор"
     local fp = Tabs.Aimbot:AddLeftGroupbox("Камера и курсор")
@@ -20612,18 +21361,48 @@ do
         addColorPicker(d, "AimSilentFOVCol", "Цвет круга Silent", { "Aimbot", "SilentFOVColor" })
     end)
     addDropdown(av, "AimFOVStyle", "Стиль кругов FOV", { "Aimbot", "FOVStyle" },
-        { "Двойной (Glow)", "Классический", "Закрашенный", "Сегменты (Spin)", "Радужный" },
-        "Единый стиль отображения кругов Aimbot и Silent FOV (свечение, заливка, вращающиеся дуги или радуга).")
-    addToggle(av, "AimFOVOutline", "Контур кругов FOV", { "Aimbot", "FOVOutline" },
+        { "Двойной (Glow)", "Градиент (Dual Color)", "Тактический (Риски)", "Сегменты (Spin)", "Неон (Pulse)", "Радужный", "Классический", "Закрашенный" },
+        "Стиль отображения кругов FOV: градиент из 2 цветов, тактические риски, вращающиеся дуги, пульсация или радуга.")
+    withDep(av, "AimFOVStyle", "Градиент (Dual Color)", function(d)
+        addColorPicker(d, "AimFOVSecondCol", "Второй цвет (Градиент)", { "Aimbot", "FOVSecondColor" })
+    end)
+    addSlider(av, "AimFOVThick", "Толщина круга FOV", { "Aimbot", "FOVThickness" }, 0.8, 4.5, 1,
+        "Толщина контура кругов Aimbot и Silent FOV в пикселях.")
+    addSlider(av, "AimFOVAlpha", "Яркость контура FOV", { "Aimbot", "FOVAlpha" }, 0.15, 1.00, 2,
+        "Видимость и насыщенность обводки кругов FOV.")
+    addToggle(av, "AimFOVFill", "Заливка кругов FOV", { "Aimbot", "FOVFill" },
+        "Добавляет полупрозрачную внутреннюю заливку внутрь круга FOV.")
+    withDep(av, "AimFOVFill", true, function(d)
+        addSlider(d, "AimFOVFillAlpha", "Прозрачность заливки FOV", { "Aimbot", "FOVFillAlpha" }, 0.02, 0.65, 2,
+            "Плотность внутренней заливки круга FOV (от лёгкой дымки до яркой подложки).")
+        addToggle(d, "AimFOVFillCustom", "Свой цвет заливки", { "Aimbot", "FOVFillCustom" },
+            "Использовать отдельный цвет заливки вместо цвета круга.")
+        withDep(d, "AimFOVFillCustom", true, function(sub)
+            addColorPicker(sub, "AimFOVFillCol", "Цвет заливки FOV", { "Aimbot", "FOVFillColor" })
+        end)
+    end)
+    addToggle(av, "AimFOVGlow", "Свечение FOV (Glow)", { "Aimbot", "FOVGlow" },
+        "Добавляет мягкий внешний неон вокруг круга FOV.")
+    withDep(av, "AimFOVGlow", true, function(d)
+        addSlider(d, "AimFOVGlowAlpha", "Сила свечения", { "Aimbot", "FOVGlowAlpha" }, 0.05, 0.65, 2,
+            "Яркость неонового ореола вокруг круга FOV.")
+    end)
+    addToggle(av, "AimFOVOutline", "Тёмная обводка FOV", { "Aimbot", "FOVOutline" },
         "Тёмная контрастная обводка, чтобы круги FOV не терялись на ярком фоне.")
+    addSlider(av, "AimFOVSpin", "Скорость анимации FOV", { "Aimbot", "FOVSpinSpeed" }, 0.0, 4.0, 1,
+        "Скорость вращения градиента, сегментов и радуги круга FOV.")
+    addToggle(av, "AimFOVCross", "Метка центра FOV", { "Aimbot", "FOVCenterCross" },
+        "Рисует компактное перекрестие в центре круга FOV.")
     addToggle(av, "AimFOVLockReact", "Реакция FOV на цель", { "Aimbot", "FOVLockReact" },
-        "Подсвечивает и уплотняет активный круг FOV, когда цель находится в захвате.")
+        "Подсвечивает, уплотняет и слегка пульсирует круг FOV при захвате цели.")
     addToggle(av, "AimShowTarget", "Маркер на цели", { "Aimbot", "ShowTarget" },
         "Рисует тактический индикатор на текущей захваченной цели.")
     withDep(av, "AimShowTarget", true, function(d)
         addDropdown(d, "AimTargetStyle", "Стиль маркера", { "Aimbot", "TargetStyle" },
-            { "Тактический (Ромб)", "Уголки (Brackets)", "Прицел (Reticle)", "Кольцо (Circle)" },
-            "Форма прицельного маркера на захваченной цели (ромб с рисками, уголки, перекрестие или двойное кольцо).")
+            { "Тактический (Ромб)", "Уголки (Brackets)", "Прицел (Reticle)", "Кольцо (Circle)", "Квадрат (Box)" },
+            "Форма прицельного маркера на захваченной цели.")
+        addSlider(d, "AimTargetSize", "Размер маркера цели", { "Aimbot", "TargetSize" }, 8, 28, 0,
+            "Базовый размер прицельного маркера вокруг захваченной цели.")
         addToggle(d, "AimTargetInfo", "Инфо о цели (Имя/Дист/HP)", { "Aimbot", "TargetInfo" },
             "Показывает режим захвата [AIM]/[SILENT], имя, дистанцию и HP прямо под маркером.")
         addColorPicker(d, "AimTargetCol", "Цвет маркера цели", { "Aimbot", "TargetColor" })
@@ -20634,6 +21413,8 @@ do
         addDropdown(d, "AimTracerOrigin", "Откуда рисовать", { "Aimbot", "TracerOrigin" },
             { "Центр экрана (FOV)", "Низ экрана", "Курсор" },
             "Начальная точка линии трейсера аимбота.")
+        addSlider(d, "AimTracerThick", "Толщина трейсера", { "Aimbot", "TracerThickness" }, 0.8, 4.0, 1,
+            "Толщина линии трейсера к цели в пикселях.")
         addColorPicker(d, "AimTracerCol", "Цвет трейсера", { "Aimbot", "TracerColor" })
     end)
     addToggle(av, "AimBulletTracers", "Трассеры пуль (Bullet Tracers)", { "Aimbot", "BulletTracers" },
@@ -20715,6 +21496,84 @@ do
         addSlider(d, "AimLagDur", "Длительность лага (сек)", { "Aimbot", "LagDuration" }, 0.05, 1.00, 2,
             "Длительность паузы наведения при срабатывании лага.")
     end)
+end
+
+do
+    CUR_TAB, CUR_GROUP = "Оружие", "Отдача и Разброс"
+    local wr = Tabs.Weapon:AddLeftGroupbox("Отдача и Разброс")
+    addToggle(wr, "WepNoRecoil", "Убрать отдачу (No Recoil)", { "Weapon", "NoRecoil" },
+        "Убирает или ослабляет отдачу оружия: патчит конфиги/таблицы оружия и гасит подброс/тряску камеры во время стрельбы.",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+    withDep(wr, "WepNoRecoil", true, function(d)
+        addSlider(d, "WepRecoilPct", "Снижение отдачи (%)", { "Weapon", "RecoilReducePct" }, 10, 100, 0,
+            "100% — полное выключение отдачи; меньшее значение даёт легитное смягчение.")
+        addToggle(d, "WepRecoilCam", "Анти-отдача камеры (Camera Lock)", { "Weapon", "NoRecoilCam" },
+            "Удерживает прицел и гасит вертикальный подброс и тряску камеры при зажиме ЛКМ (работает даже без таблиц отдачи).")
+        addToggle(d, "WepRecoilDeep", "Патчить конфиги отдачи оружия", { "Weapon", "NoRecoilTables" },
+            "Обнуляет параметры отдачи (Recoil, Kick, Punch, Shake) в Tool, ViewModel, ReplicatedStorage и памяти игры.")
+    end)
+    addToggle(wr, "WepNoSpread", "Убрать разброс (No Spread)", { "Weapon", "NoSpread" },
+        "Сводит разброс пуль и блум прицела к минимуму (работает в том числе при обычной стрельбе без Silent Aim).",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+    withDep(wr, "WepNoSpread", true, function(d)
+        addSlider(d, "WepSpreadPct", "Снижение разброса (%)", { "Weapon", "SpreadReducePct" }, 10, 100, 0,
+            "100% — пули летят точно в точку; меньше 100% — сужает круг разброса.")
+        addToggle(d, "WepSpreadDeep", "Глубокий поиск разброса (GC / RS)", { "Weapon", "NoSpreadDeep" },
+            "Ищет скрытые параметры Spread / Bloom / Inaccuracy / Cone в ReplicatedStorage, ViewModel и getgc.")
+    end)
+
+    CUR_GROUP = "Авто-огонь (Auto Fire)"
+    local waf = Tabs.Weapon:AddLeftGroupbox("Авто-огонь (Auto Fire)")
+    addToggle(waf, "AimAutoFire", "Авто-выстрел (Аимбот)", { "Aimbot", "AutoFire" },
+        "Автоматически активирует экипированное оружие, когда обычный Аимбот навёлся на цель.")
+    withDep(waf, "AimAutoFire", true, function(d)
+        addSlider(d, "AimFireRate", "Интервал огня Аимбота (сек)", { "Aimbot", "FireRate" }, 0.01, 1.00, 2,
+            "Задержка между авто-выстрелами обычного аимбота в секундах.")
+    end)
+    addToggle(waf, "AimSilentAutoFire", "Авто-выстрел (Silent Aim)", { "Aimbot", "SilentAutoFire" },
+        "Автоматически стреляет, когда цель находится внутри круга Silent FOV.")
+    withDep(waf, "AimSilentAutoFire", true, function(d)
+        addSlider(d, "AimSilentFireRate", "Интервал огня Silent (сек)", { "Aimbot", "SilentFireRate" }, 0.01, 1.00, 2,
+            "Задержка между авто-выстрелами Silent Aim в секундах.")
+    end)
+
+    CUR_GROUP = "Rapid Fire (Темп стрельбы)"
+    local wrp = Tabs.Weapon:AddRightGroupbox("Rapid Fire (Темп стрельбы)")
+    addToggle(wrp, "AimSilentRapid", "Rapid Fire (Улучшенный Рапид)", { "Aimbot", "SilentRapidFire" },
+        "Ускоряет скорострельность и переводит полуавтомат в автоматический режим (работает независимо от Аимбота и Silent Aim).",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+    withDep(wrp, "AimSilentRapid", true, function(d)
+        addSlider(d, "AimSilentRapidMult", "Множитель Rapid Fire", { "Aimbot", "SilentRapidMult" }, 1.5, 15.0, 1,
+            "Во сколько раз ускорить темп стрельбы/ударов оружия и авто-выстрела (откатывается при выключении).")
+        addSlider(d, "AimSilentBurst", "Мульти-выстрел (Burst)", { "Aimbot", "SilentBurstCount" }, 1, 8, 0,
+            "Сколько раз срабатывает выстрел за один цикл (для полуавтомата и быстрого урона).")
+        addToggle(d, "AimSilentRapidHold", "Авто-клик для одиночных Tool", { "Aimbot", "SilentRapidAutoClick" },
+            "Повторяет Tool:Activate() и сигнал активации при зажатии ЛКМ для полуавтоматического оружия.")
+        addToggle(d, "AimSilentRapidDeep", "Глубокий поиск конфигов (GC / RS)", { "Aimbot", "SilentRapidDeepScan" },
+            "Ищет скрытые таблицы статов оружия в ReplicatedStorage, ViewModel и памяти игры (getgc/upvalues).")
+        addToggle(d, "AimSilentRapidAnim", "Ускорять анимации оружия", { "Aimbot", "SilentRapidAnim" },
+            "Ускоряет анимации выстрела/удара, чтобы обойти задержки на анимациях.")
+        addToggle(d, "AimSilentRapidWait", "Обход задержек скриптов (Wait Hook)", { "Aimbot", "SilentRapidWaitBypass" },
+            "Перехватывает task.wait/wait внутри скриптов оружия во время стрельбы — помогает в плейсах с зашитым кулдауном.")
+    end)
+
+    CUR_GROUP = "Управление оружием"
+    local wu = Tabs.Weapon:AddRightGroupbox("Управление оружием")
+    wu:AddLabel("Все модификации оружия (No Recoil, No Spread, Rapid Fire, Auto Fire) работают с любым экипированным Tool или ViewModel и автоматически возвращают исходные значения при выключении.", true)
+    wu:AddButton({
+        Text = "Пересканировать и сбросить оружие",
+        Tooltip = "Откатывает текущие патчи оружия к оригиналу и заново сканирует активный ствол в следующем кадре.",
+        Func = function()
+            Aimbot.resetWeaponMods()
+            Library:Notify({ Title = "Оружие", Description = "Кэш оружия сброшен — повторное сканирование выполнено", Time = 2.5 })
+        end,
+    })
 end
 
 do
@@ -21595,11 +22454,11 @@ do
     CUR_TAB, CUR_GROUP = "Мувмент", "Полёт и Ноуклип"
     local fl = Tabs.Movement:AddLeftGroupbox("Полёт и Ноуклип")
     addToggle(fl, "MovFlyOn", "Включить полёт (Fly)", { "Movement", "FlyEnabled" },
-        "Свободный полёт в сторону камеры (WASD + Space/E вверх + Ctrl/Q вниз). Горячая клавиша — X.")
+        "Свободный полёт в сторону камеры (WASD + Space/E вверх + Ctrl/Q вниз). Горячая клавиша — Z.")
     fl:AddLabel("Клавиша полёта"):AddKeyPicker("KeyFly", {
-        Default = "X", Mode = "Toggle", NoUI = true, Text = "Полёт (Fly)",
+        Default = "Z", Mode = "Toggle", NoUI = true, Text = "Полёт (Fly)",
     })
-    regSearch("Клавиша полёта (KeyFly)", "Быстрое переключение полёта (по умолчанию X)")
+    regSearch("Клавиша полёта (KeyFly)", "Быстрое переключение полёта (по умолчанию Z)")
     withDep(fl, "MovFlyOn", true, function(d)
         addDropdown(d, "MovFlyMode", "Режим полёта", { "Movement", "FlyMode" },
             { "Физика (Velocity)", "Стелс (Без PlatformStand)", "CFrame (Обход)" },
@@ -21930,6 +22789,7 @@ do
         "Общее и быстрый старт",
         "ВХ (ESP) и проверка видимости",
         "Аимбот (Aimbot и Humanization)",
+        "Оружие (No Recoil / No Spread / Rapid)",
         "Мувмент и CS BunnyHop",
         "Anti-Aim и PvP",
         "Персонаж и FX (Sandevistan / Стекло)",
@@ -21949,7 +22809,7 @@ do
             "• Дополнительные настройки каждого модуля скрыты и раскрываются автоматически при его включении.",
             "• В верхней панели меню есть быстрый поиск по настройкам, кнопка «Превью» (живой предпросмотр ВХ справа) и выбор акцента в «Настройки UI».",
             "• Наведите курсор на любую настройку — появится всплывающая подсказка с описанием.",
-            "• Скрыть или открыть меню: клавиша RightShift (меняется в «Настройки UI»).",
+            "• Скрыть или открыть меню: клавиша X (меняется в «Настройки UI»).",
             "• Сбросить все включённые функции в 1 клик: кнопка «Выключить всё» в «Настройки UI».",
         }, "\n"),
         ["ВХ (ESP) и проверка видимости"] = table.concat({
@@ -21963,12 +22823,18 @@ do
         ["Аимбот (Aimbot и Humanization)"] = table.concat({
             "• Активация: включите «Включить Аимбот» и выберите режим клавиши — Зажатие (Hold, по умолчанию LeftShift), Переключение (Toggle) или Всегда.",
             "• Настройка захвата: круг FOV (радиус в px), выбор кости (Head / HumanoidRootPart / UpperTorso / Ближайшая), макс. дистанция, проверка команды и стен.",
-            "• Визуалы аимбота: стили FOV (Двойной Glow, Закрашенный, вращающиеся Сегменты, Радужный) с реакцией на цель, тактические маркеры (Ромб, Уголки, Прицел, Кольцо) с инфо-плашкой [AIM]/[SILENT], трассеры пуль (Bullet Tracers) с ударным кольцом и реакция кастомного прицела на захват.",
+            "• Визуалы аимбота: настраиваемая заливка кругов FOV (прозрачность и цвет), градиент, тактические риски, пульсирующий неон, радуга, метка центра, маркеры цели (Ромб/Уголки/Прицел/Кольцо/Квадрат) и трассеры пуль.",
             "• Предикт и Баллистика: Авто-режим сам адаптируется под текущий пинг, скорость/ускорение цели и баллистику; Ручной режим даёт точное значение в секундах (0.000–0.400), множитель Y, учёт дистанции, скорость пули, Drop Comp и резолвер с визуальной точкой предикта.",
-            "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, дистанция до 25000, Wallbang прострел стен, Magic Bullet, Rapid Fire ускорение оружия, Дальний довод и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а также авто-лок в 1-м лице и умная фиксация курсора.",
+            "• Дополнительно: отдельный блок «Silent Aim (Сайлент)» работает независимо от обычного аимбота (свой FOV, дистанция до 25000, Wallbang, Magic Bullet, Дальний довод и перехват Raycast/FindPartOnRay/Camera Ray/Mouse.Hit), а настройки самого оружия вынесены во вкладку «Оружие».",
+        }, "\n"),
+        ["Оружие (No Recoil / No Spread / Rapid)"] = table.concat({
+            "• Убрать отдачу (No Recoil): комбинирует обнуление таблиц отдачи (Recoil, Kick, Punch, Shake) с анти-отдачей камеры, удерживающей прицел при зажиме ЛКМ.",
+            "• Убрать разброс (No Spread): снижает или полностью обнуляет Spread, Bloom, Inaccuracy и Cone в Tool, ViewModel, ReplicatedStorage и памяти игры.",
+            "• Rapid Fire: работает независимо от аимбота — переводит полуавтомат в Auto, ускоряет задержки/скорострельность (до x15), анимации атаки, авто-клик и task.wait/wait в скриптах оружия.",
+            "• Авто-огонь (Auto Fire): автоматическая стрельба при захвате цели обычным Аимботом или Silent Aim с раздельными интервалами огня.",
         }, "\n"),
         ["Мувмент и CS BunnyHop"] = table.concat({
-            "• Полёт (Fly, бинд X): Физика (Velocity без проседания), Стелс (без PlatformStand — обход античитов) и CFrame (со ступеньками), ускорение на LeftShift и NoClip.",
+            "• Полёт (Fly, бинд Z): Физика (Velocity без проседания), Стелс (без PlatformStand — обход античитов) и CFrame (со ступеньками), ускорение на LeftShift и NoClip.",
             "• SpeedHack и обход интервалов: Pulse (короткие импульсы + восстановление), Safe +35% (внутри допуска лага), LowHop (ускорение в воздухе), Velocity (без WalkSpeed) и WalkSpeed + авто-Анти-откат (Anti-Rubberband).",
             "• Транспорт (Обход АЧ, бинд B): автоматически ищет ближайший свободный транспорт, сажает персонажа и разгоняет сам транспорт (через VehicleSeat / Velocity / CFrame) со стабилизацией от переворота.",
             "• TP SpeedHack и NoSlowdown: плавный и импульсный режимы CFrame с вычитанием обычного шага и подъёмом по ступенькам + независимое Анти-замедление.",
@@ -22018,13 +22884,13 @@ do
         }, "\n"),
         ["Горячие клавиши и пресеты"] = table.concat({
             "Быстрые клавиши по умолчанию (все переназначаются в «Настройки UI → Горячие клавиши»):",
-            "• RightShift — скрыть / открыть меню",
+            "• X — скрыть / открыть меню",
             "• F1 — включить / выключить ВХ (ESP)",
             "• F2 — переключить тип рамки (2D -> Corner -> 3D Corner -> 3D)",
             "• F3 — включить / выключить скелет",
             "• F4 — включить / выключить мини-радар",
             "• F5 — включить / выключить вид от 3-го лица",
-            "• X / N / C / T — полёт (Fly) / NoClip / Рывок (Dash) / Click TP (меняются во вкладке «Мувмент»)",
+            "• Z / N / C / T — полёт (Fly) / NoClip / Рывок (Dash) / Click TP (меняются во вкладке «Мувмент»)",
             "• Вверху этой вкладки есть «Поиск по меню», а в «Настройки UI» — кнопка сброса автозагрузки (Autoload).",
         }, "\n"),
         ["Советы по FPS"] = table.concat({
@@ -22106,6 +22972,11 @@ do
         root.Aimbot.SilentMagicBullet = false
         root.Aimbot.SilentRapidFire = false
         root.Aimbot.SilentAutoFire = false
+        root.Aimbot.AutoFire = false
+        if root.Weapon then
+            root.Weapon.NoRecoil = false
+            root.Weapon.NoSpread = false
+        end
         local M = root.Movement
         M.FlyEnabled, M.SpeedEnabled, M.TPSpeedEnabled, M.VehSpeedEnabled, M.NoClip, M.InfJump, M.JumpEnabled, M.GravityEnabled, M.BhopEnabled = false, false, false, false, false, false, false, false, false
         M.DashEnabled, M.ClickTPEnabled, M.SpiderEnabled, M.AntiVoid, M.NoSlowdown = false, false, false, false, false
@@ -22132,9 +23003,9 @@ do
     CUR_TAB, CUR_GROUP = "Настройки UI", "Управление меню"
     local ui = Tabs.UI:AddLeftGroupbox("Управление меню")
     ui:AddLabel("Клавиша меню"):AddKeyPicker("MenuKey", {
-        Default = "RightShift", Mode = "Toggle", NoUI = true, Text = "Клавиша меню",
+        Default = "X", Mode = "Toggle", NoUI = true, Text = "Клавиша меню",
     })
-    regSearch("Клавиша открытия меню", "RightShift — скрыть или открыть окно меню")
+    regSearch("Клавиша открытия меню", "X — скрыть или открыть окно меню")
     addToggle(ui, "UiPlexusOn", "Эффекты фона окна", { "UI", "Plexus" },
         "Анимированные частицы и сетка на фоне окна меню (работают только при открытом меню).")
     addDropdown(ui, "UiBgFxMode", "Режим эффекта фона", { "UI", "BgFxMode" }, { "Смешанный", "Сетка (Plexus)", "Искры Эрис" },
@@ -22584,6 +23455,9 @@ do
     if type(p.Aimbot.SilentRapidMult) ~= "number" or p.Aimbot.SilentRapidMult < 1.1 then p.Aimbot.SilentRapidMult = 3.0 end
     if type(p.Aimbot.SilentBurstCount) ~= "number" or p.Aimbot.SilentBurstCount < 1 then p.Aimbot.SilentBurstCount = 1 end
     if p.Aimbot.SilentRapidAutoClick == nil then p.Aimbot.SilentRapidAutoClick = false end
+    if p.Aimbot.SilentRapidDeepScan == nil then p.Aimbot.SilentRapidDeepScan = true end
+    if p.Aimbot.SilentRapidAnim == nil then p.Aimbot.SilentRapidAnim = true end
+    if p.Aimbot.SilentRapidWaitBypass == nil then p.Aimbot.SilentRapidWaitBypass = false end
     if not p.Aimbot.PredictMode or p.Aimbot.PredictMode == "" then p.Aimbot.PredictMode = "Авто (Auto)" end
     if type(p.Aimbot.AutoPredictScale) ~= "number" or p.Aimbot.AutoPredictScale <= 0 then p.Aimbot.AutoPredictScale = 1.00 end
     if type(p.Aimbot.ManualPredict) ~= "number" then p.Aimbot.ManualPredict = 0.125 end
@@ -22595,16 +23469,37 @@ do
     if p.Aimbot.ShowPredictDot == nil then p.Aimbot.ShowPredictDot = true end
     if typeof(p.Aimbot.PredictColor) ~= "Color3" then p.Aimbot.PredictColor = rgb(105, 235, 255) end
     if not p.Aimbot.FOVStyle or p.Aimbot.FOVStyle == "" then p.Aimbot.FOVStyle = "Двойной (Glow)" end
+    if typeof(p.Aimbot.FOVSecondColor) ~= "Color3" then p.Aimbot.FOVSecondColor = rgb(105, 235, 255) end
+    if type(p.Aimbot.FOVThickness) ~= "number" then p.Aimbot.FOVThickness = 1.6 end
+    if type(p.Aimbot.FOVAlpha) ~= "number" then p.Aimbot.FOVAlpha = 0.78 end
+    if p.Aimbot.FOVFill == nil then p.Aimbot.FOVFill = true end
+    if type(p.Aimbot.FOVFillAlpha) ~= "number" then p.Aimbot.FOVFillAlpha = 0.14 end
+    if p.Aimbot.FOVFillCustom == nil then p.Aimbot.FOVFillCustom = false end
+    if typeof(p.Aimbot.FOVFillColor) ~= "Color3" then p.Aimbot.FOVFillColor = rgb(242, 66, 94) end
+    if p.Aimbot.FOVGlow == nil then p.Aimbot.FOVGlow = true end
+    if type(p.Aimbot.FOVGlowAlpha) ~= "number" then p.Aimbot.FOVGlowAlpha = 0.24 end
     if p.Aimbot.FOVOutline == nil then p.Aimbot.FOVOutline = true end
+    if type(p.Aimbot.FOVSpinSpeed) ~= "number" then p.Aimbot.FOVSpinSpeed = 1.0 end
+    if p.Aimbot.FOVCenterCross == nil then p.Aimbot.FOVCenterCross = false end
     if p.Aimbot.FOVLockReact == nil then p.Aimbot.FOVLockReact = true end
     if not p.Aimbot.TargetStyle or p.Aimbot.TargetStyle == "" then p.Aimbot.TargetStyle = "Тактический (Ромб)" end
+    if type(p.Aimbot.TargetSize) ~= "number" then p.Aimbot.TargetSize = 14 end
     if p.Aimbot.TargetInfo == nil then p.Aimbot.TargetInfo = true end
     if not p.Aimbot.TracerOrigin or p.Aimbot.TracerOrigin == "" then p.Aimbot.TracerOrigin = "Центр экрана (FOV)" end
+    if type(p.Aimbot.TracerThickness) ~= "number" then p.Aimbot.TracerThickness = 1.5 end
     if p.Aimbot.BulletTracers == nil then p.Aimbot.BulletTracers = true end
     if typeof(p.Aimbot.BulletTracerColor) ~= "Color3" then p.Aimbot.BulletTracerColor = rgb(242, 66, 94) end
     if type(p.Aimbot.BulletTracerLife) ~= "number" or p.Aimbot.BulletTracerLife < 0.1 then p.Aimbot.BulletTracerLife = 0.45 end
     if type(p.Aimbot.BulletTracerWidth) ~= "number" or p.Aimbot.BulletTracerWidth < 0.5 then p.Aimbot.BulletTracerWidth = 2.0 end
     if p.Aimbot.BulletImpactRing == nil then p.Aimbot.BulletImpactRing = true end
+    if type(p.Weapon) ~= "table" then p.Weapon = {} end
+    if p.Weapon.NoRecoil == nil then p.Weapon.NoRecoil = false end
+    if type(p.Weapon.RecoilReducePct) ~= "number" then p.Weapon.RecoilReducePct = 100 end
+    if p.Weapon.NoRecoilCam == nil then p.Weapon.NoRecoilCam = true end
+    if p.Weapon.NoRecoilTables == nil then p.Weapon.NoRecoilTables = true end
+    if p.Weapon.NoSpread == nil then p.Weapon.NoSpread = false end
+    if type(p.Weapon.SpreadReducePct) ~= "number" then p.Weapon.SpreadReducePct = 100 end
+    if p.Weapon.NoSpreadDeep == nil then p.Weapon.NoSpreadDeep = true end
     if type(p.Crosshair) ~= "table" then p.Crosshair = {} end
     if p.Crosshair.TargetReact == nil then p.Crosshair.TargetReact = false end
     if typeof(p.Crosshair.TargetReactColor) ~= "Color3" then p.Crosshair.TargetReactColor = rgb(242, 66, 94) end
@@ -22837,6 +23732,7 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
             end
         end
     end
+    if matchesBind(input, "MenuKey", "X") then return end
     if matchesBind(input, "KeyESP", "F1") then
         cfg().ESP.Enabled = not cfg().ESP.Enabled safeSet("EspOn", cfg().ESP.Enabled)
     elseif matchesBind(input, "KeyBox", "F2") then
@@ -22849,7 +23745,7 @@ inputBeginConn = UIS.InputBegan:Connect(function(input, gp)
         cfg().Radar.Enabled = not cfg().Radar.Enabled safeSet("RadarOn", cfg().Radar.Enabled)
     elseif matchesBind(input, "KeyTP", "F5") then
         cfg().ThirdPerson.Enabled = not cfg().ThirdPerson.Enabled safeSet("TpOn", cfg().ThirdPerson.Enabled)
-    elseif matchesBind(input, "KeyFly", "X") then
+    elseif matchesBind(input, "KeyFly", "Z") then
         local m = cfg().Movement
         m.FlyEnabled = not m.FlyEnabled
         safeSet("MovFlyOn", m.FlyEnabled)
@@ -22977,6 +23873,7 @@ renderConn = RunService.RenderStepped:Connect(function(dt)
             local p = cfg()
             if Tabs.ESP and Tabs.ESP.SetActiveDot then Tabs.ESP:SetActiveDot(p.ESP.Enabled) end
             if Tabs.Aimbot and Tabs.Aimbot.SetActiveDot then Tabs.Aimbot:SetActiveDot(p.Aimbot.Enabled or p.Aimbot.SilentAim) end
+            if Tabs.Weapon and Tabs.Weapon.SetActiveDot then Tabs.Weapon:SetActiveDot((p.Weapon and (p.Weapon.NoRecoil or p.Weapon.NoSpread)) or p.Aimbot.SilentRapidFire or p.Aimbot.AutoFire or p.Aimbot.SilentAutoFire) end
             if Tabs.Movement and Tabs.Movement.SetActiveDot then
                 local m = p.Movement
                 Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown)
