@@ -724,6 +724,8 @@ local Profile = {
         MiniButton = true,
         ChibiEris = true,
         ChibiId = "eris:chibi",
+        ChibiSize = 84,
+        ChibiSpeed = 1.0,
         ShowPreview = true,
         UiAccent = Color3.fromRGB(242, 66, 94),
     },
@@ -4627,8 +4629,10 @@ local function syncChams(plr, d, rd, allowCham)
     local e = cfg().ESP
     if e.Enabled and e.Chams and allowCham ~= false then
         local isVis = (rd and rd.visible) or d.visible or false
-        local fill = isVis and e.Colors.ChamsVis or e.Colors.ChamsOcc
-        local outline = (rd and rd.priority) and e.Colors.Priority:Lerp(WHITE, 0.55) or fill:Lerp(WHITE, 0.48)
+        local isFriendCham = (rd and rd.whitelisted and e.ShowFriendESP ~= false)
+        local fill = isFriendCham and (e.Colors.Friend or rgb(95, 215, 255)) or (isVis and e.Colors.ChamsVis or e.Colors.ChamsOcc)
+        local outline = isFriendCham and fill:Lerp(WHITE, 0.52)
+            or ((rd and rd.priority) and e.Colors.Priority:Lerp(WHITE, 0.55) or fill:Lerp(WHITE, 0.48))
         local tr = e.ChamsTransparency
         local otr = e.ChamsOutlineTransparency or 0
         if not d.highlight or d.highlight.Parent ~= char then
@@ -13459,21 +13463,21 @@ local Aimbot = (function()
                         lastSilentFire = nowFrame
                         firedThisFrame = true
                     end
-                elseif (not A.SilentAutoFire) and not (A.AutoFire and aimActive) then
+                elseif (not A.SilentAutoFire) and not (A.AutoFire and aimActive) and not (trigFired or (triggerEnabled and visState.autoHeldM1)) then
                     releaseAutoM1(cam)
                 end
             else
                 silentState.active = false
                 silentState.target = nil
                 silentState.targetChar = nil
-                if not (A.AutoFire and aimActive) then releaseAutoM1(cam) end
+                if not (A.AutoFire and aimActive) and not (trigFired or (triggerEnabled and visState.autoHeldM1)) then releaseAutoM1(cam) end
                 resetPredTracker(silentPredTrack)
             end
         else
             silentState.active = false
             silentState.target = nil
             silentState.targetChar = nil
-            if not (A.AutoFire and aimActive) then releaseAutoM1(cam) end
+            if not (A.AutoFire and aimActive) and not (trigFired or (triggerEnabled and visState.autoHeldM1)) then releaseAutoM1(cam) end
             if wantPreview and silentEnabled then
                 local prevSil = pickSilentTarget(cam, A)
                 if isPartValid(prevSil) then updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A)
@@ -13871,6 +13875,8 @@ local Movement = (function()
         ragHum = nil,
         sitHum = nil,
         deathPos = nil,
+        tpBackCF = nil,
+        tpBackUntil = 0,
         wasDead = false,
         lastRespawnAt = 0,
         lastFlingScan = 0,
@@ -14946,9 +14952,14 @@ local Movement = (function()
             wasGrounded = false
             rigState.prevVelY = 0
             if hrp and hrp.Parent and Pr and Pr.RespawnTPBack and not protState.wasDead then
-                protState.deathPos = hrp.CFrame
+                local voidMinY = (workspace.FallenPartsDestroyHeight or -500) + 25
+                if hrp.Position.Y > voidMinY then
+                    protState.deathPos = hrp.CFrame
+                end
             end
             protState.wasDead = true
+            protState.tpBackCF = nil
+            protState.tpBackUntil = 0
             if Pr and Pr.AutoRespawn and (now - protState.lastRespawnAt) >= 1.25 then
                 protState.lastRespawnAt = now
                 if type(replicatesignal) == "function" and LP then
@@ -14961,18 +14972,30 @@ local Movement = (function()
         if protState.wasDead then
             protState.wasDead = false
             if Pr and Pr.RespawnTPBack and protState.deathPos then
-                local backCF = protState.deathPos
+                protState.tpBackCF = protState.deathPos
+                protState.tpBackUntil = now + 0.28
                 protState.deathPos = nil
-                pcall(function()
-                    hrp.AssemblyLinearVelocity = ZERO_VEC
-                    hrp.AssemblyAngularVelocity = ZERO_VEC
-                    hrp.CFrame = backCF + v3(0, 2, 0)
-                end)
             else
                 protState.deathPos = nil
+                protState.tpBackCF = nil
+                protState.tpBackUntil = 0
             end
         elseif Pr and Pr.RespawnTPBack then
-            protState.deathPos = hrp.CFrame
+            local voidMinY = (workspace.FallenPartsDestroyHeight or -500) + 25
+            if hrp.Position.Y > voidMinY and now >= protState.tpBackUntil then
+                protState.deathPos = hrp.CFrame
+            end
+        end
+
+        if protState.tpBackCF and now <= protState.tpBackUntil then
+            pcall(function()
+                hrp.AssemblyLinearVelocity = ZERO_VEC
+                hrp.AssemblyAngularVelocity = ZERO_VEC
+                hrp.CFrame = protState.tpBackCF + v3(0, 2, 0)
+            end)
+        elseif protState.tpBackCF and now > protState.tpBackUntil then
+            protState.tpBackCF = nil
+            protState.tpBackUntil = 0
         end
 
         -- Protections (Anti-Ragdoll, Anti-Sit, Anti-Fling velocity clamp, NoFallDamage)
@@ -16020,6 +16043,8 @@ local Movement = (function()
         restoreAntiRagdoll()
         restoreAntiSit()
         protState.deathPos = nil
+        protState.tpBackCF = nil
+        protState.tpBackUntil = 0
         protState.wasDead = false
         local _, hum, hrp = resolveLocalRig(workspace.CurrentCamera)
         restoreFly(hum, hrp)
@@ -16784,8 +16809,17 @@ local Combat = (function()
         local tChar = getChar(plr) or plr.Character
         local tRoot = tChar and (getRootPart(tChar) or resolvePart(tChar, "HumanoidRootPart"))
         local myChar = LP and (getChar(LP) or LP.Character)
+        local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
         local myRoot = myChar and getRootPart(myChar)
         if not isPartValid(tRoot) or not isPartValid(myRoot) then return false end
+        if myHum and (myHum.Sit or myHum.SeatPart) then
+            myHum.Sit = false
+            local sp = myHum.SeatPart
+            if sp then
+                local sw = sp:FindFirstChild("SeatWeld")
+                if sw then pcall(function() sw:Destroy() end) end
+            end
+        end
         local back = -tRoot.CFrame.LookVector
         local flat = v3(back.X, 0, back.Z)
         flat = (flat.Magnitude > 0.05) and flat.Unit or v3(0, 0, 1)
@@ -17079,11 +17113,19 @@ Library, SaveManager = (function()
         AutomaticSize = Enum.AutomaticSize.XY,
         BackgroundColor3 = TH.DropBg,
         BackgroundTransparency = 0.02,
+        ClipsDescendants = true,
         ZIndex = 95,
     }, overlay), "BackgroundColor3", "DropBg")
     corner(tipFrame, 4)
-    themedStroke(tipFrame, "BorderStrong", 1, 0.12)
-    pad(tipFrame, 9, 9, 6, 6)
+    themedStroke(tipFrame, "BorderStrong", 1, 0.10)
+    local tipBar = mk("Frame", {
+        Size = UDim2.new(0, 2, 1, 0),
+        BackgroundColor3 = TH.Accent,
+        BorderSizePixel = 0,
+        ZIndex = 96,
+    }, tipFrame)
+    tinsert(lib._accentRefs, { inst = tipBar, prop = "BackgroundColor3", kind = "solid" })
+    pad(tipFrame, 11, 9, 6, 6)
     local tipLbl = regTheme(mk("TextLabel", {
         AutomaticSize = Enum.AutomaticSize.XY,
         Size = UDim2.fromOffset(0, 0),
@@ -17111,7 +17153,7 @@ Library, SaveManager = (function()
             if not txt or txt == "" then return end
             activeTipToken += 1
             local tok = activeTipToken
-            task.delay(0.32, function()
+            task.delay(0.24, function()
                 if lib._unloaded or activeTipToken ~= tok or not guiObj.Parent then return end
                 local mp = UIS:GetMouseLocation()
                 local cam = workspace.CurrentCamera
@@ -17228,11 +17270,21 @@ Library, SaveManager = (function()
             else iconTxt = "✓" end
         end
 
-        local card = mk("Frame", {
-            Size = UDim2.fromOffset(280, 0),
+        local activeCards = {}
+        for _, ch in ipairs(notifHolder:GetChildren()) do
+            if ch:IsA("TextButton") or ch:IsA("Frame") then tinsert(activeCards, ch) end
+        end
+        if #activeCards >= 5 and activeCards[1] and activeCards[1].Parent then
+            pcall(function() activeCards[1]:Destroy() end)
+        end
+
+        local card = mk("TextButton", {
+            Size = UDim2.fromOffset(284, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundColor3 = TH.DropBg,
             BackgroundTransparency = 0.18,
+            Text = "",
+            AutoButtonColor = false,
             ClipsDescendants = true,
             ZIndex = 82,
         }, notifHolder)
@@ -17245,6 +17297,7 @@ Library, SaveManager = (function()
             BorderSizePixel = 0,
             ZIndex = 83,
         }, card)
+        tinsert(lib._accentRefs, { inst = bar, prop = "BackgroundColor3", kind = "solid" })
         local badge = mk("Frame", {
             Position = UDim2.fromOffset(10, 10),
             Size = UDim2.fromOffset(18, 18),
@@ -17253,8 +17306,10 @@ Library, SaveManager = (function()
             ZIndex = 84,
         }, card)
         corner(badge, 3)
-        stroke(badge, TH.Accent, 1, 0.22)
-        mk("TextLabel", {
+        local badgeSt = stroke(badge, TH.Accent, 1, 0.22)
+        tinsert(lib._accentRefs, { inst = badge, prop = "BackgroundColor3", kind = "soft" })
+        tinsert(lib._accentRefs, { inst = badgeSt, prop = "Color", kind = "solid" })
+        local badgeLbl = mk("TextLabel", {
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
             Font = F_BOLD,
@@ -17263,6 +17318,7 @@ Library, SaveManager = (function()
             Text = tostring(iconTxt),
             ZIndex = 85,
         }, badge)
+        tinsert(lib._accentRefs, { inst = badgeLbl, prop = "TextColor3", kind = "solid" })
         local prog = mk("Frame", {
             AnchorPoint = v2(0, 1),
             Position = UDim2.fromScale(0, 1),
@@ -17272,9 +17328,10 @@ Library, SaveManager = (function()
             BorderSizePixel = 0,
             ZIndex = 84,
         }, card)
+        tinsert(lib._accentRefs, { inst = prog, prop = "BackgroundColor3", kind = "solid" })
         local inner = mk("Frame", {
             Position = UDim2.fromOffset(44, 8),
-            Size = UDim2.new(1, -44, 0, 0),
+            Size = UDim2.new(1, -46, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             ZIndex = 83,
@@ -17306,6 +17363,23 @@ Library, SaveManager = (function()
         }, inner)
         mk("Frame", { Size = UDim2.fromOffset(1, 8), BackgroundTransparency = 1, LayoutOrder = 3 }, inner)
         local dur = clamp(tonumber(opts.Time) or 3, 1, 10)
+        local dismissed = false
+        local function dismissCard()
+            if dismissed or not card or not card.Parent then return end
+            dismissed = true
+            tw(card, 0.18, { BackgroundTransparency = 1 })
+            tw(cStroke, 0.18, { Transparency = 1 })
+            tw(bar, 0.18, { BackgroundTransparency = 1 })
+            tw(badge, 0.18, { BackgroundTransparency = 1 })
+            tw(badgeSt, 0.18, { Transparency = 1 })
+            tw(badgeLbl, 0.18, { TextTransparency = 1 })
+            tw(prog, 0.18, { BackgroundTransparency = 1 })
+            tw(cScale, 0.18, { Scale = 0.94 })
+            task.delay(0.20, function()
+                if card and card.Parent then card:Destroy() end
+            end)
+        end
+        conn(card.MouseButton1Click, dismissCard)
         tw(card, 0.14, { BackgroundTransparency = 0.02 })
         tw(cStroke, 0.14, { Transparency = 0.06 })
         twS(cScale, 0.16, Enum.EasingStyle.Quart, { Scale = 1 })
@@ -17313,17 +17387,7 @@ Library, SaveManager = (function()
         pcall(function()
             TweenSvc:Create(prog, TweenInfo.new(dur, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) }):Play()
         end)
-        task.delay(dur, function()
-            if not card or not card.Parent then return end
-            tw(card, 0.18, { BackgroundTransparency = 1 })
-            tw(cStroke, 0.18, { Transparency = 1 })
-            tw(bar, 0.18, { BackgroundTransparency = 1 })
-            tw(badge, 0.18, { BackgroundTransparency = 1 })
-            tw(cScale, 0.18, { Scale = 0.94 })
-            task.delay(0.20, function()
-                if card and card.Parent then card:Destroy() end
-            end)
-        end)
+        task.delay(dur, dismissCard)
     end
 
     function lib:OnUnload(fn)
@@ -17363,7 +17427,7 @@ Library, SaveManager = (function()
         local g = mk("UIGradient", { Rotation = rot or 0 }, inst)
         local function syncG()
             if g and g.Parent then
-                local lightA = TH.Accent:Lerp(rgb(255, 195, 215), 0.36)
+                local lightA = TH.Accent:Lerp(WHITE, 0.30)
                 local deepA = TH.Accent:Lerp(BLACK, 0.22)
                 g.Color = ColorSequence.new({
                     ColorSequenceKeypoint.new(0, deepA),
@@ -17601,16 +17665,16 @@ Library, SaveManager = (function()
         local mainScale = mk("UIScale", { Scale = uiSc * 0.96 }, main)
         twS(mainScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc })
 
-        -- Clean crisp 2px Neverlose accent bar at top of MainWindow
+        -- Clean crisp 2px Neverlose accent gradient bar at top of MainWindow
         local mainTopAccent = mk("Frame", {
             Name = "NoPanelBg",
             Position = UDim2.fromOffset(0, 0),
             Size = UDim2.new(1, 0, 0, 2),
-            BackgroundColor3 = TH.Accent,
+            BackgroundColor3 = WHITE,
             BorderSizePixel = 0,
             ZIndex = 10,
         }, main)
-        regAccent(mainTopAccent, "BackgroundColor3", "solid")
+        attachAccentGradient(mainTopAccent, 0)
 
         local prevGlow = mk("Frame", {
             Name = "PrevGlow",
@@ -17651,11 +17715,11 @@ Library, SaveManager = (function()
             Name = "NoPanelBg",
             Position = UDim2.fromOffset(0, 0),
             Size = UDim2.new(1, 0, 0, 2),
-            BackgroundColor3 = TH.Accent,
+            BackgroundColor3 = WHITE,
             BorderSizePixel = 0,
             ZIndex = 10,
         }, previewWin)
-        regAccent(prevTopAccent, "BackgroundColor3", "solid")
+        attachAccentGradient(prevTopAccent, 0)
 
         local function syncPreviewPos()
             local mx, my = main.Position.X.Offset, main.Position.Y.Offset
@@ -17705,12 +17769,13 @@ Library, SaveManager = (function()
             AnchorPoint = v2(0, 0.5),
             Position = UDim2.new(0, 10, 0.5, 1),
             Size = UDim2.fromOffset(22, 22),
-            BackgroundColor3 = TH.Accent,
+            BackgroundColor3 = WHITE,
             BorderSizePixel = 0,
             ZIndex = 6,
         }, brandHdr)
         corner(brandBadge, 4)
-        regAccent(brandBadge, "BackgroundColor3", "solid")
+        attachAccentGradient(brandBadge, 35)
+        stroke(brandBadge, WHITE, 1, 0.72)
         mk("TextLabel", {
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
@@ -17781,7 +17846,7 @@ Library, SaveManager = (function()
             ZIndex = 6,
         }, profBar)
         corner(avatarRing, 99)
-        themedStroke(avatarRing, "BorderStrong", 1, 0.15)
+        regAccent(stroke(avatarRing, TH.Accent, 1.4, 0.25), "Color", "solid")
         local avatarImg = regTheme(mk("ImageLabel", {
             AnchorPoint = v2(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
@@ -17792,6 +17857,19 @@ Library, SaveManager = (function()
             ZIndex = 7,
         }, avatarRing), "BackgroundColor3", "CtrlBg")
         corner(avatarImg, 99)
+        do
+            local onDot = mk("Frame", {
+                Name = "NoPanelBg",
+                AnchorPoint = v2(1, 1),
+                Position = UDim2.new(1, 1, 1, 1),
+                Size = UDim2.fromOffset(7, 7),
+                BackgroundColor3 = rgb(56, 214, 130),
+                BorderSizePixel = 0,
+                ZIndex = 8,
+            }, avatarRing)
+            corner(onDot, 99)
+            regTheme(stroke(onDot, TH.SideBg, 1.5, 0), "Color", "SideBg")
+        end
         task.spawn(function()
             if LP and LP.UserId then
                 local ok, imgUrl = pcall(Players.GetUserThumbnailAsync, Players, LP.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
@@ -17802,7 +17880,7 @@ Library, SaveManager = (function()
         end)
         regTheme(mk("TextLabel", {
             Position = UDim2.fromOffset(44, 7),
-            Size = UDim2.new(1, -52, 0, 15),
+            Size = UDim2.new(1, -84, 0, 15),
             BackgroundTransparency = 1,
             Font = F_BOLD,
             TextSize = 12,
@@ -17814,7 +17892,7 @@ Library, SaveManager = (function()
         }, profBar), "TextColor3", "Text")
         regTheme(mk("TextLabel", {
             Position = UDim2.fromOffset(44, 23),
-            Size = UDim2.new(1, -52, 0, 14),
+            Size = UDim2.new(1, -84, 0, 14),
             BackgroundTransparency = 1,
             Font = F_MONO,
             TextSize = 11,
@@ -17883,14 +17961,14 @@ Library, SaveManager = (function()
         corner(searchWrap, 4)
         local searchStroke = themedStroke(searchWrap, "Border", 1, 0.08)
         local searchBox = regTheme(regTheme(mk("TextBox", {
-            Position = UDim2.fromOffset(9, 0),
-            Size = UDim2.new(1, -16, 1, 0),
+            Position = UDim2.fromOffset(22, 0),
+            Size = UDim2.new(1, -40, 1, 0),
             BackgroundTransparency = 1,
             Font = F_REG,
             TextSize = 12,
             TextColor3 = TH.Text,
             PlaceholderColor3 = TH.Muted,
-            PlaceholderText = "Поиск...",
+            PlaceholderText = "Поиск... (Ctrl+F)",
             Text = "",
             ClearTextOnFocus = false,
             TextXAlignment = Enum.TextXAlignment.Left,
@@ -18039,9 +18117,21 @@ Library, SaveManager = (function()
             }, overlay), "BackgroundColor3", "WinBg")
             corner(miniBtn, 4)
             local miniSt = themedStroke(miniBtn, "BorderStrong", 1, 0.12)
+            local miniScale = mk("UIScale", { Scale = 1 }, miniBtn)
+            local miniBar = mk("Frame", {
+                Name = "NoPanelBg",
+                AnchorPoint = v2(0, 0.5),
+                Position = UDim2.new(0, 0, 0.5, 0),
+                Size = UDim2.new(0, 2, 1, -8),
+                BackgroundColor3 = TH.Accent,
+                BorderSizePixel = 0,
+                ZIndex = 71,
+            }, miniBtn)
+            corner(miniBar, 1)
+            regAccent(miniBar, "BackgroundColor3", "solid")
             local miniDot = mk("Frame", {
                 AnchorPoint = v2(0, 0.5),
-                Position = UDim2.new(0, 9, 0.5, 0),
+                Position = UDim2.new(0, 10, 0.5, 0),
                 Size = UDim2.fromOffset(7, 7),
                 BackgroundColor3 = TH.Accent,
                 BorderSizePixel = 0,
@@ -18050,7 +18140,7 @@ Library, SaveManager = (function()
             corner(miniDot, 2)
             regAccent(miniDot, "BackgroundColor3", "solid")
             regTheme(mk("TextLabel", {
-                Position = UDim2.fromOffset(22, 0),
+                Position = UDim2.fromOffset(23, 0),
                 Size = UDim2.new(1, -28, 1, 0),
                 BackgroundTransparency = 1,
                 Font = F_BOLD,
@@ -18061,6 +18151,18 @@ Library, SaveManager = (function()
                 ZIndex = 71,
             }, miniBtn), "TextColor3", "Text")
             win.MiniButton = miniBtn
+            win._keyHintLbl = regTheme(mk("TextLabel", {
+                AnchorPoint = v2(1, 0.5),
+                Position = UDim2.new(1, -8, 0.5, 0),
+                Size = UDim2.fromOffset(36, 16),
+                BackgroundTransparency = 1,
+                Font = F_MONO,
+                TextSize = 11,
+                TextColor3 = TH.Muted,
+                TextXAlignment = Enum.TextXAlignment.Right,
+                Text = "[X]",
+                ZIndex = 6,
+            }, profBar), "TextColor3", "Muted")
 
             local mDrag, mMoved, mStart, mPosStart = false, false, nil, nil
             conn(miniBtn.InputBegan, function(inp)
@@ -18093,8 +18195,16 @@ Library, SaveManager = (function()
                     end
                 end
             end)
-            conn(miniBtn.MouseEnter, function() tw(miniBtn, 0.12, { BackgroundTransparency = 0 }) end)
-            conn(miniBtn.MouseLeave, function() tw(miniBtn, 0.12, { BackgroundTransparency = 0.08 }) end)
+            conn(miniBtn.MouseEnter, function()
+                tw(miniBtn, 0.12, { BackgroundTransparency = 0 })
+                tw(miniSt, 0.12, { Color = TH.Accent, Transparency = 0.12 })
+                twS(miniScale, 0.12, Enum.EasingStyle.Quart, { Scale = 1.03 })
+            end)
+            conn(miniBtn.MouseLeave, function()
+                tw(miniBtn, 0.12, { BackgroundTransparency = 0.04 })
+                tw(miniSt, 0.12, { Color = TH.BorderStrong, Transparency = 0.12 })
+                tw(miniScale, 0.12, { Scale = 1 })
+            end)
             bindTooltip(miniBtn, "Нажмите чтобы открыть меню (или перетащите)")
         end
 
@@ -18161,6 +18271,10 @@ Library, SaveManager = (function()
             local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
             setMenuBlur(win._visible)
             win:SyncMiniButton()
+            if win._keyHintLbl and win._keyHintLbl.Parent then
+                local kn = (lib.ToggleKeybind and lib.ToggleKeybind.Value) or "X"
+                win._keyHintLbl.Text = (kn == "" or kn == "None") and "" or ("[" .. kn .. "]")
+            end
             if win._visible then
                 mainScale.Scale = curSc * 0.96
                 mainGlowScale.Scale = curSc * 0.96
@@ -18226,8 +18340,15 @@ Library, SaveManager = (function()
             if lib._unloaded or gp then return end
             if UIS:GetFocusedTextBox() then return end
             if lib._listeningKey then return end
+            if win._visible and inp.KeyCode == Enum.KeyCode.F and (UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
+                pcall(function() searchBox:CaptureFocus() end)
+                return
+            end
             local kb = lib.ToggleKeybind
             local keyName = kb and kb.Value or "X"
+            if win._keyHintLbl and win._keyHintLbl.Parent then
+                win._keyHintLbl.Text = (keyName == "" or keyName == "None") and "" or ("[" .. keyName .. "]")
+            end
             if keyName == "None" or keyName == "" then return end
             if inp.KeyCode ~= Enum.KeyCode.Unknown and inp.KeyCode.Name == keyName then
                 win:SetVisible(not win._visible)
@@ -18241,8 +18362,14 @@ Library, SaveManager = (function()
             for _, t in ipairs(win._tabs) do
                 local on = (t == tabObj)
                 t.page.Visible = on
-                t.bar.Visible = on
                 if on then
+                    t.bar.Size = UDim2.new(0, 2, 0, 2)
+                    t.bar.Visible = true
+                    twS(t.bar, 0.16, Enum.EasingStyle.Quart, { Size = UDim2.new(0, 2, 1, -8) })
+                    if t.iconScale then
+                        t.iconScale.Scale = 1.16
+                        twS(t.iconScale, 0.18, Enum.EasingStyle.Back, { Scale = 1 })
+                    end
                     if t.leftCol then
                         t.leftCol.Position = UDim2.fromOffset(0, 6)
                         twS(t.leftCol, 0.14, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(0, 0) })
@@ -18251,6 +18378,9 @@ Library, SaveManager = (function()
                         t.rightCol.Position = UDim2.new(0.5, 5, 0, 8)
                         twS(t.rightCol, 0.16, Enum.EasingStyle.Quart, { Position = UDim2.new(0.5, 5, 0, 0) })
                     end
+                else
+                    t.bar.Visible = false
+                    if t.iconScale then t.iconScale.Scale = 1 end
                 end
                 tw(t.btn, 0.12, {
                     BackgroundColor3 = on and TH.AccentSoft or TH.SideBg,
@@ -18260,6 +18390,7 @@ Library, SaveManager = (function()
                     t.btnStroke.Color = on and TH.Accent or TH.Border
                     tw(t.btnStroke, 0.12, { Transparency = on and 0.35 or 1 })
                 end
+                tw(t.lbl, 0.12, { Position = UDim2.fromOffset(on and 34 or 30, 0) })
                 t.lbl.TextColor3 = on and TH.Text or TH.SubText
                 t.lbl.Font = on and F_BOLD or F_MED
                 if t.icon then
@@ -18297,6 +18428,29 @@ Library, SaveManager = (function()
         end)
 
         do
+            local searchGlyph = regTheme(mk("TextLabel", {
+                Position = UDim2.fromOffset(6, 0),
+                Size = UDim2.fromOffset(14, 26),
+                BackgroundTransparency = 1,
+                Font = F_BOLD,
+                TextSize = 12,
+                TextColor3 = TH.Muted,
+                Text = "⌕",
+                ZIndex = 7,
+            }, searchWrap), "TextColor3", "Muted")
+            local searchClear = regTheme(mk("TextButton", {
+                AnchorPoint = v2(1, 0.5),
+                Position = UDim2.new(1, -3, 0.5, 0),
+                Size = UDim2.fromOffset(16, 16),
+                BackgroundTransparency = 1,
+                Font = F_BOLD,
+                TextSize = 12,
+                TextColor3 = TH.Muted,
+                Text = "×",
+                Visible = false,
+                AutoButtonColor = false,
+                ZIndex = 7,
+            }, searchWrap), "TextColor3", "Muted")
             local searchPopup = nil
             local function closeSearchPopup()
                 if searchPopup then pcall(function() searchPopup:Destroy() end) searchPopup = nil end
@@ -18304,7 +18458,9 @@ Library, SaveManager = (function()
             end
             local function rebuildSearchPopup()
                 closeSearchPopup()
-                local q = string.lower((searchBox.Text or ""):match("^%s*(.-)%s*$") or "")
+                local raw = searchBox.Text or ""
+                searchClear.Visible = (#raw > 0)
+                local q = string.lower(raw:match("^%s*(.-)%s*$") or "")
                 if #q < 2 then return end
                 local hits = {}
                 for _, item in ipairs(lib._searchItems) do
@@ -18334,6 +18490,8 @@ Library, SaveManager = (function()
                 themedStroke(searchPopup, "BorderStrong", 1, 0.08)
                 pad(searchPopup, 4, 4, 4, 4)
                 mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, searchPopup)
+                local sPopScale = mk("UIScale", { Scale = 0.96 }, searchPopup)
+                twS(sPopScale, 0.12, Enum.EasingStyle.Quart, { Scale = 1 })
                 for _, hItem in ipairs(hits) do
                     local row = mk("TextButton", {
                         Size = UDim2.new(1, 0, 0, 34),
@@ -18344,6 +18502,18 @@ Library, SaveManager = (function()
                         ZIndex = 76,
                     }, searchPopup)
                     corner(row, 3)
+                    local rowBar = mk("Frame", {
+                        Name = "NoPanelBg",
+                        AnchorPoint = v2(0, 0.5),
+                        Position = UDim2.new(0, 0, 0.5, 0),
+                        Size = UDim2.fromOffset(2, 20),
+                        BackgroundColor3 = TH.Accent,
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        ZIndex = 77,
+                    }, row)
+                    corner(rowBar, 1)
+                    regAccent(rowBar, "BackgroundColor3", "solid")
                     mk("TextLabel", {
                         Position = UDim2.fromOffset(8, 2),
                         Size = UDim2.new(1, -16, 0, 16),
@@ -18368,8 +18538,14 @@ Library, SaveManager = (function()
                         Text = hItem.tab .. " · " .. hItem.group,
                         ZIndex = 77,
                     }, row)
-                    conn(row.MouseEnter, function() tw(row, 0.08, { BackgroundTransparency = 0.20 }) end)
-                    conn(row.MouseLeave, function() tw(row, 0.08, { BackgroundTransparency = 1 }) end)
+                    conn(row.MouseEnter, function()
+                        tw(row, 0.08, { BackgroundTransparency = 0.20 })
+                        tw(rowBar, 0.08, { BackgroundTransparency = 0 })
+                    end)
+                    conn(row.MouseLeave, function()
+                        tw(row, 0.08, { BackgroundTransparency = 1 })
+                        tw(rowBar, 0.08, { BackgroundTransparency = 1 })
+                    end)
                     conn(row.MouseButton1Down, function()
                         playUiClick(1.08)
                         selectTab(hItem.tabObj)
@@ -18413,12 +18589,21 @@ Library, SaveManager = (function()
                     end)
                 end
             end
+            conn(searchClear.MouseEnter, function() tw(searchClear, 0.08, { TextColor3 = TH.Accent }) end)
+            conn(searchClear.MouseLeave, function() tw(searchClear, 0.08, { TextColor3 = TH.Muted }) end)
+            conn(searchClear.MouseButton1Down, function()
+                playUiClick(0.96)
+                searchBox.Text = ""
+                closeSearchPopup()
+            end)
             conn(searchBox.Focused, function()
+                tw(searchGlyph, 0.12, { TextColor3 = TH.Accent })
                 tw(searchStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 })
-                twS(searchWrap, 0.14, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(182, 26) })
+                twS(searchWrap, 0.14, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(186, 26) })
                 rebuildSearchPopup()
             end)
             conn(searchBox.FocusLost, function()
+                tw(searchGlyph, 0.12, { TextColor3 = TH.Muted })
                 tw(searchStroke, 0.12, { Color = TH.BorderStrong, Transparency = 0.15 })
                 tw(searchWrap, 0.14, { Size = UDim2.fromOffset(154, 26) })
                 task.delay(0.16, function()
@@ -18483,11 +18668,12 @@ Library, SaveManager = (function()
             end
 
             -- Animated Chibi Eris Mascot inside contentWrap (bottom-right)
+            local initChibiSz = clamp(tonumber(cfg().UI.ChibiSize) or 84, 64, 128)
             local mascotAnchor = mk("TextButton", {
                 Name = "NoPanelBg",
                 AnchorPoint = v2(1, 1),
                 Position = UDim2.new(1, -12, 1, -10),
-                Size = UDim2.fromOffset(84, 84),
+                Size = UDim2.fromOffset(initChibiSz + 14, initChibiSz + 14),
                 BackgroundTransparency = 1,
                 Text = "",
                 AutoButtonColor = false,
@@ -18495,18 +18681,30 @@ Library, SaveManager = (function()
                 ZIndex = 18,
             }, contentWrap)
             local mascotScale = mk("UIScale", { Scale = 1 }, mascotAnchor)
+            local mascotAura = mk("Frame", {
+                Name = "NoPanelBg",
+                AnchorPoint = v2(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(initChibiSz + 8, initChibiSz + 8),
+                BackgroundColor3 = TH.Accent,
+                BackgroundTransparency = 0.84,
+                BorderSizePixel = 0,
+                ZIndex = 18,
+            }, mascotAnchor)
+            local auraCorner = corner(mascotAura, max(14, floor((initChibiSz + 8) * 0.24)))
+            regAccent(mascotAura, "BackgroundColor3", "solid")
             local mascotRig = mk("Frame", {
                 Name = "NoPanelBg",
                 AnchorPoint = v2(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(72, 72),
+                Size = UDim2.fromOffset(initChibiSz, initChibiSz),
                 BackgroundColor3 = TH.WinBg,
-                BackgroundTransparency = 0.14,
+                BackgroundTransparency = 0.12,
                 BorderSizePixel = 0,
                 ZIndex = 19,
             }, mascotAnchor)
-            corner(mascotRig, 99)
-            local mascotRingSt = stroke(mascotRig, TH.Accent, 2, 0.15)
+            local rigCorner = corner(mascotRig, max(12, floor(initChibiSz * 0.22)))
+            local mascotRingSt = stroke(mascotRig, TH.Accent, 2.2, 0.12)
             regAccent(mascotRingSt, "Color", "solid")
             local mascotRingGrad = mk("UIGradient", {
                 Color = ColorSequence.new({
@@ -18524,19 +18722,28 @@ Library, SaveManager = (function()
                 Image = "",
                 ZIndex = 19,
             }, mascotRig)
+            local chibiPreload2 = mk("ImageLabel", {
+                Name = "NoPanelBg",
+                Position = UDim2.fromOffset(1, 0),
+                Size = UDim2.fromOffset(1, 1),
+                BackgroundTransparency = 1,
+                ImageTransparency = 0.99,
+                Image = "",
+                ZIndex = 19,
+            }, mascotRig)
 
             local chibiClip = mk("Frame", {
                 Name = "NoPanelBg",
                 AnchorPoint = v2(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromOffset(66, 66),
+                Size = UDim2.fromOffset(initChibiSz - 6, initChibiSz - 6),
                 BackgroundColor3 = TH.CardBg,
-                BackgroundTransparency = 0.1,
+                BackgroundTransparency = 0.08,
                 ClipsDescendants = true,
                 BorderSizePixel = 0,
                 ZIndex = 20,
             }, mascotRig)
-            corner(chibiClip, 99)
+            local clipCorner = corner(chibiClip, max(10, floor((initChibiSz - 6) * 0.21)))
 
             -- Minimal Crimson Eris loading emblem while GIF/art downloads
             local chibiPlaceholder = mk("Frame", {
@@ -18546,12 +18753,12 @@ Library, SaveManager = (function()
                 BorderSizePixel = 0,
                 ZIndex = 20,
             }, chibiClip)
-            corner(chibiPlaceholder, 99)
+            local phCorner = corner(chibiPlaceholder, max(10, floor((initChibiSz - 6) * 0.21)))
             regAccent(mk("TextLabel", {
                 Size = UDim2.fromScale(1, 1),
                 BackgroundTransparency = 1,
                 Font = F_BOLD,
-                TextSize = 20,
+                TextSize = 22,
                 TextColor3 = TH.Accent,
                 Text = "✦",
                 ZIndex = 21,
@@ -18567,7 +18774,7 @@ Library, SaveManager = (function()
                 Visible = false,
                 ZIndex = 26,
             }, chibiClip)
-            corner(chibiImg, 99)
+            local imgCorner = corner(chibiImg, max(10, floor((initChibiSz - 6) * 0.21)))
 
             -- 4 Animated Sparkles orbiting Chibi Eris
             local chibiSparks = {}
@@ -18577,7 +18784,7 @@ Library, SaveManager = (function()
                     Size = UDim2.fromOffset(12, 12),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
-                    TextSize = (sIdx % 2 == 0) and 10 or 8,
+                    TextSize = (sIdx % 2 == 0) and 11 or 9,
                     TextColor3 = (sIdx % 2 == 0) and rgb(255, 205, 130) or TH.Accent,
                     Text = (sIdx == 3) and "♥" or "✦",
                     ZIndex = 27,
@@ -18590,14 +18797,14 @@ Library, SaveManager = (function()
                 Name = "NoPanelBg",
                 AnchorPoint = v2(1, 1),
                 Position = UDim2.new(1, -2, 0, -6),
-                Size = UDim2.fromOffset(156, 0),
+                Size = UDim2.fromOffset(164, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundColor3 = TH.DropBg,
-                BackgroundTransparency = 0.06,
+                BackgroundTransparency = 0.05,
                 Visible = false,
                 ZIndex = 28,
             }, mascotAnchor), "BackgroundColor3", "DropBg")
-            corner(chibiBubble, 4)
+            corner(chibiBubble, 5)
             local bubbleSt = stroke(chibiBubble, TH.Accent, 1.2, 0.14)
             regAccent(bubbleSt, "Color", "solid")
             pad(chibiBubble, 8, 8, 5, 5)
@@ -18621,16 +18828,37 @@ Library, SaveManager = (function()
                 "Выглядит шикарно же?!",
                 "Всех разнесём!",
                 "Только не пялься слишком долго!",
+                "Попробуй только проиграть!",
+                "Семь раз отмерь — один ударь!",
+                "Что?! Я вовсе не краснею!",
+                "Этот режим просто огонь!",
+                "Держи темп, а не спи!",
             }
             local quoteToken, hopUntil, quoteIdx = 0, 0, 0
-            local chibiAnim = { frames = nil, delays = nil, idx = 1, acc = 0 }
+            local chibiAnim = { frames = nil, delays = nil, idx = 1, acc = 0, hovered = false, loading = false, curRef = nil, fadeUntil = 0, sz = initChibiSz }
+
+            function win:SyncChibiStyle()
+                local sz = clamp(tonumber(cfg().UI.ChibiSize) or 84, 64, 128)
+                chibiAnim.sz = sz
+                mascotAnchor.Size = UDim2.fromOffset(sz + 14, sz + 14)
+                mascotAura.Size = UDim2.fromOffset(sz + 8, sz + 8)
+                chibiClip.Size = UDim2.fromOffset(sz - 6, sz - 6)
+                auraCorner.CornerRadius = UDim.new(0, max(14, floor((sz + 8) * 0.24)))
+                rigCorner.CornerRadius = UDim.new(0, max(12, floor(sz * 0.22)))
+                local innerRad = UDim.new(0, max(10, floor((sz - 6) * 0.21)))
+                clipCorner.CornerRadius = innerRad
+                phCorner.CornerRadius = innerRad
+                imgCorner.CornerRadius = innerRad
+            end
+
             local function clampMascotPos()
                 local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
                 local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
                 local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
+                local sz = chibiAnim.sz or 84
                 mascotAnchor.Position = UDim2.new(
-                    1, clamp(mascotAnchor.Position.X.Offset, -(cw - 94), -8),
-                    1, clamp(mascotAnchor.Position.Y.Offset, -(ch - 134), -8)
+                    1, clamp(mascotAnchor.Position.X.Offset, -(cw - (sz + 14)), -8),
+                    1, clamp(mascotAnchor.Position.Y.Offset, -(ch - (sz + 52)), -8)
                 )
             end
             conn(contentWrap:GetPropertyChangedSignal("AbsoluteSize"), clampMascotPos)
@@ -18646,12 +18874,12 @@ Library, SaveManager = (function()
                 local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
                 local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
                 local flipX = mascotAnchor.Position.X.Offset < -(cw - 245)
-                local flipY = mascotAnchor.Position.Y.Offset < -(ch - 145)
+                local flipY = mascotAnchor.Position.Y.Offset < -(ch - 155)
                 chibiBubble.AnchorPoint = v2(flipX and 0 or 1, flipY and 0 or 1)
                 chibiBubble.Position = UDim2.new(flipX and 0 or 1, flipX and 2 or -2, flipY and 1 or 0, flipY and 6 or -6)
                 chibiQuote.Text = txt
                 chibiBubble.Visible = true
-                task.delay(2.4, function()
+                task.delay(2.5, function()
                     if quoteToken == qt and chibiBubble and chibiBubble.Parent then
                         chibiBubble.Visible = false
                     end
@@ -18659,24 +18887,38 @@ Library, SaveManager = (function()
             end
 
             local cDrag, cMoved, cStart, cPosStart = false, false, nil, nil
+            conn(mascotAnchor.MouseEnter, function()
+                chibiAnim.hovered = true
+                if not cDrag then twS(mascotScale, 0.16, Enum.EasingStyle.Back, { Scale = 1.06 }) end
+            end)
+            conn(mascotAnchor.MouseLeave, function()
+                chibiAnim.hovered = false
+                if not cDrag then tw(mascotScale, 0.16, { Scale = 1 }) end
+            end)
             conn(mascotAnchor.InputBegan, function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                     cDrag, cMoved = true, false
                     cStart = inp.Position
                     cPosStart = mascotAnchor.Position
+                elseif inp.UserInputType == Enum.UserInputType.MouseButton2 then
+                    playUiClick(1.22)
+                    hopUntil = clock() + 0.42
+                    sayEris()
+                    if UiBg and UiBg.nextChibi then pcall(UiBg.nextChibi) end
                 end
             end)
             conn(UIS.InputChanged, function(inp)
                 if cDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
                     local d = inp.Position - cStart
-                    if d.Magnitude > 6 then cMoved = true end
+                    if d.Magnitude > 9 then cMoved = true end
                     if cMoved then
                         local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
                         local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
                         local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
+                        local sz = chibiAnim.sz or 84
                         mascotAnchor.Position = UDim2.new(
-                            1, clamp(cPosStart.X.Offset + d.X / curSc, -(cw - 94), -8),
-                            1, clamp(cPosStart.Y.Offset + d.Y / curSc, -(ch - 134), -8)
+                            1, clamp(cPosStart.X.Offset + d.X / curSc, -(cw - (sz + 14)), -8),
+                            1, clamp(cPosStart.Y.Offset + d.Y / curSc, -(ch - (sz + 52)), -8)
                         )
                     end
                 end
@@ -18686,11 +18928,13 @@ Library, SaveManager = (function()
                     cDrag = false
                     if not cMoved then
                         playUiClick(1.22)
-                        hopUntil = clock() + 0.42
-                        mascotScale.Scale = 0.90
-                        twS(mascotScale, 0.18, Enum.EasingStyle.Quart, { Scale = 1.05 })
+                        hopUntil = clock() + 0.44
+                        mascotScale.Scale = 0.88
+                        twS(mascotScale, 0.18, Enum.EasingStyle.Back, { Scale = chibiAnim.hovered and 1.06 or 1.04 })
                         task.delay(0.18, function()
-                            if mascotScale and mascotScale.Parent then tw(mascotScale, 0.14, { Scale = 1 }) end
+                            if mascotScale and mascotScale.Parent and not cDrag then
+                                tw(mascotScale, 0.14, { Scale = chibiAnim.hovered and 1.06 or 1 })
+                            end
                         end)
                         sayEris()
                         local rawId = string.lower((cfg().UI.ChibiId or ""):match("^%s*(.-)%s*$") or "")
@@ -18700,20 +18944,35 @@ Library, SaveManager = (function()
                 end
             end)
 
+            function win:SetChibiLoading(v)
+                chibiAnim.loading = v and true or false
+            end
             function win:SetChibiImage(assetOrList, delays)
                 if type(assetOrList) == "table" then
                     local fr = assetOrList.frames or assetOrList
                     local dl = delays or assetOrList.delays
                     if type(fr) == "table" and #fr >= 1 then
+                        local changed = (chibiAnim.curRef ~= assetOrList)
+                        chibiAnim.curRef = assetOrList
                         chibiAnim.frames = fr
                         chibiAnim.delays = dl
-                        chibiAnim.idx = 1
-                        chibiAnim.acc = 0
-                        chibiImg.Image = fr[1]
+                        chibiAnim.loading = false
+                        if changed then
+                            chibiAnim.idx = 1
+                            chibiAnim.acc = 0
+                            chibiAnim.fadeUntil = clock() + 0.22
+                            hopUntil = max(hopUntil, clock() + 0.36)
+                            chibiImg.ImageTransparency = 0.45
+                            tw(chibiImg, 0.18, { ImageTransparency = 0 })
+                            mascotScale.Scale = 0.88
+                            twS(mascotScale, 0.22, Enum.EasingStyle.Back, { Scale = chibiAnim.hovered and 1.06 or 1 })
+                        end
+                        chibiImg.Image = fr[chibiAnim.idx] or fr[1]
                         chibiImg.Visible = true
                         chibiPlaceholder.Visible = false
                         chibiPreload.Image = fr[2] or fr[1]
-                        if #fr > 1 then
+                        chibiPreload2.Image = fr[3] or fr[2] or fr[1]
+                        if changed and #fr > 1 then
                             task.spawn(function()
                                 pcall(function()
                                     local cp = game:GetService("ContentProvider")
@@ -18724,16 +18983,26 @@ Library, SaveManager = (function()
                         return
                     end
                 elseif type(assetOrList) == "string" and assetOrList ~= "" then
+                    local changed = (chibiAnim.curRef ~= assetOrList)
+                    chibiAnim.curRef = assetOrList
                     chibiAnim.frames = nil
                     chibiAnim.delays = nil
                     chibiAnim.idx = 1
                     chibiAnim.acc = 0
+                    chibiAnim.loading = false
+                    if changed then
+                        chibiAnim.fadeUntil = clock() + 0.22
+                        chibiImg.ImageTransparency = 0.45
+                        tw(chibiImg, 0.18, { ImageTransparency = 0 })
+                    end
                     chibiImg.Image = assetOrList
                     chibiImg.Visible = true
                     chibiPlaceholder.Visible = false
                     chibiPreload.Image = ""
+                    chibiPreload2.Image = ""
                     return
                 end
+                chibiAnim.curRef = nil
                 chibiAnim.frames = nil
                 chibiAnim.delays = nil
                 chibiAnim.idx = 1
@@ -18742,21 +19011,37 @@ Library, SaveManager = (function()
                 chibiImg.Visible = false
                 chibiPlaceholder.Visible = true
                 chibiPreload.Image = ""
+                chibiPreload2.Image = ""
             end
             function win:SetChibiVisible(v)
                 mascotAnchor.Visible = v and true or false
+                if not mascotAnchor.Visible then cDrag = false end
             end
 
             conn(RunService.RenderStepped, function(dt)
                 if win._visible then
                     local tUi = clock()
+                    local mGrad = mainTopAccent:FindFirstChildWhichIsA("UIGradient")
+                    if mGrad then mGrad.Offset = v2(sin(tUi * 1.1) * 0.35, 0) end
+                    local pGrad = prevTopAccent:FindFirstChildWhichIsA("UIGradient")
+                    if pGrad then pGrad.Offset = v2(sin(tUi * 1.1 + 1.2) * 0.35, 0) end
                     -- Animated GIF frame stepper & gentle float for Chibi Eris (only when enabled)
                     if mascotAnchor.Visible then
-                        mascotRingGrad.Rotation = (-tUi * 64) % 360
+                        local spinSpd = chibiAnim.loading and -180 or (chibiAnim.hovered and -96 or -58)
+                        mascotRingGrad.Rotation = (tUi * spinSpd) % 360
+                        mascotAura.BackgroundTransparency = chibiAnim.loading and (0.64 + sin(tUi * 8) * 0.14)
+                            or (chibiAnim.hovered and 0.72 or (0.82 + sin(tUi * 3.2) * 0.06))
+                        if tUi >= (chibiAnim.fadeUntil or 0) then
+                            local wantTr = chibiAnim.loading and 0.22 or 0
+                            if abs(chibiImg.ImageTransparency - wantTr) > 0.03 then
+                                chibiImg.ImageTransparency = wantTr
+                            end
+                        end
                         local fr = chibiAnim.frames
                         if fr and #fr > 1 then
                             local dl = chibiAnim.delays
-                            chibiAnim.acc += min(dt or 0.016, 0.1)
+                            local spd = clamp(tonumber(cfg().UI.ChibiSpeed) or 1.0, 0.50, 2.00)
+                            chibiAnim.acc += min(dt or 0.016, 0.1) * spd
                             local curD = max(0.02, (dl and dl[chibiAnim.idx]) or 0.08)
                             local guard = 0
                             while chibiAnim.acc >= curD and guard < 4 do
@@ -18768,27 +19053,35 @@ Library, SaveManager = (function()
                             local wantImg = fr[chibiAnim.idx]
                             if chibiImg.Image ~= wantImg then
                                 chibiImg.Image = wantImg
-                                chibiPreload.Image = fr[(chibiAnim.idx % #fr) + 1]
+                                local n1 = (chibiAnim.idx % #fr) + 1
+                                local n2 = (n1 % #fr) + 1
+                                chibiPreload.Image = fr[n1]
+                                chibiPreload2.Image = fr[n2]
                             end
                         end
+                        local sz = chibiAnim.sz or 84
                         local hopPhase = (tUi < hopUntil) and abs(sin((hopUntil - tUi) * 14)) * 9 or 0
                         local idleBob = sin(tUi * 3.8) * 3.2 - hopPhase
-                        local sway = sin(tUi * 2.3) * 4.5
-                        local squash = sin(tUi * 3.8) * 0.03
+                        local sway = sin(tUi * 2.3) * (chibiAnim.hovered and 5.2 or 3.6)
+                        local squash = sin(tUi * 3.8) * 0.026
                         mascotRig.Position = UDim2.new(0.5, 0, 0.5, idleBob)
                         mascotRig.Rotation = sway
+                        mascotAura.Position = mascotRig.Position
+                        mascotAura.Rotation = sway
                         if tUi >= hopUntil then
-                            mascotRig.Size = UDim2.fromOffset(72 * (1 - squash * 0.6), 72 * (1 + squash))
+                            mascotRig.Size = UDim2.fromOffset(sz * (1 - squash * 0.6), sz * (1 + squash))
                         else
-                            mascotRig.Size = UDim2.fromOffset(72, 72)
+                            mascotRig.Size = UDim2.fromOffset(sz, sz)
                         end
+                        local orbitR = (sz * 0.56)
+                        local orbitRate = chibiAnim.loading and 3.4 or 1.9
                         for sIdx = 1, 4 do
                             local sp = chibiSparks[sIdx]
-                            local ang = tUi * 1.9 + sIdx * 1.57
-                            local rx = 42 + sin(tUi * 2.4 + sIdx) * 4
-                            local ry = 42 + cos(tUi * 2.1 + sIdx) * 4
-                            sp.Position = UDim2.new(0.5, cos(ang) * rx * 0.72, 0.5, sin(ang) * ry * 0.72 + idleBob * 0.4)
-                            sp.TextTransparency = 0.18 + (sin(tUi * 4.5 + sIdx * 1.4) + 1) * 0.34
+                            local ang = tUi * orbitRate + sIdx * 1.57
+                            local rx = orbitR + sin(tUi * 2.4 + sIdx) * 4
+                            local ry = orbitR + cos(tUi * 2.1 + sIdx) * 4
+                            sp.Position = UDim2.new(0.5, cos(ang) * rx, 0.5, sin(ang) * ry + idleBob * 0.4)
+                            sp.TextTransparency = 0.14 + (sin(tUi * 4.5 + sIdx * 1.4) + 1) * 0.32
                             sp.TextColor3 = (sIdx % 2 == 0) and rgb(255, 205, 130) or TH.Accent
                         end
                     end
@@ -20689,7 +20982,7 @@ Library, SaveManager = (function()
                     tw(sw, 0.12, { BackgroundColor3 = obj.Value and TH.AccentSoft or TH.CtrlBg, BackgroundTransparency = 0 })
                     tw(swSt, 0.12, { Color = obj.Value and TH.Accent or TH.BorderStrong, Transparency = 0 })
                     if animate then
-                        tw(knob, 0.12, { Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0), BackgroundColor3 = obj.Value and WHITE or TH.SubText })
+                        twS(knob, 0.16, Enum.EasingStyle.Back, { Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0), BackgroundColor3 = obj.Value and WHITE or TH.SubText })
                     else
                         knob.Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0)
                         knob.BackgroundColor3 = obj.Value and WHITE or TH.SubText
@@ -20810,13 +21103,25 @@ Library, SaveManager = (function()
                 local fill = mk("Frame", {
                     Name = "NoPanelBg",
                     Size = UDim2.fromScale(0.5, 1),
-                    BackgroundColor3 = TH.Accent,
+                    BackgroundColor3 = WHITE,
                     BackgroundTransparency = 0,
                     BorderSizePixel = 0,
                     ZIndex = 8,
                 }, track)
                 corner(fill, 2)
-                regAccent(fill, "BackgroundColor3", "solid")
+                attachAccentGradient(fill, 0)
+                local knobHalo = mk("Frame", {
+                    Name = "NoPanelBg",
+                    AnchorPoint = v2(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.fromOffset(18, 18),
+                    BackgroundColor3 = TH.Accent,
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    ZIndex = 8,
+                }, track)
+                corner(knobHalo, 99)
+                regAccent(knobHalo, "BackgroundColor3", "solid")
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0.5, 0.5),
                     Position = UDim2.fromScale(0.5, 0.5),
@@ -20834,6 +21139,7 @@ Library, SaveManager = (function()
                     local p = (mx > mn) and clamp((obj.Value - mn) / (mx - mn), 0, 1) or 0
                     tw(fill, 0.06, { Size = UDim2.fromScale(p, 1) })
                     tw(knob, 0.06, { Position = UDim2.fromScale(p, 0.5) })
+                    tw(knobHalo, 0.06, { Position = UDim2.fromScale(p, 0.5) })
                     valBox.Text = fmtVal(obj.Value)
                 end
                 function obj:OnChanged(fn) tinsert(obj._cbs, fn) end
@@ -20854,14 +21160,24 @@ Library, SaveManager = (function()
                     local p = clamp((px - ax) / aw, 0, 1)
                     obj:SetValue(mn + (mx - mn) * p)
                 end
-                conn(hit.MouseEnter, function() tw(knob, 0.12, { Size = UDim2.fromOffset(12, 12) }) end)
-                conn(hit.MouseLeave, function() if not dragging then tw(knob, 0.12, { Size = UDim2.fromOffset(10, 10) }) end end)
+                conn(hit.MouseEnter, function()
+                    tw(knob, 0.12, { Size = UDim2.fromOffset(12, 12) })
+                    tw(knobHalo, 0.12, { BackgroundTransparency = 0.78 })
+                end)
+                conn(hit.MouseLeave, function()
+                    if not dragging then
+                        tw(knob, 0.12, { Size = UDim2.fromOffset(10, 10) })
+                        tw(knobHalo, 0.12, { BackgroundTransparency = 1 })
+                    end
+                end)
                 conn(hit.InputBegan, function(inp)
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                         playUiClick(1.0)
                         dragging = true
-                        tw(knob, 0.10, { Size = UDim2.fromOffset(12, 12) })
+                        tw(knob, 0.10, { Size = UDim2.fromOffset(13, 13) })
+                        tw(knobHalo, 0.10, { BackgroundTransparency = 0.68 })
                         tw(valBoxStroke, 0.10, { Color = TH.Accent, Transparency = 0.04 })
+                        tw(valBox, 0.10, { TextColor3 = TH.Accent })
                         updateFromX(inp.Position.X)
                     end
                 end)
@@ -20874,10 +21190,18 @@ Library, SaveManager = (function()
                     if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) and dragging then
                         dragging = false
                         tw(knob, 0.12, { Size = UDim2.fromOffset(10, 10) })
+                        tw(knobHalo, 0.12, { BackgroundTransparency = 1 })
                         tw(valBoxStroke, 0.12, { Color = TH.Border, Transparency = 0.08 })
+                        tw(valBox, 0.12, { TextColor3 = TH.Text })
                     end
                 end)
+                conn(valBox.Focused, function()
+                    tw(valBoxStroke, 0.10, { Color = TH.Accent, Transparency = 0.04 })
+                    tw(valBox, 0.10, { TextColor3 = TH.Accent })
+                end)
                 conn(valBox.FocusLost, function()
+                    tw(valBoxStroke, 0.12, { Color = TH.Border, Transparency = 0.08 })
+                    tw(valBox, 0.12, { TextColor3 = TH.Text })
                     obj:SetValue(tonumber(valBox.Text))
                 end)
                 bindTooltip(wrap, o.Tooltip)
@@ -20980,9 +21304,11 @@ Library, SaveManager = (function()
                     local relY = bp.Y - ovPos.Y
                     local itemH, gap, padY = 24, 2, 10
                     local cnt = #obj.Values
+                    local hasSearch = (cnt >= 8)
+                    local topOff = hasSearch and 28 or 0
                     local totalCanvasH = max(itemH + padY, cnt * itemH + max(0, cnt - 1) * gap + padY)
                     local maxListH = clamp(floor(maxH * 0.44), 160, 290)
-                    local listH = clamp(totalCanvasH, 32, maxListH)
+                    local listH = clamp(totalCanvasH + topOff, 32 + topOff, maxListH)
                     local px = clamp(relX, 6, max(6, maxW - bs.X - 6))
                     local py = relY + bs.Y + 4
                     if py + listH > maxH - 8 then
@@ -21001,29 +21327,22 @@ Library, SaveManager = (function()
                             end
                         end
                     end
-                    local scrollable = (totalCanvasH > listH + 1)
+                    local scrollable = (totalCanvasH > (listH - topOff) + 1)
 
-                    local pop = mk("ScrollingFrame", {
+                    local pop = mk("Frame", {
                         Name = "Drop_" .. idx,
                         Position = UDim2.fromOffset(px, py),
                         Size = UDim2.fromOffset(bs.X, max(24, listH - 10)),
                         BackgroundColor3 = TH.DropBg,
                         BackgroundTransparency = 0,
                         Active = true,
-                        ScrollingEnabled = scrollable,
-                        ScrollingDirection = Enum.ScrollingDirection.Y,
-                        ElasticBehavior = Enum.ElasticBehavior.Never,
-                        ScrollBarThickness = scrollable and 4 or 0,
-                        ScrollBarImageColor3 = TH.BorderStrong,
-                        CanvasSize = UDim2.fromOffset(0, totalCanvasH),
-                        AutomaticCanvasSize = Enum.AutomaticSize.None,
                         ClipsDescendants = true,
                         ZIndex = 76,
                     }, overlay)
                     corner(pop, 4)
                     themedStroke(pop, "BorderStrong", 1, 0.08)
-                    pad(pop, 4, scrollable and 10 or 4, 4, 4)
-                    mk("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, pop)
+                    local popScale = mk("UIScale", { Scale = 0.96 }, pop)
+                    twS(popScale, 0.13, Enum.EasingStyle.Quart, { Scale = 1 })
                     twS(pop, 0.14, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(bs.X, listH) })
                     twS(arrowLbl, 0.14, Enum.EasingStyle.Quart, { Rotation = 180 })
                     popupBackdrop.Visible = true
@@ -21032,6 +21351,66 @@ Library, SaveManager = (function()
                     openedPopupAt = clock()
                     closePopupFn = function()
                         if arrowLbl and arrowLbl.Parent then tw(arrowLbl, 0.12, { Rotation = 0 }) end
+                    end
+
+                    local optRows = {}
+                    local scroll = mk("ScrollingFrame", {
+                        Position = UDim2.fromOffset(0, topOff),
+                        Size = UDim2.new(1, 0, 1, -topOff),
+                        BackgroundTransparency = 1,
+                        Active = true,
+                        ScrollingEnabled = scrollable,
+                        ScrollingDirection = Enum.ScrollingDirection.Y,
+                        ElasticBehavior = Enum.ElasticBehavior.Never,
+                        ScrollBarThickness = scrollable and 4 or 0,
+                        ScrollBarImageColor3 = TH.BorderStrong,
+                        CanvasSize = UDim2.fromOffset(0, totalCanvasH),
+                        AutomaticCanvasSize = Enum.AutomaticSize.None,
+                        BorderSizePixel = 0,
+                        ClipsDescendants = true,
+                        ZIndex = 76,
+                    }, pop)
+                    pad(scroll, 4, scrollable and 10 or 4, 4, 4)
+                    mk("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, scroll)
+
+                    if hasSearch then
+                        local sWrap = mk("Frame", {
+                            Position = UDim2.fromOffset(4, 4),
+                            Size = UDim2.new(1, -8, 0, 22),
+                            BackgroundColor3 = TH.CtrlBg,
+                            BackgroundTransparency = 0,
+                            ZIndex = 77,
+                        }, pop)
+                        corner(sWrap, 3)
+                        local sSt = themedStroke(sWrap, "Border", 1, 0.12)
+                        local sInp = mk("TextBox", {
+                            Position = UDim2.fromOffset(7, 0),
+                            Size = UDim2.new(1, -14, 1, 0),
+                            BackgroundTransparency = 1,
+                            Font = F_REG,
+                            TextSize = 11,
+                            TextColor3 = TH.Text,
+                            PlaceholderColor3 = TH.Muted,
+                            PlaceholderText = "Фильтр...",
+                            Text = "",
+                            ClearTextOnFocus = false,
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            ZIndex = 78,
+                        }, sWrap)
+                        conn(sInp.Focused, function() tw(sSt, 0.10, { Color = TH.Accent, Transparency = 0.05 }) end)
+                        conn(sInp.FocusLost, function() tw(sSt, 0.10, { Color = TH.Border, Transparency = 0.12 }) end)
+                        conn(sInp:GetPropertyChangedSignal("Text"), function()
+                            local fq = string.lower((sInp.Text or ""):match("^%s*(.-)%s*$") or "")
+                            local visCount = 0
+                            for _, r in ipairs(optRows) do
+                                local m = (fq == "" or string.find(r.low, fq, 1, true) ~= nil)
+                                r.btn.Visible = m
+                                if m then visCount += 1 end
+                            end
+                            local newH = max(itemH + padY, visCount * itemH + max(0, visCount - 1) * gap + padY)
+                            scroll.CanvasSize = UDim2.fromOffset(0, newH)
+                            scroll.CanvasPosition = v2(0, 0)
+                        end)
                     end
 
                     local curIdx = 1
@@ -21047,12 +21426,13 @@ Library, SaveManager = (function()
                             TextColor3 = isCur and TH.Accent or TH.Text,
                             TextXAlignment = Enum.TextXAlignment.Left,
                             TextTruncate = Enum.TextTruncate.AtEnd,
-                            Text = "  " .. tostring(vItem),
+                            Text = (isCur and "✓ " or "  ") .. tostring(vItem),
                             AutoButtonColor = false,
                             LayoutOrder = iVal,
                             ZIndex = 77,
-                        }, pop)
+                        }, scroll)
                         corner(opt, 3)
+                        tinsert(optRows, { btn = opt, low = string.lower(tostring(vItem)) })
                         conn(opt.MouseEnter, function()
                             if vItem ~= obj.Value then tw(opt, 0.08, { BackgroundTransparency = 0.22, BackgroundColor3 = TH.CtrlHover }) end
                         end)
@@ -21089,8 +21469,8 @@ Library, SaveManager = (function()
                         conn(opt.MouseButton1Click, pickItem)
                     end
                     if scrollable and curIdx > 1 then
-                        local targetY = clamp((curIdx - 2) * (itemH + gap), 0, max(0, totalCanvasH - listH))
-                        pop.CanvasPosition = v2(0, targetY)
+                        local targetY = clamp((curIdx - 2) * (itemH + gap), 0, max(0, totalCanvasH - (listH - topOff)))
+                        scroll.CanvasPosition = v2(0, targetY)
                     end
                 end)
                 bindTooltip(wrap, o.Tooltip)
@@ -21152,6 +21532,12 @@ Library, SaveManager = (function()
                     if o.Callback then o.Callback(nv) end
                     for _, fn in ipairs(obj._cbs) do pcall(fn, nv) end
                 end
+                conn(tbWrap.MouseEnter, function()
+                    if not tb:IsFocused() then tw(tStroke, 0.10, { Color = TH.BorderStrong, Transparency = 0.04 }) end
+                end)
+                conn(tbWrap.MouseLeave, function()
+                    if not tb:IsFocused() then tw(tStroke, 0.10, { Color = TH.Border, Transparency = 0.08 }) end
+                end)
                 conn(tb.Focused, function() tw(tStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 }) end)
                 conn(tb.FocusLost, function()
                     tw(tStroke, 0.12, { Color = TH.Border, Transparency = 0.08 })
@@ -21184,16 +21570,33 @@ Library, SaveManager = (function()
                 }, parentContainer), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
                 corner(btn, 4)
                 local st = themedStroke(btn, "Border", 1, 0.08)
+                local btnScale = mk("UIScale", { Scale = 1 }, btn)
+                local btnBar = mk("Frame", {
+                    Name = "NoPanelBg",
+                    AnchorPoint = v2(0, 0.5),
+                    Position = UDim2.new(0, 0, 0.5, 0),
+                    Size = UDim2.new(0, 2, 1, -12),
+                    BackgroundColor3 = TH.Accent,
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    ZIndex = 8,
+                }, btn)
+                corner(btnBar, 1)
+                regAccent(btnBar, "BackgroundColor3", "solid")
                 conn(btn.MouseEnter, function()
                     tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0 })
                     tw(st, 0.10, { Color = TH.Accent, Transparency = 0.04 })
+                    tw(btnBar, 0.10, { BackgroundTransparency = 0 })
                 end)
                 conn(btn.MouseLeave, function()
                     tw(btn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
                     tw(st, 0.10, { Color = TH.Border, Transparency = 0.08 })
+                    tw(btnBar, 0.10, { BackgroundTransparency = 1 })
                 end)
                 conn(btn.MouseButton1Click, function()
                     playUiClick(1.06)
+                    btnScale.Scale = 0.97
+                    twS(btnScale, 0.14, Enum.EasingStyle.Back, { Scale = 1 })
                     if o.Func then o.Func() end
                 end)
                 bindTooltip(btn, o.Tooltip)
@@ -21667,11 +22070,13 @@ Library, SaveManager = (function()
             conn(btn.MouseEnter, function()
                 if win._activeTab ~= tabObj then
                     tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0.48 })
+                    tw(lbl, 0.10, { Position = UDim2.fromOffset(33, 0) })
                 end
             end)
             conn(btn.MouseLeave, function()
                 if win._activeTab ~= tabObj then
                     tw(btn, 0.10, { BackgroundTransparency = 1 })
+                    tw(lbl, 0.10, { Position = UDim2.fromOffset(30, 0) })
                 end
             end)
             conn(btn.MouseButton1Click, function()
@@ -21700,6 +22105,26 @@ Library, SaveManager = (function()
                     ZIndex = 6,
                 }, card), "BackgroundColor3", "CardHead")
                 corner(hdr, 4)
+                do
+                    local hBar = mk("Frame", {
+                        Name = "NoPanelBg",
+                        AnchorPoint = v2(0, 0.5),
+                        Position = UDim2.new(0, 0, 0.5, 0),
+                        Size = UDim2.fromOffset(2, 14),
+                        BackgroundColor3 = TH.Accent,
+                        BorderSizePixel = 0,
+                        ZIndex = 7,
+                    }, hdr)
+                    corner(hBar, 1)
+                    regAccent(hBar, "BackgroundColor3", "solid")
+                    mk("UIGradient", {
+                        Rotation = 90,
+                        Color = ColorSequence.new({
+                            ColorSequenceKeypoint.new(0, WHITE),
+                            ColorSequenceKeypoint.new(1, rgb(225, 225, 232)),
+                        }),
+                    }, hdr)
+                end
                 local hdrLine = regTheme(mk("Frame", {
                     Position = UDim2.new(0, 0, 1, -1),
                     Size = UDim2.new(1, 0, 0, 1),
@@ -21709,8 +22134,8 @@ Library, SaveManager = (function()
                     ZIndex = 7,
                 }, hdr), "BackgroundColor3", "Border")
                 regTheme(mk("TextLabel", {
-                    Position = UDim2.fromOffset(10, 0),
-                    Size = UDim2.new(1, -30, 1, 0),
+                    Position = UDim2.fromOffset(11, 0),
+                    Size = UDim2.new(1, -31, 1, 0),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
                     TextSize = 12,
@@ -21760,8 +22185,14 @@ Library, SaveManager = (function()
                 local function expandGroup()
                     if collapsed then setCollapsed(false, true) end
                 end
-                conn(hdrBtn.MouseEnter, function() tw(chev, 0.12, { TextColor3 = TH.Text }) end)
-                conn(hdrBtn.MouseLeave, function() tw(chev, 0.12, { TextColor3 = TH.SubText }) end)
+                conn(hdrBtn.MouseEnter, function()
+                    tw(chev, 0.12, { TextColor3 = TH.Text })
+                    tw(hdr, 0.12, { BackgroundTransparency = 0 })
+                end)
+                conn(hdrBtn.MouseLeave, function()
+                    tw(chev, 0.12, { TextColor3 = TH.SubText })
+                    tw(hdr, 0.12, { BackgroundTransparency = 0.08 })
+                end)
                 conn(hdrBtn.MouseButton1Click, function() setCollapsed(not collapsed, false) end)
 
                 return makeGroupControls(body, tabObj, title, cst, expandGroup)
@@ -21998,10 +22429,18 @@ local UiBg = (function()
     local CHIBI_PRESETS = {
         "https://media.tenor.com/Zd3GFaJ_f6gAAAAM/eris-mushoku-tensei.gif",
         "https://media.tenor.com/VnnYb_clsjwAAAAM/eris-mald.gif",
-        "https://media.tenor.com/sw6UdQw2ES4AAAAM/mushoku-tensei-eris.gif",
-        "https://media.tenor.com/g0xZO1yXDjUAAAAM/mushoku-tensei-eris-boreas-greyrat.gif",
+        "https://media.tenor.com/amjG0T26598AAAAM/eris-mushoku-tensei.gif",
+        "https://media.tenor.com/nx0-0_QhHgIAAAAM/mushoku-tensei-eris.gif",
+        "https://media.tenor.com/VG7sXqxrbV0AAAAM/eris-mushoku-tensei.gif",
+        "https://media.tenor.com/IK8Jp7jaMnMAAAAM/eris-greyrat.gif",
+        "https://media.tenor.com/syoFqolv230AAAAM/eris-eris-boreas-greyrat.gif",
         "https://media.tenor.com/t02NweN43-0AAAAM/eris-boreas-greyrat-mushoku-tensei.gif",
+        "https://media.tenor.com/kgCoKiHDrD8AAAAM/eris-greyrat-mushoku-tensei.gif",
+        "https://media.tenor.com/MecCyD9sGGsAAAAM/eris-boreas-greyrat-mushoku-tensei.gif",
+        "https://media.tenor.com/SOlubuFJa74AAAAM/eris-greyrat-mushoku-tensei.gif",
         "https://media.tenor.com/5bG-KKkKfv8AAAAM/eris-mushoku-tensei.gif",
+    }
+    local CHIBI_STATIC_FALLBACKS = {
         "https://safebooru.org/images/839/297dc93e6cf22de58c41382bf33620a1a15d514d.png",
         "https://safebooru.org/images/516/f0dc28f0732f309c148aa1e850b1456790fb60bb.jpg",
         "https://safebooru.org/images/3602/2a281b40718b5c98b165a318670a7b06c4b18410.png",
@@ -22039,7 +22478,7 @@ local UiBg = (function()
 
     local function diskKeyFor(key)
         if type(key) == "string" and key:match("^eris:chibi") then
-            return "chibi_v2:" .. key
+            return "chibi_v3:" .. key
         elseif type(key) == "string" and key:match("^eris:") then
             return "eris_v2:" .. key
         end
@@ -22537,7 +22976,16 @@ local UiBg = (function()
                 end
                 s1 %= 65521
                 s2 %= 65521
-                local rowStr = schar(table.unpack(rowBuf, 1, rowLen))
+                local rowStr
+                if rowLen <= 128 then
+                    rowStr = schar(table.unpack(rowBuf, 1, rowLen))
+                else
+                    local rParts = {}
+                    for rs = 1, rowLen, 128 do
+                        tinsert(rParts, schar(table.unpack(rowBuf, rs, math.min(rowLen, rs + 127))))
+                    end
+                    rowStr = table.concat(rParts)
+                end
                 if curLen + rowLen > 65500 and #curRows > 0 then
                     tinsert(chunks, table.concat(curRows))
                     curRows, curLen = {}, 0
@@ -22577,16 +23025,18 @@ local UiBg = (function()
             return isfolder(dir) and dir or nil
         end
 
-        decodeGifToFramesAsync = function(cacheKey, gifBytes)
-            if not b32 or type(gifBytes) ~= "string" or #gifBytes < 14 or ssub(gifBytes, 1, 3) ~= "GIF" then return end
-            if gifDecoding[cacheKey] or chibiFrameCache[cacheKey] then return end
+        decodeGifToFramesAsync = function(cacheKey, gifBytes, fallbackAsset)
+            if not b32 or type(gifBytes) ~= "string" or #gifBytes < 14 or ssub(gifBytes, 1, 3) ~= "GIF" then return false end
+            if chibiFrameCache[cacheKey] then return true end
+            if gifDecoding[cacheKey] then return true end
             local assetFn = getCustomAssetFn()
-            if type(assetFn) ~= "function" or type(writefile) ~= "function" then return end
+            if type(assetFn) ~= "function" or type(writefile) ~= "function" then return false end
             local frameDir = ensureFrameDir(hashUrl(diskKeyFor(cacheKey)))
-            if not frameDir then return end
+            if not frameDir then return false end
 
             gifDecoding[cacheKey] = true
             task.spawn(function()
+                local decodedOk = false
                 local okRun = pcall(function()
                     local len = #gifBytes
                     local function u16(p)
@@ -22612,7 +23062,7 @@ local UiBg = (function()
                     end
 
                     local maxDim = math.max(lsdW, lsdH)
-                    local scale = (maxDim > 140) and math.ceil(maxDim / 140) or 1
+                    local scale = (maxDim > 230) and math.ceil(maxDim / 230) or 1
                     local outW, outH = math.max(1, floor(lsdW / scale)), math.max(1, floor(lsdH / scale))
 
                     local nPix = lsdW * lsdH
@@ -22627,7 +23077,7 @@ local UiBg = (function()
                     local disposal, hasTrans, delayCs, transIdx = 0, false, 8, 0
                     local frameCount = 0
 
-                    while pos <= len and frameCount < 45 do
+                    while pos <= len and frameCount < 64 do
                         local blk = sbyte(gifBytes, pos)
                         pos += 1
                         if not blk or blk == 0x3B then
@@ -22830,7 +23280,7 @@ local UiBg = (function()
                                 local okA, fAsset = false, nil
                                 if okW then okA, fAsset = pcall(assetFn, fPath) end
                                 if okA and type(fAsset) == "string" and fAsset ~= "" then
-                                    local dSec = math.max(0.02, ((delayCs and delayCs > 0) and delayCs or 8) / 100)
+                                    local dSec = (delayCs and delayCs >= 2) and (delayCs / 100) or 0.06
                                     tinsert(frames, fAsset)
                                     tinsert(delays, dSec)
                                     tinsert(delayStrs, string.format("%.3f", dSec))
@@ -22869,8 +23319,16 @@ local UiBg = (function()
                     end
 
                     if #frames >= 2 then
+                        decodedOk = true
                         pcall(writefile, frameDir .. "/meta.txt", table.concat(delayStrs, ","))
                         chibiFrameCache[cacheKey] = { frames = frames, delays = delays }
+                        local cur = cfg().UI
+                        if cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
+                            pcall(UiBg.applyChibi)
+                        end
+                    elseif #frames == 1 and not fallbackAsset then
+                        decodedOk = true
+                        urlAssetCache[cacheKey] = frames[1]
                         local cur = cfg().UI
                         if cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
                             pcall(UiBg.applyChibi)
@@ -22878,8 +23336,19 @@ local UiBg = (function()
                     end
                 end)
                 gifDecoding[cacheKey] = nil
-                if not okRun then return end
+                if not (okRun and decodedOk) then
+                    if fallbackAsset and type(fallbackAsset) == "string" and fallbackAsset ~= "" then
+                        urlAssetCache[cacheKey] = fallbackAsset
+                    end
+                    local cur = cfg().UI
+                    if cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
+                        pcall(UiBg.applyChibi)
+                    elseif Window and Window.SetChibiLoading then
+                        Window:SetChibiLoading(false)
+                    end
+                end
             end)
+            return true
         end
     end
 
@@ -22915,7 +23384,9 @@ local UiBg = (function()
             if isfile(gifPath) then
                 local okG, gifRaw = pcall(readfile, gifPath)
                 if okG and type(gifRaw) == "string" and #gifRaw > 14 then
-                    decodeGifToFramesAsync(key, gifRaw)
+                    if decodeGifToFramesAsync(key, gifRaw, findCachedAsset(key)) then
+                        return nil
+                    end
                 end
             end
         end
@@ -22934,32 +23405,59 @@ local UiBg = (function()
         if not allowNet or #chibiUrls > #CHIBI_PRESETS + 4 then return #chibiUrls > 0 end
         if chibiFetchFailedAt > 0 and clock() - chibiFetchFailedAt < 12 then return #chibiUrls > 0 end
 
-        local candidates = {}
-        local raw = fetchUrlBytes("https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+chibi+solo&limit=30&json=1", { ["Accept"] = "application/json" })
-        if raw then
-            local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, raw)
-            if ok and type(data) == "table" then
-                for _, post in ipairs(data) do
-                    if type(post) == "table" then
-                        local w = tonumber(post.width) or 0
-                        local h = tonumber(post.height) or 0
-                        local ratio = (w > 0 and h > 0) and (w / h) or 1
-                        if (w == 0 or (w >= 200 and h >= 200)) and ratio >= 0.60 and ratio <= 1.65 then
-                            local u = normalizeNetUrl(post.sample_url or post.file_url)
-                            if u and not seen[u] and not string.lower(u):match("%.mp4$") and not string.lower(u):match("%.webm$") then
+        local added = 0
+        for _, searchUrl in ipairs({
+            "https://tenor.com/search/eris-greyrat-gifs",
+            "https://tenor.com/search/eris-mushoku-tensei-gifs",
+        }) do
+            local html = fetchUrlBytes(searchUrl, { ["Accept"] = "text/html" })
+            if html then
+                for gifU in html:gmatch("https://media%.tenor%.com/[%w%-%_]+/[^\"'<>%s]+%.gif") do
+                    local lowU = string.lower(gifU)
+                    if not seen[gifU] and lowU:find("eris", 1, true) and not lowU:find("epstein", 1, true) then
+                        seen[gifU] = true
+                        tinsert(chibiUrls, gifU)
+                        added += 1
+                        if added >= 10 then break end
+                    end
+                end
+            end
+            if added >= 10 then break end
+        end
+
+        if added == 0 then
+            local raw = fetchUrlBytes("https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+animated&limit=20&json=1", { ["Accept"] = "application/json" })
+            if raw then
+                local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, raw)
+                if ok and type(data) == "table" then
+                    for _, post in ipairs(data) do
+                        if type(post) == "table" then
+                            local u = normalizeNetUrl(post.file_url or post.sample_url)
+                            if u and not seen[u] and string.lower(u):match("%.gif$") then
                                 seen[u] = true
-                                local score = tonumber(post.score) or 0
-                                tinsert(candidates, { u = u, rank = (math.abs(1 - ratio) < 0.25 and 500 or 0) + math.min(score, 400) })
+                                tinsert(chibiUrls, u)
+                                added += 1
                             end
                         end
                     end
                 end
             end
         end
-        table.sort(candidates, function(a, b) return a.rank > b.rank end)
-        for _, c in ipairs(candidates) do tinsert(chibiUrls, c.u) end
-        chibiFetchFailedAt = (#candidates == 0) and clock() or 0
+        chibiFetchFailedAt = (added == 0) and clock() or 0
         return #chibiUrls > 0
+    end
+
+    local function resolveDirectMediaUrl(rawUrl, body)
+        if type(body) ~= "string" then return nil end
+        local head = string.lower(body:sub(1, 256))
+        if not (head:find("<html", 1, true) or head:find("<!doctype", 1, true)) then
+            return nil
+        end
+        local cand = body:match("https://media1?%.tenor%.com/[^\"'<>%s\\]+%.gif")
+            or body:match("https://i%.giphy%.com/[^\"'<>%s\\]+%.gif")
+            or body:match("property=[\"']og:image[\"'][^>]+content=[\"'](https://[^\"']+)[\"']")
+            or body:match("content=[\"'](https://[^\"']+%.gif[^\"']*)[\"'][^>]+property=[\"']og:image[\"']")
+        return normalizeNetUrl(cand)
     end
 
     local function downloadChibiAsync(cacheKey, isChibiPool, chibiIdx)
@@ -22968,21 +23466,39 @@ local UiBg = (function()
         local assetFn = getCustomAssetFn()
         if type(assetFn) ~= "function" or type(writefile) ~= "function" then
             urlFailed[cacheKey] = clock()
+            if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
             return
         end
         urlPending[cacheKey] = true
         task.spawn(function()
             local body, ext = nil, nil
+            local actualIdx, actualKey = chibiIdx, cacheKey
             if isChibiPool then
                 populateChibiList(chibiIdx > #CHIBI_PRESETS)
                 local n = #chibiUrls
                 if n > 0 then
-                    local tries = math.min(n, 4)
+                    local tries = math.min(n, 6)
                     for step = 0, tries - 1 do
                         local idx = ((chibiIdx - 1 + step) % n) + 1
                         local cand = chibiUrls[idx]
-                        local b = fetchUrlBytes(cand)
-                        local e = b and detectImageExt(b, cand)
+                        local cFail = urlFailed[cand]
+                        if not (cFail and clock() - cFail < 10) then
+                            local b = fetchUrlBytes(cand)
+                            local e = b and detectImageExt(b, cand)
+                            if e then
+                                body, ext, actualIdx = b, e, idx
+                                actualKey = "eris:chibi:" .. tostring(idx)
+                                break
+                            else
+                                urlFailed[cand] = clock()
+                            end
+                        end
+                    end
+                end
+                if not ext then
+                    for _, fb in ipairs(CHIBI_STATIC_FALLBACKS) do
+                        local b = fetchUrlBytes(fb)
+                        local e = b and detectImageExt(b, fb)
                         if e then
                             body, ext = b, e
                             break
@@ -22992,31 +23508,61 @@ local UiBg = (function()
             else
                 body = fetchUrlBytes(cacheKey)
                 ext = body and detectImageExt(body, cacheKey)
+                if not ext and body then
+                    local directUrl = resolveDirectMediaUrl(cacheKey, body)
+                    if directUrl then
+                        local b2 = fetchUrlBytes(directUrl)
+                        local e2 = b2 and detectImageExt(b2, directUrl)
+                        if e2 then body, ext = b2, e2 end
+                    end
+                end
             end
+
+            urlPending[cacheKey] = nil
             if not ext then
-                urlPending[cacheKey] = nil
                 urlFailed[cacheKey] = clock()
+                if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
                 return
             end
+
+            if isChibiPool and actualKey ~= cacheKey then
+                local existing = findCachedChibiAsset(actualKey)
+                local cur = cfg().UI
+                if cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
+                    cur.ChibiId = actualKey
+                    UiBg._suppressChibiCb = true
+                    safeSet("UiChibiId", actualKey)
+                    UiBg._suppressChibiCb = false
+                end
+                if existing then
+                    if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
+                    pcall(UiBg.applyChibi)
+                    return
+                end
+            end
+
             ensureBgDir()
-            local path = BG_DIR .. "/" .. hashUrl(diskKeyFor(cacheKey)) .. ext
+            local path = BG_DIR .. "/" .. hashUrl(diskKeyFor(actualKey)) .. ext
             local okW = pcall(writefile, path, body)
             local okA, assetId = false, nil
             if okW then okA, assetId = pcall(assetFn, path) end
-            urlPending[cacheKey] = nil
             if okA and type(assetId) == "string" and assetId ~= "" then
-                urlAssetCache[cacheKey] = assetId
+                urlFailed[actualKey] = nil
                 urlFailed[cacheKey] = nil
+                if ext == ".gif" and decodeGifToFramesAsync(actualKey, body, assetId) then
+                    return
+                end
+                urlAssetCache[actualKey] = assetId
                 local cur = cfg().UI
                 local curNorm = UiBg.normalizeChibiId(cur.ChibiId)
-                if cur.ChibiEris ~= false and curNorm == cacheKey then
+                if cur.ChibiEris ~= false and curNorm == actualKey then
                     pcall(UiBg.applyChibi)
-                end
-                if ext == ".gif" then
-                    decodeGifToFramesAsync(cacheKey, body)
+                elseif Window and Window.SetChibiLoading then
+                    Window:SetChibiLoading(false)
                 end
             else
-                urlFailed[cacheKey] = clock()
+                urlFailed[actualKey] = clock()
+                if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
             end
         end)
     end
@@ -23287,9 +23833,11 @@ local UiBg = (function()
         Window:SetChibiVisible(enabled)
         if not enabled then
             chibiLastShownAsset = nil
+            if Window.SetChibiLoading then Window:SetChibiLoading(false) end
             Window:SetChibiImage(nil)
             return
         end
+        if Window.SyncChibiStyle then Window:SyncChibiStyle() end
         local source, isUrl = UiBg.normalizeChibiId(U and U.ChibiId or "eris:chibi")
         local asset = nil
         if source then
@@ -23297,6 +23845,7 @@ local UiBg = (function()
                 asset = findCachedChibiAsset(source)
                 if not asset then
                     local chibiNum = tonumber(source:match("^eris:chibi:(%d+)$"))
+                    if Window.SetChibiLoading then Window:SetChibiLoading(true) end
                     downloadChibiAsync(source, chibiNum ~= nil, chibiNum or 1)
                 end
             else
@@ -23304,17 +23853,18 @@ local UiBg = (function()
             end
         end
         if asset then
+            if Window.SetChibiLoading then Window:SetChibiLoading(false) end
             if chibiLastShownAsset ~= asset then
                 chibiLastShownAsset = asset
                 Window:SetChibiImage(asset)
             end
-        else
-            chibiLastShownAsset = nil
+        elseif not chibiLastShownAsset then
             Window:SetChibiImage(nil)
         end
     end
 
     function UiBg.nextChibi()
+        populateChibiList(false)
         local U = cfg().UI
         local curNorm = UiBg.normalizeChibiId(U.ChibiId)
         local curIdx = tonumber(curNorm and curNorm:match("^eris:chibi:(%d+)$")) or 0
@@ -23324,9 +23874,18 @@ local UiBg = (function()
         U.ChibiEris = true
         U.ChibiId = nextTok
         urlFailed[nextTok] = nil
+        UiBg._suppressChibiCb = true
         safeSet("UiChibiOn", true)
         safeSet("UiChibiId", nextTok)
+        UiBg._suppressChibiCb = false
         UiBg.applyChibi()
+        pcall(function()
+            Library:Notify({
+                Title = "Чиби Эрис",
+                Description = "Гифка #" .. tostring(nextIdx) .. " / " .. tostring(maxCycle),
+                Time = 2,
+            })
+        end)
     end
 
     function UiBg.nextErisArt()
@@ -24315,7 +24874,7 @@ do
                 Module.rebuildWhitelist()
             end)
         addToggle(wl, "WlFriendESP", "Подсветка друзей на ВХ", { "ESP", "ShowFriendESP" },
-            "Выделяет друзей отдельным цветом и меткой [FRIEND] на ESP вместо вражеского цвета.")
+            "Выделяет друзей отдельным цветом, чамсами и значком ★ на ESP вместо вражеского цвета.")
         addInput(wl, "WlNamesInput", "Ники друзей (через ,)", { "Whitelist", "NamesStr" }, "Player1, Player2",
             "Список никнеймов или DisplayName через запятую. Также можно добавлять в 1 клик в «Настройки UI → Список игроков».",
             function()
@@ -24978,11 +25537,11 @@ do
         local opt = Tabs.World:AddLeftGroupbox("Оптимизация (FPS Booster)")
         addDropdown(opt, "OptFPSLevel", "Режим FPS Booster", { "Optimization", "FPSBoostLevel" },
             { "Выкл (Off)", "Мягкий (Soft)", "Сильный (High)", "Potato (Max FPS)" },
-            "Обратимо отключает тяжёлые частицы, декали, тени и детализацию материалов (всё возвращается при выборе Выкл).")
+            "Soft — убирает частицы и глобальные тени; High — дополнительно скрывает декали, тени деталей и упрощает материалы; Potato — добавляет Beams и отражения (всё обратимо).")
         addToggle(opt, "OptParticles", "Отключить частицы и лучи", { "Optimization", "DisableParticles" },
             "Выключает ParticleEmitter, Trail, Beam, Fire, Smoke и Sparkles на карте.")
         addToggle(opt, "OptDecals", "Скрыть декали и текстуры", { "Optimization", "DisableDecals" },
-            "Убирает Decal, Texture и SurfaceAppearance на окружении для роста FPS.")
+            "Скрывает Decal и Texture на окружении (в режимах Сильный и Potato).")
         addToggle(opt, "OptShadows", "Отключить тени деталей", { "Optimization", "DisableShadows" },
             "Снимает CastShadow с объектов и отключает GlobalShadows.")
         addToggle(opt, "OptMaterials", "Упростить материалы (Plastic)", { "Optimization", "SimplifyMaterials" },
@@ -25533,24 +26092,32 @@ do
             if Window and Window.SyncMiniButton then Window:SyncMiniButton() end
         end)
     addToggle(ui, "UiChibiOn", "Чиби Эрис (маскот)", { "UI", "ChibiEris" },
-        "Маленькая анимированная Чиби Эрис в углу окна меню (можно таскать по окну и тыкать для смены позы и фраз).",
+        "Анимированная Чиби Эрис в углу окна меню (можно перетаскивать по окну и нажимать для смены гифки и фраз).",
         function()
             if UiBg and UiBg.applyChibi then UiBg.applyChibi() end
         end)
     withDep(ui, "UiChibiOn", true, function(d)
         addInput(d, "UiChibiId", "Гифка/Арт Чиби (URL/ID)", { "UI", "ChibiId" }, "eris:chibi, https://...gif или ID",
-            "По умолчанию eris:chibi (готовые анимированные GIF и чиби-арты Эрис с покадровой анимацией), либо любая прямая ссылка на .gif/.png/.jpg или Roblox ID.",
+            "По умолчанию eris:chibi (анимированные GIF Эрис с покадровым декодированием), либо прямая ссылка на .gif/.png/.jpg, ссылка Tenor/Giphy или Roblox ID.",
             function()
-                if not isSyncingUI and UiBg and UiBg.clearChibiFailures then UiBg.clearChibiFailures() end
+                if isSyncingUI or (UiBg and UiBg._suppressChibiCb) then return end
+                if UiBg and UiBg.clearChibiFailures then UiBg.clearChibiFailures() end
                 if UiBg and UiBg.applyChibi then UiBg.applyChibi() end
             end)
         d:AddButton({
             Text = "Следующая гифка / арт Чиби",
-            Tooltip = "Переключает маскота на следующую анимированную гифку или чиби-арт Эрис.",
+            Tooltip = "Переключает маскота на следующую анимированную гифку Эрис.",
             Func = function()
                 if UiBg and UiBg.nextChibi then UiBg.nextChibi() end
             end,
         })
+        addSlider(d, "UiChibiSize", "Размер Чиби (px)", { "UI", "ChibiSize" }, 64, 128, 0,
+            "Размер рамки анимированной Чиби Эрис в окне меню.",
+            function()
+                if Window and Window.SyncChibiStyle then Window:SyncChibiStyle() end
+            end)
+        addSlider(d, "UiChibiSpeed", "Скорость GIF Чиби", { "UI", "ChibiSpeed" }, 0.50, 2.00, 2,
+            "Множитель скорости воспроизведения кадров гифки Чиби Эрис.")
     end)
     addToggle(ui, "UiPreviewOn", "Окно превью ВХ", { "UI", "ShowPreview" },
         "Пристыкованное справа окно с живым предпросмотром рамок, HP, скелета и плашек ВХ.",
@@ -26137,6 +26704,8 @@ do
     if p.UI.MiniButton == nil then p.UI.MiniButton = true end
     if p.UI.ChibiEris == nil then p.UI.ChibiEris = true end
     if type(p.UI.ChibiId) ~= "string" or p.UI.ChibiId == "" then p.UI.ChibiId = "eris:chibi" end
+    if type(p.UI.ChibiSize) ~= "number" or p.UI.ChibiSize < 64 or p.UI.ChibiSize > 128 then p.UI.ChibiSize = 84 end
+    if type(p.UI.ChibiSpeed) ~= "number" or p.UI.ChibiSpeed < 0.5 or p.UI.ChibiSpeed > 2.0 then p.UI.ChibiSpeed = 1.0 end
     if typeof(p.UI.UiAccent) ~= "Color3" then
         p.UI.UiAccent = (Library and Library._themes and Library._themes[p.UI.Theme] and Library._themes[p.UI.Theme].Accent) or rgb(242, 66, 94)
     end
