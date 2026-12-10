@@ -611,7 +611,7 @@ local Profile = {
         DashPower = 68,
         DashCooldown = 0.8,
         ClickTPEnabled = false,
-        ClickTPMode = "По клавише (T)",
+        ClickTPMode = "По клавише",
         SpiderEnabled = false,
         SpiderSpeed = 32,
         AntiVoid = false,
@@ -7454,20 +7454,20 @@ local function kbTag(optIdx, fallback)
     return "[" .. (type(v) == "string" and v ~= "" and v or fallback) .. "]"
 end
 local KB_DEFS = {
-    { function() return cfg().ESP.Enabled end, "ВХ (ESP)", "KeyESP", "F1" },
-    { function() return cfg().Aimbot.Enabled end, "Аимбот", "KeyAim", "LeftShift" },
+    { function() return cfg().ESP.Enabled end, "ВХ (ESP)", "KeyESP", "None" },
+    { function() return cfg().Aimbot.Enabled end, "Аимбот", "KeyAim", "None" },
     { function() return cfg().Aimbot.SilentAim end, "Silent Aim" },
-    { function() return cfg().ESP.Skeleton end, "Скелет", "KeySkel", "F3" },
+    { function() return cfg().ESP.Skeleton end, "Скелет", "KeySkel", "None" },
     { function() return cfg().ESP.Chams end, "Чамсы врагов" },
     { function() return cfg().Afterimage.Enabled end, "Sandevistan" },
-    { function() return cfg().ThirdPerson.Enabled end, "3-е лицо", "KeyTP", "F5" },
+    { function() return cfg().ThirdPerson.Enabled end, "3-е лицо", "KeyTP", "None" },
     { function() return cfg().Crosshair.Enabled end, "Прицел" },
     { function() return cfg().Hitmarker.Enabled end, "Хитмаркер" },
     { function() return cfg().Overlay.TargetHUD end, "Target HUD" },
     { function() return cfg().Overlay.Speedometer end, "Спидометр" },
     { function() return cfg().Vignette.LowHP or cfg().Vignette.KillFlash end, "Виньетка" },
     { function() return cfg().World.SpeedFOV end, "Speed FOV" },
-    { function() return cfg().Radar.Enabled end, "Мини-радар", "KeyRadar", "F4" },
+    { function() return cfg().Radar.Enabled end, "Мини-радар", "KeyRadar", "None" },
     { function() return cfg().LookingAlert.Enabled end, "Тревога взгляда" },
     { function() return cfg().FootstepRings.Enabled end, "Кольца шагов" },
     { function() return cfg().SelfChams.Enabled end, "Чамсы на себя" },
@@ -7477,21 +7477,21 @@ local KB_DEFS = {
     { function() return cfg().AnimeWings.Enabled end, "Крылья / Хвосты" },
     { function() return cfg().ParticleTrail.Enabled end, "Ленты (Trail)" },
     { function() return cfg().Overlay.SpeedLines end, "Линии скорости" },
-    { function() return cfg().Movement.FlyEnabled end, "Полёт (Fly)", "KeyFly", "Z" },
+    { function() return cfg().Movement.FlyEnabled end, "Полёт (Fly)", "KeyFly", "None" },
     { function() return cfg().Movement.SpeedEnabled end, "SpeedHack" },
     { function() return cfg().Movement.TPSpeedEnabled end, "TP SpeedHack" },
-    { function() return cfg().Movement.VehSpeedEnabled end, "Vehicle Speed", "KeyVehSpeed", "B" },
-    { function() return cfg().Movement.VehFlyEnabled end, "Vehicle Fly", "KeyVehFly", "G" },
+    { function() return cfg().Movement.VehSpeedEnabled end, "Vehicle Speed", "KeyVehSpeed", "None" },
+    { function() return cfg().Movement.VehFlyEnabled end, "Vehicle Fly", "KeyVehFly", "None" },
     { function() return cfg().Movement.VehNoClip end, "Vehicle NoClip", "KeyVehNoClip", "None" },
-    { function() return cfg().Movement.NoClip end, "NoClip", "KeyNoClip", "N" },
+    { function() return cfg().Movement.NoClip end, "NoClip", "KeyNoClip", "None" },
     { function() return cfg().Movement.BhopEnabled end, "CS BunnyHop" },
-    { function() return cfg().Movement.DashEnabled end, "Рывок (Dash)", "KeyDash", "C" },
-    { function() return cfg().Movement.ClickTPEnabled end, "Click TP", "KeyClickTP", "T" },
+    { function() return cfg().Movement.DashEnabled end, "Рывок (Dash)", "KeyDash", "None" },
+    { function() return cfg().Movement.ClickTPEnabled end, "Click TP", "KeyClickTP", "None" },
     { function() return cfg().Movement.SpiderEnabled end, "Spider (Стены)" },
     { function() return cfg().Movement.AntiVoid end, "Anti-Void" },
-    { function() return cfg().Combat.DesyncEnabled end, "Desync AA", "KeyCmbDesync", "V" },
-    { function() return cfg().Combat.StrafeEnabled end, "Target Strafe", "KeyCmbStrafe", "J" },
-    { function() return cfg().Combat.MeleeBackTP end, "Melee Back-TP", "KeyCmbMelee", "K" },
+    { function() return cfg().Combat.DesyncEnabled end, "Desync AA", "KeyCmbDesync", "None" },
+    { function() return cfg().Combat.StrafeEnabled end, "Target Strafe", "KeyCmbStrafe", "None" },
+    { function() return cfg().Combat.MeleeBackTP end, "Melee Back-TP", "KeyCmbMelee", "None" },
     { function() return cfg().Combat.LookAtTarget end, "LookAt Target" },
     { function() return cfg().World.Fullbright end, "Fullbright" },
     { function() return cfg().Objects.Enabled end, "Object ESP" },
@@ -11092,7 +11092,7 @@ local Aimbot = (function()
 
     local function isAimKeyActive(A)
         local o = Library and Library.Options and Library.Options.KeyAim
-        local keyName = (o and type(o.Value) == "string" and o.Value ~= "") and o.Value or "LeftShift"
+        local keyName = (o and type(o.Value) == "string" and o.Value ~= "") and o.Value or "None"
         if A.KeyMode == "Всегда (Always)" or keyName == "None" then
             return true
         elseif A.KeyMode == "Переключение (Toggle)" then
@@ -11104,7 +11104,7 @@ local Aimbot = (function()
     local function isSilentKeyActive(A)
         local mode = A.SilentKeyMode or ((A.SilentAlways == false) and "Зажатие (Hold)" or "Всегда (Always)")
         local o = Library and Library.Options and Library.Options.KeySilent
-        local keyName = (o and type(o.Value) == "string" and o.Value ~= "") and o.Value or "E"
+        local keyName = (o and type(o.Value) == "string" and o.Value ~= "") and o.Value or "None"
         if mode == "Всегда (Always)" or keyName == "None" then
             return true
         elseif mode == "Переключение (Toggle)" then
@@ -13138,7 +13138,7 @@ local Aimbot = (function()
     local function isTriggerKeyActive(A)
         local mode = A.TriggerKeyMode or "Всегда (Always)"
         local o = Library and Library.Options and Library.Options.KeyTrigger
-        local keyName = (o and type(o.Value) == "string" and o.Value ~= "") and o.Value or "F"
+        local keyName = (o and type(o.Value) == "string" and o.Value ~= "") and o.Value or "None"
         if mode == "Всегда (Always)" or keyName == "None" then
             return true
         elseif mode == "Переключение (Toggle)" then
@@ -16789,7 +16789,7 @@ local Combat = (function()
     end
 
     local function setTargetByName(name)
-        if not name or name == "" or name == "Авто / По бинду (H)" then
+        if not name or name == "" or name == "Авто / По бинду" or name == "Авто / По бинду (H)" then
             manualTargetName = nil
             lockedTarget = nil
             return
@@ -18160,7 +18160,7 @@ Library, SaveManager = (function()
                 TextSize = 11,
                 TextColor3 = TH.Muted,
                 TextXAlignment = Enum.TextXAlignment.Right,
-                Text = "[X]",
+                Text = "",
                 ZIndex = 6,
             }, profBar), "TextColor3", "Muted")
 
@@ -18210,7 +18210,9 @@ Library, SaveManager = (function()
 
         function win:SyncMiniButton()
             if win.MiniButton then
-                win.MiniButton.Visible = (not win._visible) and (cfg().UI.MiniButton ~= false)
+                local kn = (lib.ToggleKeybind and lib.ToggleKeybind.Value) or "None"
+                local hasMenuKey = (kn ~= "" and kn ~= "None")
+                win.MiniButton.Visible = (not win._visible) and ((cfg().UI.MiniButton ~= false) or (not hasMenuKey))
             end
         end
 
@@ -18272,7 +18274,7 @@ Library, SaveManager = (function()
             setMenuBlur(win._visible)
             win:SyncMiniButton()
             if win._keyHintLbl and win._keyHintLbl.Parent then
-                local kn = (lib.ToggleKeybind and lib.ToggleKeybind.Value) or "X"
+                local kn = (lib.ToggleKeybind and lib.ToggleKeybind.Value) or "None"
                 win._keyHintLbl.Text = (kn == "" or kn == "None") and "" or ("[" .. kn .. "]")
             end
             if win._visible then
@@ -18345,7 +18347,7 @@ Library, SaveManager = (function()
                 return
             end
             local kb = lib.ToggleKeybind
-            local keyName = kb and kb.Value or "X"
+            local keyName = kb and kb.Value or "None"
             if win._keyHintLbl and win._keyHintLbl.Parent then
                 win._keyHintLbl.Text = (keyName == "" or keyName == "None") and "" or ("[" .. keyName .. "]")
             end
@@ -24177,9 +24179,9 @@ do
             { "Авто (Auto)", "Мышь (mousemoverel)", "Камера (CFrame)" },
             "Авто — использует мышь (mousemoverel) в шутерах / 1-м лице и поворот камеры от 3-го лица; Мышь — всегда mousemoverel; Камера — прямой CFrame после рендера камеры.")
         am:AddLabel("Клавиша аимбота"):AddKeyPicker("KeyAim", {
-            Default = "LeftShift", Mode = "Hold", NoUI = false, Text = "Клавиша аимбота",
+            Default = "None", Mode = "Hold", NoUI = false, Text = "Клавиша аимбота",
         })
-        regSearch("Клавиша аимбота (KeyAim)", "Бинд активации наведения (по умолчанию LeftShift)")
+        regSearch("Клавиша аимбота (KeyAim)", "Бинд активации наведения (по умолчанию выключен — None)")
         addDropdown(am, "AimKeyMode", "Режим клавиши", { "Aimbot", "KeyMode" },
             { "Зажатие (Hold)", "Переключение (Toggle)", "Всегда (Always)" },
             "Зажатие — работает пока клавиша нажата; Переключение — вкл/выкл по нажатию; Всегда — без клавиши.")
@@ -24216,7 +24218,7 @@ do
             { "Всегда (Always)", "Зажатие (Hold)", "Переключение (Toggle)" },
             "Всегда — работает на каждом выстреле внутри круга Silent FOV; Зажатие/Переключение — по своей клавише.")
         sa:AddLabel("Клавиша Silent Aim"):AddKeyPicker("KeySilent", {
-            Default = "E", Mode = "Hold", NoUI = false, Text = "Клавиша Silent Aim",
+            Default = "None", Mode = "Hold", NoUI = false, Text = "Клавиша Silent Aim",
         })
         regSearch("Клавиша Silent Aim (KeySilent)", "Бинд активации Silent Aim в режимах Hold/Toggle")
         addSlider(sa, "AimSilentFOV", "Радиус FOV Silent (px)", { "Aimbot", "SilentFOV" }, 30, 600, 0,
@@ -24265,9 +24267,9 @@ do
                 if not v and not cfg().Aimbot.Enabled and not cfg().Aimbot.SilentAim then Aimbot.cleanup() end
             end)
         tg:AddLabel("Клавиша TriggerBot"):AddKeyPicker("KeyTrigger", {
-            Default = "F", Mode = "Hold", NoUI = false, Text = "TriggerBot",
+            Default = "None", Mode = "Hold", NoUI = false, Text = "TriggerBot",
         })
-        regSearch("Клавиша TriggerBot (KeyTrigger)", "Бинд активации TriggerBot в режимах Hold/Toggle (по умолчанию F)")
+        regSearch("Клавиша TriggerBot (KeyTrigger)", "Бинд активации TriggerBot в режимах Hold/Toggle")
         withDep(tg, "AimTrigOn", true, function(d)
             addDropdown(d, "AimTrigKeyMode", "Режим активации", { "Aimbot", "TriggerKeyMode" },
                 { "Всегда (Always)", "Зажатие (Hold)", "Переключение (Toggle)" },
@@ -24316,15 +24318,15 @@ do
         CUR_GROUP = "Захват цели и PvP"
         local tl = Tabs.Aimbot:AddLeftGroupbox("Захват цели и PvP")
         tl:AddLabel("Клавиша захвата цели"):AddKeyPicker("KeyCmbLock", {
-            Default = "H", Mode = "Toggle", NoUI = true, Text = "Захват цели",
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Захват цели",
         })
-        regSearch("Клавиша захвата цели PvP (KeyCmbLock)", "Фиксирует или сбрасывает цель под курсором (по умолчанию H)")
+        regSearch("Клавиша захвата цели PvP (KeyCmbLock)", "Фиксирует или сбрасывает цель под курсором")
         addToggle(tl, "CmbAutoClosest", "Авто-захват ближайшей", { "Combat", "AutoClosest" },
             "Автоматически выбирает и обновляет цель ближе всего к курсору в радиусе FOV.")
         tl:AddDropdown("CmbTargetPlayer", {
             Text = "Цель вручную",
-            Values = { "Авто / По бинду (H)" },
-            Default = "Авто / По бинду (H)",
+            Values = { "Авто / По бинду" },
+            Default = "Авто / По бинду",
             Tooltip = "Позволяет зафиксировать конкретного игрока на сервере для Strafe / LookAt / Melee.",
             Callback = function(v) Combat.setTargetByName(v) end,
         })
@@ -24352,11 +24354,11 @@ do
                 "Максимальная дистанция привязки (0 = без лимита).")
         end)
         addToggle(tl, "CmbMeleeTP", "Ближний бой: TP за спину", { "Combat", "MeleeBackTP" },
-            "Телепортируется за спину цели и активирует текущее оружие в руках (меч/нож/кулаки). Бинд — K.")
+            "Телепортируется за спину цели и активирует текущее оружие в руках (меч/нож/кулаки).")
         tl:AddLabel("Клавиша Melee Back-TP"):AddKeyPicker("KeyCmbMelee", {
-            Default = "K", Mode = "Toggle", NoUI = true, Text = "Melee Back-TP",
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Melee Back-TP",
         })
-        regSearch("Клавиша Melee Back-TP (KeyCmbMelee)", "Вкл/выкл телепорта за спину для ближнего боя (по умолчанию K)")
+        regSearch("Клавиша Melee Back-TP (KeyCmbMelee)", "Вкл/выкл телепорта за спину для ближнего боя")
         withDep(tl, "CmbMeleeTP", true, function(d)
             addSlider(d, "CmbMeleeDist", "Дистанция за спиной", { "Combat", "MeleeDistance" }, 1, 15, 1,
                 "Дистанция TP за спиной врага.")
@@ -24524,11 +24526,11 @@ do
         CUR_GROUP = "Desync и Strafe (Anti-Aim)"
         local ds = Tabs.Aimbot:AddRightGroupbox("Desync и Strafe (Anti-Aim)")
         addToggle(ds, "CmbDesyncOn", "Включить Desync (Anti-Aim)", { "Combat", "DesyncEnabled" },
-            "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере, сбивая вражеские читы. Бинд — V.")
+            "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере, сбивая вражеские читы.")
         ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyCmbDesync", {
-            Default = "V", Mode = "Toggle", NoUI = true, Text = "Desync AA",
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Desync AA",
         })
-        regSearch("Клавиша Desync (KeyCmbDesync)", "Быстрое переключение Anti-Aim (по умолчанию V)")
+        regSearch("Клавиша Desync (KeyCmbDesync)", "Быстрое переключение Anti-Aim")
         withDep(ds, "CmbDesyncOn", true, function(d)
             addDropdown(d, "CmbDesyncMode", "Режим Desync", { "Combat", "DesyncMode" },
                 { "Void", "Spam Void", "Chaos", "Epilepsy", "Underground", "Custom" },
@@ -24558,11 +24560,11 @@ do
                 "Сколько секунд держать защиту после попадания по вам.")
         end)
         addToggle(ds, "CmbStrafeOn", "Включить Target Strafe", { "Combat", "StrafeEnabled" },
-            "Движение/орбита вокруг захваченной цели с обходом попаданий. Бинд — J.")
+            "Движение/орбита вокруг захваченной цели с обходом попаданий.")
         ds:AddLabel("Клавиша Strafe"):AddKeyPicker("KeyCmbStrafe", {
-            Default = "J", Mode = "Toggle", NoUI = true, Text = "Target Strafe",
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Target Strafe",
         })
-        regSearch("Клавиша Target Strafe (KeyCmbStrafe)", "Вкл/выкл орбиты вокруг цели (по умолчанию J)")
+        regSearch("Клавиша Target Strafe (KeyCmbStrafe)", "Вкл/выкл орбиты вокруг цели")
         withDep(ds, "CmbStrafeOn", true, function(d)
             addDropdown(d, "CmbStrafeMode", "Режим стрейфа", { "Combat", "StrafeMode" },
                 { "Orbit", "Random", "Void Shoot" },
@@ -24592,7 +24594,7 @@ do
         end)
     end
 
-    local initList = { "Авто / По бинду (H)" }
+    local initList = { "Авто / По бинду" }
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP then tinsert(initList, plr.Name) end
     end
@@ -24700,7 +24702,7 @@ do
     do
         local g = Tabs.ESP:AddLeftGroupbox("ВХ игроков (ESP)")
         addToggle(g, "EspOn", "Включить ВХ", { "ESP", "Enabled" },
-            "Главный переключатель подсветки игроков. Горячая клавиша настраивается в «Настройки UI → Горячие клавиши» (по умолчанию F1).")
+            "Главный переключатель подсветки игроков. Горячую клавишу можно назначить в «Настройки UI → Горячие клавиши».")
         addToggle(g, "EspUnlimDist", "Без лимита дистанции", { "ESP", "UnlimitedDistance" },
             "Убирает ограничение дальности прорисовки ВХ (учтите: на картах со StreamingEnabled сам сервер выгружает далёких игроков).")
         withDep(g, "EspUnlimDist", false, function(d)
@@ -24724,7 +24726,7 @@ do
                 end
             end)
         addDropdown(g, "BoxType", "Тип рамки", { "ESP", "BoxType" }, { "2D", "Corner", "3D Corner", "3D" },
-            "Форма рамки вокруг игрока: 2D — прямоугольник, Corner — 2D-уголки, 3D Corner — объёмные 3D-уголки, 3D — полный куб. Клавиша переключения: F2.")
+            "Форма рамки вокруг игрока: 2D — прямоугольник, Corner — 2D-уголки, 3D Corner — объёмные 3D-уголки, 3D — полный куб.")
         addDropdown(g, "BoxFit", "Подгонка рамки", { "ESP", "BoxFit" }, { "Fixed", "Dynamic" },
             "Fixed — быстрая рамка по фиксированным габаритам, Dynamic — точный обхват всех частей тела в каждом кадре.")
         addSlider(g, "BoxThick", "Толщина рамки", { "ESP", "BoxThickness" }, 1, 6, 0,
@@ -24896,7 +24898,7 @@ do
         CUR_GROUP = "Скелет, Трейсеры и Чамсы"
         local ln = Tabs.ESP:AddRightGroupbox("Скелет, Трейсеры и Чамсы")
         addToggle(ln, "ShowSk", "Скелет", { "ESP", "Skeleton" },
-            "Рисует кости персонажа (R6 и R15). Горячая клавиша настраивается в «Настройки UI» (по умолчанию F3).")
+            "Рисует кости персонажа (R6 и R15). Горячую клавишу можно назначить в «Настройки UI».")
         withDep(ln, "ShowSk", true, function(d)
             addToggle(d, "SkOutline", "Обводка скелета", { "ESP", "SkeletonOutline" },
                 "Чёрный контур вокруг линий скелета для контраста (немного нагружает Drawing).")
@@ -24954,7 +24956,7 @@ do
         CUR_GROUP = "Мини-радар (2D)"
         local rd = Tabs.ESP:AddRightGroupbox("Мини-радар (2D)")
         addToggle(rd, "RadarOn", "Включить радар", { "Radar", "Enabled" },
-            "Включает 2D мини-карту с позициями игроков вокруг вас. Горячая клавиша настраивается в «Настройки UI» (по умолчанию F4).")
+            "Включает 2D мини-карту с позициями игроков вокруг вас. Горячую клавишу можно назначить в «Настройки UI».")
         withDep(rd, "RadarOn", true, function(d)
             addDropdown(d, "RadarPos", "Угол экрана", { "Radar", "Position" },
                 { "TopLeft", "TopRight", "BottomLeft", "BottomRight" },
@@ -25573,7 +25575,7 @@ do
     CUR_GROUP = "Камера от 3-го лица"
     local tp = Tabs.World:AddRightGroupbox("Камера от 3-го лица")
     addToggle(tp, "TpOn", "Включить 3-е лицо", { "ThirdPerson", "Enabled" },
-        "Отдаляет камеру за спину персонажа даже в играх от 1-го лица. Горячая клавиша настраивается в «Настройки UI» (по умолчанию F5).")
+        "Отдаляет камеру за спину персонажа даже в играх от 1-го лица. Горячую клавишу можно назначить в «Настройки UI».")
     withDep(tp, "TpOn", true, function(d)
         addSlider(d, "TpDist", "Дистанция", { "ThirdPerson", "Distance" }, 2, 26, 0,
             "На сколько стадов камера отодвигается от персонажа.")
@@ -25633,11 +25635,11 @@ do
     CUR_TAB, CUR_GROUP = "Мувмент", "Полёт и Ноуклип"
     local fl = Tabs.Movement:AddLeftGroupbox("Полёт и Ноуклип")
     addToggle(fl, "MovFlyOn", "Включить полёт (Fly)", { "Movement", "FlyEnabled" },
-        "Свободный полёт в сторону камеры (WASD + Space/E вверх + Ctrl/Q вниз). Горячая клавиша — Z.")
+        "Свободный полёт в сторону камеры (WASD + Space/E вверх + Ctrl/Q вниз).")
     fl:AddLabel("Клавиша полёта"):AddKeyPicker("KeyFly", {
-        Default = "Z", Mode = "Toggle", NoUI = true, Text = "Полёт (Fly)",
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Полёт (Fly)",
     })
-    regSearch("Клавиша полёта (KeyFly)", "Быстрое переключение полёта (по умолчанию Z)")
+    regSearch("Клавиша полёта (KeyFly)", "Быстрое переключение полёта")
     withDep(fl, "MovFlyOn", true, function(d)
         addDropdown(d, "MovFlyMode", "Режим полёта", { "Movement", "FlyMode" },
             { "Физика (Velocity)", "Стелс (Без PlatformStand)", "CFrame (Обход)" },
@@ -25656,11 +25658,11 @@ do
             "Отключает коллизию персонажа во время полёта, чтобы свободно проходить сквозь стены.")
     end)
     addToggle(fl, "MovNoClipOn", "NoClip (Сквозь стены)", { "Movement", "NoClip" },
-        "Позволяет проходить сквозь стены и объекты при обычной ходьбе. Горячая клавиша — N.")
+        "Позволяет проходить сквозь стены и объекты при обычной ходьбе.")
     fl:AddLabel("Клавиша NoClip"):AddKeyPicker("KeyNoClip", {
-        Default = "N", Mode = "Toggle", NoUI = true, Text = "NoClip",
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "NoClip",
     })
-    regSearch("Клавиша NoClip (KeyNoClip)", "Быстрое переключение NoClip (по умолчанию N)")
+    regSearch("Клавиша NoClip (KeyNoClip)", "Быстрое переключение NoClip")
 
     CUR_GROUP = "Скорость (SpeedHack)"
     local sp = Tabs.Movement:AddLeftGroupbox("Скорость (SpeedHack)")
@@ -25708,11 +25710,11 @@ do
     CUR_GROUP = "Доп. мувмент (Dash / TP / Защита)"
     local mv = Tabs.Movement:AddLeftGroupbox("Доп. мувмент (Dash / TP / Защита)")
     addToggle(mv, "MovDashOn", "Рывок (Dash)", { "Movement", "DashEnabled" },
-        "Быстрый направленный рывок вперёд, по WASD или по камере в 3D (бинд — C).")
+        "Быстрый направленный рывок вперёд, по WASD или по камере в 3D (назначьте удобную клавишу ниже).")
     mv:AddLabel("Клавиша рывка"):AddKeyPicker("KeyDash", {
-        Default = "C", Mode = "Toggle", NoUI = true, Text = "Рывок (Dash)",
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Рывок (Dash)",
     })
-    regSearch("Клавиша рывка (KeyDash)", "Выполняет Dash при нажатии клавиши (по умолчанию C)")
+    regSearch("Клавиша рывка (KeyDash)", "Выполняет Dash при нажатии назначенной клавиши")
     withDep(mv, "MovDashOn", true, function(d)
         addDropdown(d, "MovDashMode", "Направление рывка", { "Movement", "DashMode" },
             { "По WASD", "По камере (3D / Воздух)" },
@@ -25726,12 +25728,12 @@ do
         "Телепортирует персонажа к поверхности под курсором с безопасным отступом от потолков и стен.")
     withDep(mv, "MovClickTPOn", true, function(d)
         addDropdown(d, "MovClickTPMode", "Активация Click TP", { "Movement", "ClickTPMode" },
-            { "По клавише (T)", "Ctrl + ЛКМ" },
-            "По клавише — срабатывает по бинду; Ctrl + ЛКМ — телепорт по клику мыши с зажатым Ctrl.")
+            { "По клавише", "Ctrl + ЛКМ" },
+            "По клавише — срабатывает по назначенному бинду; Ctrl + ЛКМ — телепорт по клику мыши с зажатым Ctrl.")
         d:AddLabel("Клавиша Click TP"):AddKeyPicker("KeyClickTP", {
-            Default = "T", Mode = "Toggle", NoUI = true, Text = "Click TP",
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Click TP",
         })
-        regSearch("Клавиша Click TP (KeyClickTP)", "Телепорт в точку курсора (по умолчанию T)")
+        regSearch("Клавиша Click TP (KeyClickTP)", "Телепорт в точку курсора по назначенной клавише")
     end)
     addToggle(mv, "MovSpiderOn", "Spider (Лазанье по стенам)", { "Movement", "SpiderEnabled" },
         "Забирается вверх по стенам в любом направлении (боком/вперёд) и мягко перепрыгивает край сверху.")
@@ -25823,9 +25825,9 @@ do
     addToggle(vh, "MovVehSpeedOn", "Спидхак на транспорте (Обход)", { "Movement", "VehSpeedEnabled" },
         "Ищет ближайший свободный транспорт, сажает персонажа и ускоряет сам транспорт вместо игрока — античиты на скорость бега почти всегда игнорируют транспорт.")
     vh:AddLabel("Клавиша спидхака авто"):AddKeyPicker("KeyVehSpeed", {
-        Default = "B", Mode = "Toggle", NoUI = true, Text = "Vehicle Speed",
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Vehicle Speed",
     })
-    regSearch("Клавиша спидхака авто (KeyVehSpeed)", "Включает или выключает спидхак на транспорте (по умолчанию B)")
+    regSearch("Клавиша спидхака авто (KeyVehSpeed)", "Включает или выключает спидхак на транспорте")
     withDep(vh, "MovVehSpeedOn", true, function(d)
         addDropdown(d, "MovVehMode", "Режим ускорения", { "Movement", "VehMode" },
             { "Умный (Velocity + Seat)", "Pulse (Обход интервалов)", "Параметры Seat (Легит)", "Velocity (Физика)", "CFrame (Все транспорты)" },
@@ -25835,11 +25837,11 @@ do
     end)
 
     addToggle(vh, "MovVehFlyOn", "Полёт на транспорте (Vehicle Fly)", { "Movement", "VehFlyEnabled" },
-        "Свободный 3D-полёт на машине/лодке/любом сиденье (WASD + Space/E вверх + Ctrl/Q вниз) с обходом античитов и стабилизацией корпуса. Горячая клавиша — G.")
+        "Свободный 3D-полёт на машине/лодке/любом сиденье (WASD + Space/E вверх + Ctrl/Q вниз) с обходом античитов и стабилизацией корпуса.")
     vh:AddLabel("Клавиша полёта авто"):AddKeyPicker("KeyVehFly", {
-        Default = "G", Mode = "Toggle", NoUI = true, Text = "Vehicle Fly",
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Vehicle Fly",
     })
-    regSearch("Клавиша полёта авто (KeyVehFly)", "Включает или выключает полёт на транспорте (по умолчанию G)")
+    regSearch("Клавиша полёта авто (KeyVehFly)", "Включает или выключает полёт на транспорте")
     withDep(vh, "MovVehFlyOn", true, function(d)
         addDropdown(d, "MovVehFlyMode", "Режим полёта авто", { "Movement", "VehFlyMode" },
             { "Умный (Velocity + Bypass)", "Pulse (Обход интервалов)", "CFrame (Обход физики)" },
@@ -25899,17 +25901,17 @@ do
         ["Общее и быстрый старт"] = table.concat({
             "glupost hub — универсальный клиентский хаб с логичной сортировкой по 9 вкладкам.",
             "",
-            "• При запуске все функции выключены по умолчанию — включите только то, что нужно сейчас (или нажмите F1 для ВХ).",
+            "• При запуске все функции и горячие клавиши выключены по умолчанию (None) — ничего не мешает в игре и включается вручную.",
             "• Дополнительные настройки каждого модуля скрыты и раскрываются автоматически при его включении.",
-            "• В верхней панели меню есть быстрый поиск по настройкам, кнопка «Превью» (живой предпросмотр ВХ справа) и выбор темы в «Настройки UI».",
-            "• Скрыть или открыть меню: клавиша X (меняется в «Настройки UI»).",
+            "• В верхней панели меню есть быстрый поиск по настройкам (Ctrl+F), кнопка «Превью» (живой предпросмотр ВХ справа) и выбор темы в «Настройки UI».",
+            "• Скрыть или открыть меню: кнопка «×» и мини-кнопка на экране, либо назначьте клавишу меню в «Настройки UI».",
             "• Сбросить все включённые функции в 1 клик: кнопка «Выключить всё» в «Настройки UI».",
         }, "\n"),
         ["Аим и PvP (Aimbot, Silent, Magic Bullet)"] = table.concat({
-            "• Основной Аимбот и TriggerBot (F): наведение мышью/камерой, FOV, TriggerBot автовыстрел по наведению, проверка стен и LockCenter.",
+            "• Основной Аимбот и TriggerBot: наведение мышью/камерой, FOV, TriggerBot автовыстрел по наведению, проверка стен и LockCenter.",
             "• Улучшенный Magic Bullet и Hitbox Expander: безопасный отступ за пределами хитбокса, мульти-кость (Head/Torso/HRP), расширение реальных хитбоксов врагов и режим 360° по всей карте.",
             "• Предикт и Гуманизация: Авто/Ручной предикт, скорость пули, Drop Comp, резолвер, плавность, джиттер, дрейф и микро-паузы.",
-            "• PvP и Anti-Aim: Target Lock (H), LookAt, Glue, Melee Back-TP (K), CFrame Desync (V), SpinBot / Jitter Yaw и Target Strafe (J).",
+            "• PvP и Anti-Aim: Target Lock, LookAt, Glue, Melee Back-TP, CFrame Desync, SpinBot / Jitter Yaw и Target Strafe.",
         }, "\n"),
         ["Оружие (No Recoil / No Spread / Rapid / Ammo)"] = table.concat({
             "• Отдача и Разброс: комбинирует патч таблиц/конфигов с анти-отдачей камеры и выравниванием лучей NoSpread.",
@@ -25917,15 +25919,15 @@ do
             "• Rapid Fire и Авто-огонь: переводит полуавтомат в Auto, ускоряет темп (до x15), анимации, авто-клик при зажатии и отдельный AutoFire для Аимбота/Silent.",
         }, "\n"),
         ["Мувмент, BunnyHop и Транспорт"] = table.concat({
-            "• Полёт (Z), NoClip (N) и Защита персонажа: Anti-Fling, Anti-Ragdoll, Anti-Sit, Anti-AFK, Auto-Respawn + TP назад и No Fall Damage.",
+            "• Полёт, NoClip и Защита персонажа: Anti-Fling, Anti-Ragdoll, Anti-Sit, Anti-AFK, Auto-Respawn + TP назад и No Fall Damage.",
             "• SpeedHack и обход АЧ: Pulse, Safe +35%, LowHop, Velocity, CFrame, TP SpeedHack, NoSlowdown и Anti-Rubberband.",
-            "• Транспорт (Обход АЧ): авто-посадка в ближайший транспорт, спидхак (B), 3D-полёт на машине (G), ноуклип транспорта, анти-откат и анти-переворот.",
+            "• Транспорт (Обход АЧ): авто-посадка в ближайший транспорт, спидхак, 3D-полёт на машине, ноуклип транспорта, анти-откат и анти-переворот.",
             "• CS BunnyHop: точные прыжки на 1-й кадр приземления, автострейфы (Mouse Turn / Зигзаг) и Edge Jump без накрутки скорости.",
         }, "\n"),
         ["ВХ, Объекты, Радар и Угрозы"] = table.concat({
-            "• ВХ игроков (F1) и Whitelist: рамки 2D/Corner/3D (F2), скелет (F3), чамсы Highlight, Priority-угроза, HP-шлейф, и защита друзей [FRIEND].",
+            "• ВХ игроков и Whitelist: рамки 2D/Corner/3D, скелет, чамсы Highlight, Priority-угроза, HP-шлейф и защита друзей [FRIEND].",
             "• Поиск объектов (Object ESP): подсветка сундуков, монет, ключей, дверей и др. с быстрыми фильтрами в 1 клик.",
-            "• Мини-радар 2D (F4) и Угрозы: звуковой радар приближения (с 3D-звуком), дуга «Смотрит на вас», кольца шагов и уведомления входа/выхода.",
+            "• Мини-радар 2D и Угрозы: звуковой радар приближения (с 3D-звуком), дуга «Смотрит на вас», кольца шагов и уведомления входа/выхода.",
         }, "\n"),
         ["Персонаж FX (Sandevistan / Стекло / Аниме)"] = table.concat({
             "• Жидкое стекло (Self Chams), шлейф Sandevistan (Shunpo, векторная нить), энергетические ленты, аниме-крылья и 9 хвостов.",
@@ -25936,15 +25938,14 @@ do
             "• Виньетка низкого HP и вспышка убийства, 8 стилей кастомного прицела с реакцией на цель + Хитмаркер и 3D-вспышка.",
         }, "\n"),
         ["Мир и Камера (3-е лицо / Погода / FOV)"] = table.concat({
-            "• Камера от 3-го лица (F5): зум колесом мыши, сдвиги из-за плеча, отображение тела и обход форс-камеры игры.",
+            "• Камера от 3-го лица: зум колесом мыши, сдвиги из-за плеча, отображение тела и обход форс-камеры игры.",
             "• Освещение и Оптимизация: Fullbright, No Fog, No Shadows, No Blur/Effects, пресеты неба, погода, PBR-шейдеры и обратимый FPS Booster (Soft/High/Potato).",
             "• Угол обзора (свой и динамический Speed FOV), цветокоррекция и Bloom.",
         }, "\n"),
         ["Горячие клавиши и пресеты"] = table.concat({
-            "• X — открыть / скрыть меню | Список игроков, Боевые пресеты (HvH / Silent / Legit) и Rejoin / Server Hop находятся в «Настройки UI».",
-            "• F1 — ВХ | F2 — тип рамки | F3 — скелет | F4 — радар | F5 — 3-е лицо | F — TriggerBot",
-            "• Z — полёт | N — NoClip | C — Dash | T — Click TP | B — авто-спид | G — полёт авто",
-            "• H — Target Lock | V — Desync AA | J — Strafe | K — Melee Back-TP | E — Silent Aim | LeftShift — Aimbot",
+            "• По умолчанию все бинды отключены (None) — назначьте любые удобные клавиши прямо рядом с нужным модулем или в «Настройки UI → Горячие клавиши».",
+            "• Нажмите на кнопку бинда и затем нужную клавишу для назначения, либо Escape для сброса обратно в None.",
+            "• Список игроков, Боевые пресеты (HvH / Silent / Legit) и Rejoin / Server Hop находятся в «Настройки UI».",
         }, "\n"),
         ["Советы по FPS"] = table.concat({
             "1. Во вкладке «Мир и Камера» включите «FPS Booster» (Сильный или Potato — всё обратимо).",
@@ -26067,9 +26068,9 @@ do
     CUR_TAB, CUR_GROUP = "Настройки UI", "Управление меню"
     local ui = Tabs.UI:AddLeftGroupbox("Управление меню")
     ui:AddLabel("Клавиша меню"):AddKeyPicker("MenuKey", {
-        Default = "X", Mode = "Toggle", NoUI = true, Text = "Клавиша меню",
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Клавиша меню",
     })
-    regSearch("Клавиша открытия меню", "X — скрыть или открыть окно меню")
+    regSearch("Клавиша открытия меню", "Назначьте клавишу, чтобы скрывать или открывать окно меню (по умолчанию выключена — None)")
     addToggle(ui, "UiPlexusOn", "Эффекты фона окна", { "UI", "Plexus" },
         "Анимированные частицы и сетка на фоне окна меню (работают только при открытом меню).")
     addDropdown(ui, "UiBgFxMode", "Режим эффекта фона", { "UI", "BgFxMode" }, { "Смешанный", "Сетка (Plexus)", "Искры Эрис" },
@@ -26174,16 +26175,24 @@ do
         end,
     })
     regSearch("Выгрузить скрипт", "Полная остановка и выгрузка хаба")
-    if Options.MenuKey then Library.ToggleKeybind = Options.MenuKey end
+    if Options.MenuKey then
+        Library.ToggleKeybind = Options.MenuKey
+        Options.MenuKey:OnChanged(function(v)
+            if Window and Window._keyHintLbl and Window._keyHintLbl.Parent then
+                Window._keyHintLbl.Text = (v == "" or v == "None") and "" or ("[" .. v .. "]")
+            end
+            if Window and Window.SyncMiniButton then Window:SyncMiniButton() end
+        end)
+    end
 
     CUR_GROUP = "Горячие клавиши"
     local kb = Tabs.UI:AddLeftGroupbox("Горячие клавиши")
-    kb:AddLabel("ВХ (ESP)"):AddKeyPicker("KeyESP", { Default = "F1", Mode = "Toggle", NoUI = true, Text = "ВХ (ESP)" })
-    kb:AddLabel("Тип рамки"):AddKeyPicker("KeyBox", { Default = "F2", Mode = "Toggle", NoUI = true, Text = "Тип рамки" })
-    kb:AddLabel("Скелет"):AddKeyPicker("KeySkel", { Default = "F3", Mode = "Toggle", NoUI = true, Text = "Скелет" })
-    kb:AddLabel("Мини-радар"):AddKeyPicker("KeyRadar", { Default = "F4", Mode = "Toggle", NoUI = true, Text = "Мини-радар" })
-    kb:AddLabel("3-е лицо"):AddKeyPicker("KeyTP", { Default = "F5", Mode = "Toggle", NoUI = true, Text = "3-е лицо" })
-    regSearch("Горячие клавиши (F1-F5)", "Бинды ВХ, рамки, скелета, радара и 3-го лица")
+    kb:AddLabel("ВХ (ESP)"):AddKeyPicker("KeyESP", { Default = "None", Mode = "Toggle", NoUI = true, Text = "ВХ (ESP)" })
+    kb:AddLabel("Тип рамки"):AddKeyPicker("KeyBox", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Тип рамки" })
+    kb:AddLabel("Скелет"):AddKeyPicker("KeySkel", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Скелет" })
+    kb:AddLabel("Мини-радар"):AddKeyPicker("KeyRadar", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Мини-радар" })
+    kb:AddLabel("3-е лицо"):AddKeyPicker("KeyTP", { Default = "None", Mode = "Toggle", NoUI = true, Text = "3-е лицо" })
+    regSearch("Горячие клавиши", "Бинды ВХ, рамки, скелета, радара и 3-го лица (по умолчанию None)")
 
     local function applyStylePreset(name, patch)
         local root = cfg()
@@ -26838,7 +26847,7 @@ do
     if type(p.Movement.DashPower) ~= "number" then p.Movement.DashPower = 68 end
     if type(p.Movement.DashCooldown) ~= "number" then p.Movement.DashCooldown = 0.8 end
     if p.Movement.ClickTPEnabled == nil then p.Movement.ClickTPEnabled = false end
-    if not p.Movement.ClickTPMode or p.Movement.ClickTPMode == "" then p.Movement.ClickTPMode = "По клавише (T)" end
+    if not p.Movement.ClickTPMode or p.Movement.ClickTPMode == "" or p.Movement.ClickTPMode == "По клавише (T)" then p.Movement.ClickTPMode = "По клавише" end
     if p.Movement.SpiderEnabled == nil then p.Movement.SpiderEnabled = false end
     if type(p.Movement.SpiderSpeed) ~= "number" then p.Movement.SpiderSpeed = 32 end
     if p.Movement.AntiVoid == nil then p.Movement.AntiVoid = false end
@@ -27001,7 +27010,7 @@ Conns.playerAdded = Players.PlayerAdded:Connect(function(plr)
     setupPlayer(plr)
     if Options then
         if Options.CmbTargetPlayer and Options.CmbTargetPlayer.SetValues then
-            local lst = { "Авто / По бинду (H)" }
+            local lst = { "Авто / По бинду" }
             for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then tinsert(lst, p.Name) end end
             pcall(function() Options.CmbTargetPlayer:SetValues(lst) end)
         end
@@ -27024,12 +27033,12 @@ Conns.playerRemoving = Players.PlayerRemoving:Connect(function(plr)
     end
     if Options then
         if Options.CmbTargetPlayer and Options.CmbTargetPlayer.SetValues then
-            local lst = { "Авто / По бинду (H)" }
+            local lst = { "Авто / По бинду" }
             for _, p in ipairs(Players:GetPlayers()) do if p ~= LP and p ~= plr then tinsert(lst, p.Name) end end
             pcall(function()
                 Options.CmbTargetPlayer:SetValues(lst)
                 if Options.CmbTargetPlayer.Value == plr.Name then
-                    Options.CmbTargetPlayer:SetValue("Авто / По бинду (H)")
+                    Options.CmbTargetPlayer:SetValue("Авто / По бинду")
                 end
             end)
         end
@@ -27066,17 +27075,17 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
     if UIS:GetFocusedTextBox() or (Library and Library._listeningKey) then return end
     Movement.onInputBegan(input)
     if cfg().Aimbot.Enabled and cfg().Aimbot.KeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) then
-        if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeyAim", "LeftShift") then
+        if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeyAim", "None") then
             Aimbot.toggleState()
         end
     end
     if cfg().Aimbot.SilentAim and cfg().Aimbot.SilentKeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) then
-        if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeySilent", "E") then
+        if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeySilent", "None") then
             Aimbot.toggleSilentState()
         end
     end
     if cfg().Aimbot.TriggerEnabled and cfg().Aimbot.TriggerKeyMode == "Переключение (Toggle)" and not (Library and Library._window and Library._window._visible) then
-        if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeyTrigger", "F") then
+        if (not gp or input.UserInputType ~= Enum.UserInputType.MouseButton1) and matchesBind(input, "KeyTrigger", "None") then
             Aimbot.toggleTriggerState()
         end
     end
@@ -27093,28 +27102,28 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
             end
         end
     end
-    if matchesBind(input, "MenuKey", "X") then return end
-    if matchesBind(input, "KeyESP", "F1") then
+    if matchesBind(input, "MenuKey", "None") then return end
+    if matchesBind(input, "KeyESP", "None") then
         cfg().ESP.Enabled = not cfg().ESP.Enabled safeSet("EspOn", cfg().ESP.Enabled)
-    elseif matchesBind(input, "KeyBox", "F2") then
+    elseif matchesBind(input, "KeyBox", "None") then
         local t = { "2D", "Corner", "3D Corner", "3D" }
         local i = (table.find(t, cfg().ESP.BoxType) or 1) % 4 + 1
         cfg().ESP.BoxType = t[i] safeSet("BoxType", t[i])
-    elseif matchesBind(input, "KeySkel", "F3") then
+    elseif matchesBind(input, "KeySkel", "None") then
         cfg().ESP.Skeleton = not cfg().ESP.Skeleton safeSet("ShowSk", cfg().ESP.Skeleton)
-    elseif matchesBind(input, "KeyRadar", "F4") then
+    elseif matchesBind(input, "KeyRadar", "None") then
         cfg().Radar.Enabled = not cfg().Radar.Enabled safeSet("RadarOn", cfg().Radar.Enabled)
-    elseif matchesBind(input, "KeyTP", "F5") then
+    elseif matchesBind(input, "KeyTP", "None") then
         cfg().ThirdPerson.Enabled = not cfg().ThirdPerson.Enabled safeSet("TpOn", cfg().ThirdPerson.Enabled)
-    elseif matchesBind(input, "KeyFly", "Z") then
+    elseif matchesBind(input, "KeyFly", "None") then
         local m = cfg().Movement
         m.FlyEnabled = not m.FlyEnabled
         safeSet("MovFlyOn", m.FlyEnabled)
-    elseif matchesBind(input, "KeyVehSpeed", "B") then
+    elseif matchesBind(input, "KeyVehSpeed", "None") then
         local m = cfg().Movement
         m.VehSpeedEnabled = not m.VehSpeedEnabled
         safeSet("MovVehSpeedOn", m.VehSpeedEnabled)
-    elseif matchesBind(input, "KeyVehFly", "G") then
+    elseif matchesBind(input, "KeyVehFly", "None") then
         local m = cfg().Movement
         m.VehFlyEnabled = not m.VehFlyEnabled
         safeSet("MovVehFlyOn", m.VehFlyEnabled)
@@ -27122,27 +27131,27 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local m = cfg().Movement
         m.VehNoClip = not m.VehNoClip
         safeSet("MovVehNoClipOn", m.VehNoClip)
-    elseif matchesBind(input, "KeyNoClip", "N") then
+    elseif matchesBind(input, "KeyNoClip", "None") then
         local m = cfg().Movement
         m.NoClip = not m.NoClip
         safeSet("MovNoClipOn", m.NoClip)
-    elseif matchesBind(input, "KeyDash", "C") then
+    elseif matchesBind(input, "KeyDash", "None") then
         Movement.triggerDash()
-    elseif matchesBind(input, "KeyCmbLock", "H") then
+    elseif matchesBind(input, "KeyCmbLock", "None") then
         Combat.toggleLock()
-    elseif matchesBind(input, "KeyCmbDesync", "V") then
+    elseif matchesBind(input, "KeyCmbDesync", "None") then
         local cm = cfg().Combat
         cm.DesyncEnabled = not cm.DesyncEnabled
         safeSet("CmbDesyncOn", cm.DesyncEnabled)
-    elseif matchesBind(input, "KeyCmbStrafe", "J") then
+    elseif matchesBind(input, "KeyCmbStrafe", "None") then
         local cm = cfg().Combat
         cm.StrafeEnabled = not cm.StrafeEnabled
         safeSet("CmbStrafeOn", cm.StrafeEnabled)
-    elseif matchesBind(input, "KeyCmbMelee", "K") then
+    elseif matchesBind(input, "KeyCmbMelee", "None") then
         local cm = cfg().Combat
         cm.MeleeBackTP = not cm.MeleeBackTP
         safeSet("CmbMeleeTP", cm.MeleeBackTP)
-    elseif cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "По клавише (T)" and matchesBind(input, "KeyClickTP", "T") then
+    elseif cfg().Movement.ClickTPEnabled and (cfg().Movement.ClickTPMode == "По клавише" or cfg().Movement.ClickTPMode == "По клавише (T)") and matchesBind(input, "KeyClickTP", "None") then
         Movement.triggerClickTP()
     elseif input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "Ctrl + ЛКМ"
         and (UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
