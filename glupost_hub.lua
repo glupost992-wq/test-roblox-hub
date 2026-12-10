@@ -17076,13 +17076,26 @@ Library, SaveManager = (function()
         return LP and LP:FindFirstChildOfClass("PlayerGui")
     end
 
+    local guiParent = getGuiParent()
+    if guiParent then
+        for _, ch in ipairs(guiParent:GetChildren()) do
+            if ch:IsA("ScreenGui") then
+                local okAttr, isOld = pcall(function() return ch:GetAttribute("GlupostHubGui") end)
+                if okAttr and isOld == true then
+                    pcall(function() ch:Destroy() end)
+                end
+            end
+        end
+    end
+
     local sg = mk("ScreenGui", {
         Name = HttpSvc:GenerateGUID(false),
         ResetOnSpawn = false,
         IgnoreGuiInset = true,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
         DisplayOrder = 2147483640,
-    }, getGuiParent())
+    }, guiParent)
+    pcall(function() sg:SetAttribute("GlupostHubGui", true) end)
     lib.ScreenGui = sg
     getgenv_()._GlupostScreenGui = sg
 
@@ -22458,6 +22471,8 @@ local UiBg = (function()
     local chibiUrls = {}
     local chibiFetchFailedAt = 0
     local chibiLastShownAsset = nil
+    local chibiLastSourceKey = nil
+    local chibiReqGen = 0
     local chibiFrameCache, gifDecoding = {}, {}
 
     local function getCustomAssetFn()
@@ -22480,7 +22495,12 @@ local UiBg = (function()
 
     local function diskKeyFor(key)
         if type(key) == "string" and key:match("^eris:chibi") then
-            return "chibi_v3:" .. key
+            local idx = tonumber(key:match("^eris:chibi:(%d+)$"))
+            local resolvedUrl = idx and (chibiUrls[idx] or CHIBI_PRESETS[idx])
+            if resolvedUrl then
+                return "chibi_v4:" .. resolvedUrl
+            end
+            return "chibi_v4:" .. key
         elseif type(key) == "string" and key:match("^eris:") then
             return "eris_v2:" .. key
         end
@@ -23046,9 +23066,21 @@ local UiBg = (function()
                         return (a or 0) + (b or 0) * 256
                     end
 
+                    if isfile and delfile then
+                        pcall(function()
+                            if isfile(frameDir .. "/meta.txt") then delfile(frameDir .. "/meta.txt") end
+                            for fi = 1, 80 do
+                                local oldF = frameDir .. string.format("/f_%03d.png", fi)
+                                if not isfile(oldF) then break end
+                                delfile(oldF)
+                            end
+                        end)
+                    end
+
                     local lsdW, lsdH = u16(7), u16(9)
                     if lsdW < 1 or lsdH < 1 or lsdW > 1200 or lsdH > 1200 then return end
                     local packed = sbyte(gifBytes, 11) or 0
+                    local bgIdx = sbyte(gifBytes, 12) or 0
                     local gctFlag = band(packed, 128) ~= 0
                     local gctSize = lshift(1, band(packed, 7) + 1)
                     local pos = 14
@@ -23078,6 +23110,7 @@ local UiBg = (function()
                     local frames, delays, delayStrs = {}, {}, {}
                     local disposal, hasTrans, delayCs, transIdx = 0, false, 8, 0
                     local frameCount = 0
+                    local f1HasTrans = false
 
                     while pos <= len and frameCount < 64 do
                         local blk = sbyte(gifBytes, pos)
@@ -23276,6 +23309,14 @@ local UiBg = (function()
                                 end
 
                                 frameCount += 1
+                                if frameCount == 1 and hasTrans then
+                                    for pi = 1, nPix do
+                                        if canA[pi] == 0 then
+                                            f1HasTrans = true
+                                            break
+                                        end
+                                    end
+                                end
                                 local pngBytes = buildPngRGBA(outW, outH, scale, lsdW, canR, canG, canB, canA)
                                 local fPath = frameDir .. string.format("/f_%03d.png", frameCount)
                                 local okW = pcall(writefile, fPath, pngBytes)
@@ -23290,14 +23331,18 @@ local UiBg = (function()
                                     break
                                 end
 
-                                if disposal == 2 then
+                                if disposal == 2 or (disposal == 0 and f1HasTrans and ix == 0 and iy == 0 and iw == lsdW and ih == lsdH) then
+                                    local bgR, bgG, bgB, bgA = 0, 0, 0, 0
+                                    if disposal == 2 and (not hasTrans) and gctFlag and gctR[bgIdx + 1] then
+                                        bgR, bgG, bgB, bgA = gctR[bgIdx + 1] or 0, gctG[bgIdx + 1] or 0, gctB[bgIdx + 1] or 0, 255
+                                    end
                                     local maxY = math.min(lsdH - 1, iy + ih - 1)
                                     local maxX = math.min(lsdW - 1, ix + iw - 1)
                                     for cy = iy, maxY do
                                         local rowOff = cy * lsdW
                                         for cx = ix, maxX do
                                             local cp = rowOff + cx + 1
-                                            canR[cp], canG[cp], canB[cp], canA[cp] = 0, 0, 0, 0
+                                            canR[cp], canG[cp], canB[cp], canA[cp] = bgR, bgG, bgB, bgA
                                         end
                                     end
                                 elseif disposal == 3 and prevR then
@@ -23462,16 +23507,23 @@ local UiBg = (function()
         return normalizeNetUrl(cand)
     end
 
-    local function downloadChibiAsync(cacheKey, isChibiPool, chibiIdx)
+    local function downloadChibiAsync(cacheKey, isChibiPool, chibiIdx, reqGen)
         local failAt = urlFailed[cacheKey]
-        if urlPending[cacheKey] or (failAt and clock() - failAt < 10) then return end
+        if urlPending[cacheKey] then
+            if reqGen then urlPending[cacheKey] = reqGen end
+            return
+        end
+        if failAt and clock() - failAt < 10 then
+            if (not reqGen or reqGen == chibiReqGen) and Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
+            return
+        end
         local assetFn = getCustomAssetFn()
         if type(assetFn) ~= "function" or type(writefile) ~= "function" then
             urlFailed[cacheKey] = clock()
-            if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
+            if (not reqGen or reqGen == chibiReqGen) and Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
             return
         end
-        urlPending[cacheKey] = true
+        urlPending[cacheKey] = reqGen or true
         task.spawn(function()
             local body, ext = nil, nil
             local actualIdx, actualKey = chibiIdx, cacheKey
@@ -23520,25 +23572,29 @@ local UiBg = (function()
                 end
             end
 
+            local activeGen = urlPending[cacheKey]
             urlPending[cacheKey] = nil
+            local isCurrentReq = (type(activeGen) ~= "number") or (activeGen == chibiReqGen)
             if not ext then
                 urlFailed[cacheKey] = clock()
-                if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
+                if isCurrentReq and Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
                 return
             end
 
             if isChibiPool and actualKey ~= cacheKey then
                 local existing = findCachedChibiAsset(actualKey)
                 local cur = cfg().UI
-                if cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
+                if isCurrentReq and cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
                     cur.ChibiId = actualKey
                     UiBg._suppressChibiCb = true
                     safeSet("UiChibiId", actualKey)
                     UiBg._suppressChibiCb = false
                 end
                 if existing then
-                    if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
-                    pcall(UiBg.applyChibi)
+                    if isCurrentReq then
+                        if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
+                        pcall(UiBg.applyChibi)
+                    end
                     return
                 end
             end
@@ -23557,14 +23613,14 @@ local UiBg = (function()
                 urlAssetCache[actualKey] = assetId
                 local cur = cfg().UI
                 local curNorm = UiBg.normalizeChibiId(cur.ChibiId)
-                if cur.ChibiEris ~= false and curNorm == actualKey then
+                if isCurrentReq and cur.ChibiEris ~= false and curNorm == actualKey then
                     pcall(UiBg.applyChibi)
-                elseif Window and Window.SetChibiLoading then
+                elseif isCurrentReq and Window and Window.SetChibiLoading then
                     Window:SetChibiLoading(false)
                 end
             else
                 urlFailed[actualKey] = clock()
-                if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
+                if isCurrentReq and Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
             end
         end)
     end
@@ -23834,13 +23890,22 @@ local UiBg = (function()
         local enabled = (U and U.ChibiEris ~= false)
         Window:SetChibiVisible(enabled)
         if not enabled then
+            chibiReqGen += 1
             chibiLastShownAsset = nil
+            chibiLastSourceKey = nil
             if Window.SetChibiLoading then Window:SetChibiLoading(false) end
             Window:SetChibiImage(nil)
             return
         end
         if Window.SyncChibiStyle then Window:SyncChibiStyle() end
         local source, isUrl = UiBg.normalizeChibiId(U and U.ChibiId or "eris:chibi")
+        if source ~= chibiLastSourceKey then
+            chibiReqGen += 1
+            chibiLastSourceKey = source
+            chibiLastShownAsset = nil
+            Window:SetChibiImage(nil)
+        end
+        local reqGen = chibiReqGen
         local asset = nil
         if source then
             if isUrl then
@@ -23848,7 +23913,7 @@ local UiBg = (function()
                 if not asset then
                     local chibiNum = tonumber(source:match("^eris:chibi:(%d+)$"))
                     if Window.SetChibiLoading then Window:SetChibiLoading(true) end
-                    downloadChibiAsync(source, chibiNum ~= nil, chibiNum or 1)
+                    downloadChibiAsync(source, chibiNum ~= nil, chibiNum or 1, reqGen)
                 end
             else
                 asset = source
@@ -24032,7 +24097,8 @@ local UiBg = (function()
         safeDestroy(bgSizeConn); bgSizeConn = nil
         if bgLayer then pcall(function() bgLayer:Destroy() end) bgLayer = nil end
         bgImg, bgWash, bgWashGrad = nil, nil, nil
-        lastShownAsset, lastTargetTransp, lastSourceKey, chibiLastShownAsset = nil, nil, nil, nil
+        lastShownAsset, lastTargetTransp, lastSourceKey, chibiLastShownAsset, chibiLastSourceKey = nil, nil, nil, nil, nil
+        chibiReqGen += 1
         mainFrameRef, screenGuiRef = nil, nil
     end
     return UiBg
