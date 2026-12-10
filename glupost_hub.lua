@@ -9526,6 +9526,7 @@ local Aimbot = (function()
         warnedUnsupported = false,
         target = nil,
         targetChar = nil,
+        aimLocalOffset = nil,
         cam = nil,
         camPos = v3(0, 0, 0),
         camLook = v3(0, 0, -1),
@@ -11113,14 +11114,12 @@ local Aimbot = (function()
         return isKeyHeld(keyName, true)
     end
 
-    local function isAimVisible(cam, char, part, A)
-        if not A.WallCheck then return true end
-        local origin = cam.CFrame.Position
-        local delta = partPos(part) - origin
+    local function isSegmentVisibleToChar(origin, targetPos, char, smart)
+        local delta = targetPos - origin
         if delta.Magnitude < 0.01 then return true end
-        local smart = cfg().ESP.SmartVisCheck
+        local cam = silentState.cam or workspace.CurrentCamera
         tclear(visIgnore)
-        visIgnore[1] = cam
+        if cam then visIgnore[#visIgnore + 1] = cam end
         if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
         local myCustom = LP and getChar(LP)
         if myCustom and myCustom ~= (LP and LP.Character) then visIgnore[#visIgnore + 1] = myCustom end
@@ -11180,6 +11179,139 @@ local Aimbot = (function()
         return true
     end
 
+    local function isAimVisible(cam, char, part, A)
+        if not A.WallCheck then return true end
+        return isSegmentVisibleToChar(cam.CFrame.Position, partPos(part), char, cfg().ESP.SmartVisCheck)
+    end
+
+    local function boxSurfaceLocal(cf, hx, hy, hz, worldDir)
+        local ld = cf:VectorToObjectSpace(worldDir)
+        local m = max(abs(ld.X) / hx, abs(ld.Y) / hy, abs(ld.Z) / hz)
+        if m < 1e-5 then return v3(0, 0, 0) end
+        return v3(ld.X / m, ld.Y / m, ld.Z / m)
+    end
+
+    local function findBigHitboxPeekPoint(cam, char, part, A, center, fovRad, ignoreFov)
+        if not A._allowBigHitboxPeek then return nil, nil end
+        local sz = part.Size
+        if max(sz.X, sz.Y, sz.Z) < 1.95 then return nil, nil end
+        local cf = part.CFrame
+        local cPos = cf.Position
+        local camPos = cam.CFrame.Position
+        local deltaC = cPos - camPos
+        local distC = deltaC.Magnitude
+        if distC < 0.05 then return v3(0, 0, 0), 0 end
+
+        local halfDiag = 0.5 * sz.Magnitude
+        local scrC = cam:WorldToViewportPoint(cPos)
+        if scrC.Z < -halfDiag then return nil, nil end
+        if (not ignoreFov) and scrC.Z > 0.5 then
+            local vpH = cam.ViewportSize.Y
+            local tanHalf = math.tan(math.rad(clamp(cam.FieldOfView or 70, 10, 120) * 0.5))
+            local projRad = (halfDiag / max(0.5, scrC.Z)) * (vpH * 0.5 / max(0.05, tanHalf))
+            if (v2(scrC.X, scrC.Y) - center).Magnitude > (fovRad + projRad + 24) then
+                return nil, nil
+            end
+        end
+
+        local mX = min(0.06, sz.X * 0.03)
+        local mY = min(0.06, sz.Y * 0.03)
+        local mZ = min(0.06, sz.Z * 0.03)
+        local hx = max(0.02, sz.X * 0.5 - mX)
+        local hy = max(0.02, sz.Y * 0.5 - mY)
+        local hz = max(0.02, sz.Z * 0.5 - mZ)
+
+        local toTarget = deltaC / distC
+        local camR = safeUnit(toTarget:Cross(UP_AXIS), cam.CFrame.RightVector)
+        local camU = safeUnit(camR:Cross(toTarget), cam.CFrame.UpVector)
+
+        local probeDirs = {
+            camR, -camR, camU, -camU, -toTarget,
+            camR + camU, camR - camU, -camR + camU, -camR - camU,
+            camR - toTarget * 0.65, -camR - toTarget * 0.65,
+            camU - toTarget * 0.65, -camU - toTarget * 0.65,
+        }
+
+        local smart = cfg().ESP.SmartVisCheck
+        local checkWall = (A.WallCheck == true)
+        local bestOff, bestD2 = nil, math.huge
+
+        for pi = 1, #probeDirs do
+            local locOff = boxSurfaceLocal(cf, hx, hy, hz, probeDirs[pi])
+            local wPos = cf:PointToWorldSpace(locOff)
+            local scr, on = cam:WorldToViewportPoint(wPos)
+            if on and scr.Z > 0 then
+                local d2 = (v2(scr.X, scr.Y) - center).Magnitude
+                if (ignoreFov or d2 <= fovRad) and d2 < bestD2 then
+                    if (not checkWall) or isSegmentVisibleToChar(camPos, wPos, char, smart) then
+                        bestOff, bestD2 = locOff, d2
+                    end
+                end
+            elseif ignoreFov and (not checkWall) then
+                bestOff, bestD2 = locOff, 10000 + distC
+                break
+            end
+        end
+
+        if not bestOff then
+            for sx = -1, 1, 2 do
+                for sy = -1, 1, 2 do
+                    for szSign = -1, 1, 2 do
+                        local locOff = v3(sx * hx, sy * hy, szSign * hz)
+                        local wPos = cf:PointToWorldSpace(locOff)
+                        local scr, on = cam:WorldToViewportPoint(wPos)
+                        if on and scr.Z > 0 then
+                            local d2 = (v2(scr.X, scr.Y) - center).Magnitude
+                            if (ignoreFov or d2 <= fovRad) and d2 < bestD2 then
+                                if (not checkWall) or isSegmentVisibleToChar(camPos, wPos, char, smart) then
+                                    bestOff, bestD2 = locOff, d2
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if not bestOff then return nil, nil end
+
+        if checkWall then
+            local lo, hi = 0.0, 1.0
+            for _ = 1, 4 do
+                local mid = (lo + hi) * 0.5
+                local mOff = bestOff * mid
+                local mPos = cf:PointToWorldSpace(mOff)
+                local scr, on = cam:WorldToViewportPoint(mPos)
+                local okFov = ignoreFov or (on and scr.Z > 0 and (v2(scr.X, scr.Y) - center).Magnitude <= fovRad)
+                if okFov and isSegmentVisibleToChar(camPos, mPos, char, smart) then
+                    hi = mid
+                else
+                    lo = mid
+                end
+            end
+            local safeT = clamp(hi + (1.0 - hi) * 0.22, hi, 1.0)
+            local candOff = bestOff * safeT
+            local candW = cf:PointToWorldSpace(candOff)
+            local scrF, onF = cam:WorldToViewportPoint(candW)
+            if (ignoreFov or (onF and scrF.Z > 0 and (v2(scrF.X, scrF.Y) - center).Magnitude <= fovRad))
+                and isSegmentVisibleToChar(camPos, candW, char, smart) then
+                bestOff = candOff
+                if onF and scrF.Z > 0 then
+                    bestD2 = (v2(scrF.X, scrF.Y) - center).Magnitude
+                end
+            else
+                bestOff = bestOff * hi
+                local hiW = cf:PointToWorldSpace(bestOff)
+                local scrH, onH = cam:WorldToViewportPoint(hiW)
+                if onH and scrH.Z > 0 then
+                    bestD2 = (v2(scrH.X, scrH.Y) - center).Magnitude
+                end
+            end
+        end
+
+        return bestOff, bestD2
+    end
+
     local function findNamedPart(char, partName)
         if partName == "Head" then
             return Module.findHead(char)
@@ -11216,8 +11348,9 @@ local Aimbot = (function()
 
     local function pickPart(char, A, cam, center, fovRad, maxDist, camPos)
         local ignoreFov = (A._ignoreFov == true)
+        local allowPeek = (A._allowBigHitboxPeek == true)
         if A.TargetPart == "Ближайшая (Nearest)" then
-            local bestVis, bestVisD = nil, math.huge
+            local bestVis, bestVisD, bestVisOff = nil, math.huge, nil
             local bestAny, bestAnyD = nil, math.huge
             local bestOff, bestOffD = nil, math.huge
             for _, name in ipairs(NEAREST_CANDIDATES) do
@@ -11225,46 +11358,63 @@ local Aimbot = (function()
                 if isPartValid(p) then
                     local pPos = partPos(p)
                     local d3 = (pPos - camPos).Magnitude
-                    if d3 <= maxDist then
+                    local halfDiag = (allowPeek and 0.5 * p.Size.Magnitude) or 0
+                    if d3 <= maxDist + halfDiag then
                         local scr, on = cam:WorldToViewportPoint(pPos)
-                        if on and scr.Z > 0 then
+                        local centerMatched = false
+                        if on and scr.Z > 0 and d3 <= maxDist then
                             local d = (v2(scr.X, scr.Y) - center).Magnitude
                             if ignoreFov or d <= fovRad then
                                 if d < bestAnyD then bestAny, bestAnyD = p, d end
-                                if d < bestVisD and isAimVisible(cam, char, p, A) then
-                                    bestVis, bestVisD = p, d
+                                if isAimVisible(cam, char, p, A) then
+                                    centerMatched = true
+                                    if d < bestVisD then
+                                        bestVis, bestVisD, bestVisOff = p, d, nil
+                                    end
                                 end
                             end
-                        elseif ignoreFov and (not A.WallCheck) then
+                        elseif ignoreFov and (not A.WallCheck) and d3 <= maxDist then
                             local offScore = 10000 + d3
                             if offScore < bestOffD then bestOff, bestOffD = p, offScore end
+                        end
+                        if (not centerMatched) and allowPeek then
+                            local peekOff, peekD = findBigHitboxPeekPoint(cam, char, p, A, center, fovRad, ignoreFov)
+                            if peekOff and peekD and peekD < bestVisD then
+                                bestVis, bestVisD, bestVisOff = p, peekD, peekOff
+                            end
                         end
                     end
                 end
             end
-            if bestVis then return bestVis, bestVisD, true end
-            if not A.WallCheck and bestAny then return bestAny, bestAnyD, true end
-            if ignoreFov and (not A.WallCheck) and bestOff then return bestOff, bestOffD, true end
-            return nil, math.huge, false
+            if bestVis then return bestVis, bestVisD, true, bestVisOff end
+            if not A.WallCheck and bestAny then return bestAny, bestAnyD, true, nil end
+            if ignoreFov and (not A.WallCheck) and bestOff then return bestOff, bestOffD, true, nil end
+            return nil, math.huge, false, nil
         else
             local p = findNamedPart(char, A.TargetPart)
                 or Module.findHead(char)
                 or getRootPart(char)
-            if not isPartValid(p) then return nil, math.huge, false end
+            if not isPartValid(p) then return nil, math.huge, false, nil end
             local pPos = partPos(p)
             local d3 = (pPos - camPos).Magnitude
-            if d3 > maxDist then return nil, math.huge, false end
+            local halfDiag = (allowPeek and 0.5 * p.Size.Magnitude) or 0
+            if d3 > maxDist + halfDiag then return nil, math.huge, false, nil end
             local scr, on = cam:WorldToViewportPoint(pPos)
-            if (not on or scr.Z <= 0) then
-                if ignoreFov and (not A.WallCheck) then
-                    return p, 10000 + d3, true
+            if on and scr.Z > 0 and d3 <= maxDist then
+                local d = (v2(scr.X, scr.Y) - center).Magnitude
+                if (ignoreFov or d <= fovRad) and isAimVisible(cam, char, p, A) then
+                    return p, d, true, nil
                 end
-                return nil, math.huge, false
+            elseif ignoreFov and (not A.WallCheck) and d3 <= maxDist then
+                return p, 10000 + d3, true, nil
             end
-            local d = (v2(scr.X, scr.Y) - center).Magnitude
-            if (not ignoreFov) and d > fovRad then return nil, math.huge, false end
-            if not isAimVisible(cam, char, p, A) then return nil, math.huge, false end
-            return p, d, true
+            if allowPeek then
+                local peekOff, peekD = findBigHitboxPeekPoint(cam, char, p, A, center, fovRad, ignoreFov)
+                if peekOff then
+                    return p, peekD or 0, true, peekOff
+                end
+            end
+            return nil, math.huge, false, nil
         end
     end
 
@@ -11273,16 +11423,16 @@ local Aimbot = (function()
         local camPos = cam.CFrame.Position
         local fovRad = clamp(A.FOV or 200, 10, 2000)
         local maxDist = clamp(A.MaxDistance or 2500, 10, 25000)
-        local best, bestDist = nil, math.huge
+        local best, bestDist, bestOffset = nil, math.huge, nil
 
         local seenPlrs = {}
         for key, d in pairs(playersData) do
             seenPlrs[key] = true
             local char = validTargetEntry(key, d.parts, A)
             if char then
-                local part, dist2D = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
+                local part, dist2D, _, off = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
                 if part and dist2D < bestDist then
-                    best, bestDist = part, dist2D
+                    best, bestDist, bestOffset = part, dist2D, off
                 end
             end
         end
@@ -11290,17 +11440,18 @@ local Aimbot = (function()
             if not seenPlrs[plr] then
                 local char = validTargetEntry(plr, nil, A)
                 if char then
-                    local part, dist2D = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
+                    local part, dist2D, _, off = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
                     if part and dist2D < bestDist then
-                        best, bestDist = part, dist2D
+                        best, bestDist, bestOffset = part, dist2D, off
                     end
                 end
             end
         end
-        return best
+        return best, bestOffset
     end
 
     local function pickSilentTarget(cam, A)
+        local C = cfg().Combat
         silentCfg.FOV = A.SilentFOV or 180
         silentCfg.MaxDistance = clamp(A.SilentMaxDistance or 5000, 50, 25000)
         local sp = A.SilentTargetPart
@@ -11308,6 +11459,7 @@ local Aimbot = (function()
         silentCfg.TeamCheck = (A.SilentTeamCheck ~= false)
         silentCfg.WallCheck = (A.SilentWallCheck ~= false) and (A.SilentWallbang ~= true) and (A.SilentMagicBullet ~= true)
         silentCfg._ignoreFov = (A.SilentMagicBullet == true) and ((A.SilentMagicIgnoreFOV == true) or (A.SilentMagicMode == "Агрессивный (360° Карта)"))
+        silentCfg._allowBigHitboxPeek = (C ~= nil and C.HitboxEnabled == true)
         return closestToFov(cam, silentCfg, getSilentFovCenter(cam))
     end
 
@@ -11931,7 +12083,9 @@ local Aimbot = (function()
 
         local targetOn, scr, rawPos = false, nil, nil
         if hasLock then
-            rawPos = partPos(drawTgt)
+            rawPos = (isSilentTgt and silentState.aimLocalOffset and drawTgt == silentState.target)
+                and drawTgt.CFrame:PointToWorldSpace(silentState.aimLocalOffset)
+                or partPos(drawTgt)
             if A.ShowTarget or A.DrawTracer or A.ShowPredictDot then
                 local sp, on = cam:WorldToViewportPoint(rawPos)
                 if sp.Z > 0.05 and (on or (sp.X >= -24 and sp.X <= vp.X + 24 and sp.Y >= -24 and sp.Y <= vp.Y + 24)) then
@@ -12212,14 +12366,23 @@ local Aimbot = (function()
 
         local function getSilentTargetPos(A, refOrigin)
             local t = silentState.target
-            if not isPartValid(t) then return nil, nil, nil end
+            if not isPartValid(t) then return nil, nil, nil, nil end
             local orig = refOrigin or silentState.camPos
-            return computePredictedPos(t, orig, A, t.Position, silentPredTrack), t, silentState.targetChar
+            local basePos = silentState.aimLocalOffset and t.CFrame:PointToWorldSpace(silentState.aimLocalOffset) or t.Position
+            local predPos = computePredictedPos(t, orig, A, basePos, silentPredTrack)
+            if silentState.aimLocalOffset and predPos and (predPos - basePos).Magnitude > 0.05
+                and A.SilentWallCheck ~= false and A.SilentWallbang ~= true and A.SilentMagicBullet ~= true then
+                local tChar = silentState.targetChar
+                if tChar and not isSegmentVisibleToChar(orig, predPos, tChar, cfg().ESP.SmartVisCheck) then
+                    predPos = basePos
+                end
+            end
+            return predPos, t, silentState.targetChar, basePos
         end
 
         local function safeGetSilentTarget(A, refOrigin)
             silentState.inHook = true
-            local ok, tPos, tPart, targetChar = pcall(getSilentTargetPos, A, refOrigin)
+            local ok, tPos, tPart, targetChar, basePos = pcall(getSilentTargetPos, A, refOrigin)
             local okChance = false
             if ok and tPos and isPartValid(tPart) then
                 local okC, resC = pcall(passesHitChance, A)
@@ -12227,9 +12390,9 @@ local Aimbot = (function()
             end
             silentState.inHook = false
             if ok and okChance and tPos and isPartValid(tPart) then
-                return tPos, tPart, targetChar
+                return tPos, tPart, targetChar, basePos
             end
-            return nil, nil, nil
+            return nil, nil, nil, nil
         end
 
         local function isAimRayValid(origin, dir)
@@ -12396,14 +12559,14 @@ local Aimbot = (function()
         end
 
         local function runSilentRaycast(ws, origin, dir, params, A, castFn, ncMethod)
-            local tPos, tPart, targetChar = safeGetSilentTarget(A, origin)
+            local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, origin)
             if not (tPos and tPart) then return nil, false end
 
             local isMB = (A.SilentMagicBullet == true)
             local isWB = (A.SilentWallbang == true) or isMB
             local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
-            local rawPos = tPart.Position
-            local aimPos = isMB and rawPos or tPos
+            local rawPos = basePos or tPart.Position
+            local aimPos = isMB and tPart.Position or tPos
             local delta = aimPos - origin
             local targetDist = delta.Magnitude
             local u = (targetDist > 1e-4) and (delta / targetDist) or safeUnit(dir, silentState.camLook)
@@ -12518,13 +12681,13 @@ local Aimbot = (function()
                     if silentState.active then
                         local A = Profile and Profile.Aimbot
                         if A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
-                            local tPos, tPart, targetChar = safeGetSilentTarget(A, ray.Origin)
+                            local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, ray.Origin)
                             if tPos and tPart then
                                 local isMB = (A.SilentMagicBullet == true)
                                 local isWB = (A.SilentWallbang == true) or isMB
                                 local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
-                                local rawPos = tPart.Position
-                                local aimPos = isMB and rawPos or tPos
+                                local rawPos = basePos or tPart.Position
+                                local aimPos = isMB and tPart.Position or tPos
                                 local d = aimPos - ray.Origin
                                 local targetDist = d.Magnitude
                                 local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
@@ -12657,13 +12820,13 @@ local Aimbot = (function()
                         end
                         local A = Profile and Profile.Aimbot
                         if silentState.active and typeof(ray) == "Ray" and A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
-                            local tPos, tPart, targetChar = safeGetSilentTarget(A, ray.Origin)
+                            local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, ray.Origin)
                             if tPos and tPart then
                                 local isMB = (A.SilentMagicBullet == true)
                                 local isWB = (A.SilentWallbang == true) or isMB
                                 local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
-                                local rawPos = tPart.Position
-                                local aimPos = isMB and rawPos or tPos
+                                local rawPos = basePos or tPart.Position
+                                local aimPos = isMB and tPart.Position or tPos
                                 local d = aimPos - ray.Origin
                                 local targetDist = d.Magnitude
                                 local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
@@ -12897,6 +13060,8 @@ local Aimbot = (function()
             silentState.active = false
             silentState.spreadRays = false
             silentState.target = nil
+            silentState.targetChar = nil
+            silentState.aimLocalOffset = nil
             if not silentState.installed then return end
             if silentState.useRawMt and type(getRM) == "function" and type(setRO) == "function" then
                 local mt = getRM(game)
@@ -13290,6 +13455,7 @@ local Aimbot = (function()
             silentState.spreadRays = false
             silentState.target = nil
             silentState.targetChar = nil
+            silentState.aimLocalOffset = nil
             releaseAutoM1()
             visState.m1Down = false
             pendingAimState = nil
@@ -13343,10 +13509,12 @@ local Aimbot = (function()
             silentState.active = false
             silentState.target = nil
             silentState.targetChar = nil
+            silentState.aimLocalOffset = nil
         else
             silentState.active = false
             silentState.target = nil
             silentState.targetChar = nil
+            silentState.aimLocalOffset = nil
         end
 
         local nowFrame = clock()
@@ -13394,6 +13562,7 @@ local Aimbot = (function()
             silentState.active = false
             silentState.target = nil
             silentState.targetChar = nil
+            silentState.aimLocalOffset = nil
             if not trigFired and not (triggerEnabled and visState.autoHeldM1) then
                 releaseAutoM1(cam)
             end
@@ -13450,10 +13619,11 @@ local Aimbot = (function()
 
         local firedThisFrame = false
         if silentActive then
-            local newSilent = pickSilentTarget(cam, A)
+            local newSilent, newSilentOffset = pickSilentTarget(cam, A)
             if isPartValid(newSilent) then
                 silentState.target = newSilent
                 silentState.targetChar = newSilent:FindFirstAncestorOfClass("Model")
+                silentState.aimLocalOffset = newSilentOffset
                 silentState.active = true
                 updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A)
                 if A.SilentAutoFire and (not isPhysM1) and (not visState.autoHeldM1) and (nowFrame - lastSilentFire) >= effSilentRate then
@@ -13470,6 +13640,7 @@ local Aimbot = (function()
                 silentState.active = false
                 silentState.target = nil
                 silentState.targetChar = nil
+                silentState.aimLocalOffset = nil
                 if not (A.AutoFire and aimActive) and not (trigFired or (triggerEnabled and visState.autoHeldM1)) then releaseAutoM1(cam) end
                 resetPredTracker(silentPredTrack)
             end
@@ -13477,6 +13648,7 @@ local Aimbot = (function()
             silentState.active = false
             silentState.target = nil
             silentState.targetChar = nil
+            silentState.aimLocalOffset = nil
             if not (A.AutoFire and aimActive) and not (trigFired or (triggerEnabled and visState.autoHeldM1)) then releaseAutoM1(cam) end
             if wantPreview and silentEnabled then
                 local prevSil = pickSilentTarget(cam, A)
