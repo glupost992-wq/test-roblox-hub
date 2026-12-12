@@ -330,6 +330,8 @@ local Profile = {
         SilentShowFOV = true,
         SilentFOVColor = Color3.fromRGB(105, 235, 255),
         SilentTargetPart = "Как в Аимботе",
+        SilentPriority = "Прицел (FOV)",
+        SilentFollowCursor = true,
         SilentMaxDistance = 5000,
         SilentTeamCheck = true,
         SilentWallCheck = true,
@@ -408,11 +410,6 @@ local Profile = {
         TracerOrigin = "Центр экрана (FOV)",
         TracerThickness = 1.5,
         TracerColor = Color3.fromRGB(255, 255, 255),
-        BulletTracers = true,
-        BulletTracerColor = Color3.fromRGB(242, 66, 94),
-        BulletTracerLife = 0.45,
-        BulletTracerWidth = 2.0,
-        BulletImpactRing = true,
 
         AutoFPLock = false,
         HideCursor = false,
@@ -439,6 +436,15 @@ local Profile = {
         InfAmmo = false,
         InfAmmoNoReload = true,
         InfAmmoDeep = true,
+        FastReload = false,
+        ReloadMult = 4.0,
+        InstantReload = false,
+        NoEquipDelay = false,
+        RangeBoost = false,
+        RangeMult = 5.0,
+        BulletSpeedBoost = false,
+        BulletSpeedMult = 3.0,
+        NoBulletDrop = false,
     },
     Radar = {
         Enabled = false, Size = 148, Range = 300, Position = "BottomLeft",
@@ -652,6 +658,8 @@ local Profile = {
         MeleeMaxDist = 250,
         DesyncEnabled = false,
         DesyncMode = "Void",
+        DesyncRange = 28,
+        DesyncPitch = "Нет",
         DesyncToolCheck = false,
         DesyncRig = false,
         DesyncRigColor = Color3.fromRGB(90, 175, 255),
@@ -662,6 +670,8 @@ local Profile = {
         CustomY = 0,
         CustomZ = 0,
         AutoVoidOnHit = false,
+        AutoVoidLowHP = false,
+        AutoVoidHPThresh = 35,
         AutoVoidDuration = 2.0,
         StrafeEnabled = false,
         StrafeMode = "Orbit",
@@ -677,6 +687,7 @@ local Profile = {
         HitboxSize = 6,
         HitboxTransparency = 0.65,
         HitboxTeamCheck = true,
+        HitboxIgnoreFF = true,
         HitboxVisual = true,
         HitboxColor = Color3.fromRGB(255, 85, 110),
 
@@ -684,6 +695,28 @@ local Profile = {
         SpinSpeed = 24,
         JitterYaw = false,
         JitterRange = 75,
+        LeanEnabled = false,
+        LeanMode = "Зигзаг (Jitter)",
+        LeanAngle = 45,
+        LeanForward = 20,
+        LeanSpeed = 12,
+        LeanWhen = "Всегда (Always)",
+        CrouchEnabled = false,
+        CrouchMode = "Спам приседом (Fake Duck)",
+        CrouchDepth = 1.35,
+        CrouchSpeed = 10,
+        CrouchWhen = "Всегда (Always)",
+        CrouchNoCamShake = true,
+
+        AutoPeek = false,
+        AutoPeekDelay = 0.08,
+        AutoPeekVis = true,
+        AutoPeekColor = Color3.fromRGB(105, 235, 255),
+        FakeLag = false,
+        FakeLagMs = 180,
+        FakeLagOnlyMoving = true,
+        FakeLagVis = true,
+        FakeLagColor = Color3.fromRGB(255, 165, 80),
     },
     Whitelist = {
         Enabled = true,
@@ -7493,6 +7526,10 @@ local KB_DEFS = {
     { function() return cfg().Combat.StrafeEnabled end, "Target Strafe", "KeyCmbStrafe", "None" },
     { function() return cfg().Combat.MeleeBackTP end, "Melee Back-TP", "KeyCmbMelee", "None" },
     { function() return cfg().Combat.LookAtTarget end, "LookAt Target" },
+    { function() return cfg().Combat.AutoPeek end, "Auto-Peek", "KeyCmbAutoPeek", "None" },
+    { function() return cfg().Combat.FakeLag end, "Fake Lag", "KeyCmbFakeLag", "None" },
+    { function() return cfg().Combat.LeanEnabled end, "Lean AA (Наклон)", "KeyCmbLean", "None" },
+    { function() return cfg().Combat.CrouchEnabled end, "Crouch AA (Присед)", "KeyCmbCrouch", "None" },
     { function() return cfg().World.Fullbright end, "Fullbright" },
     { function() return cfg().Objects.Enabled end, "Object ESP" },
 }
@@ -9465,12 +9502,8 @@ local Aimbot = (function()
         tgtOut = {}, tgtMain = {}, tgtRingOut = nil, tgtRing = nil, tgtFill = nil, tgtLbl = nil,
         tracerOut = nil, tracerMain = nil, tracerDotOut = nil, tracerDot = nil,
         predLineOut = nil, predLine = nil, predDotOut = nil, predDot = nil, predRingOut = nil, predRing = nil,
-        bPool = {},
-        bEvents = {},
-        lastBSpawn = 0,
         lastFireInput = 0,
-        pendingManualTracer = false,
-        lastManualTracer = 0,
+        pendingManualBurst = false,
         m1Down = false,
         autoHeldM1 = false,
         autoPressAt = 0,
@@ -9490,6 +9523,8 @@ local Aimbot = (function()
         recoilBindActive = false,
         recoilRsConn = nil,
         syntheticClick = false,
+        vimSvc = nil,
+        vimHeld = false,
     }
     local aimStartTime = 0
     local lastPause = 0
@@ -9562,6 +9597,9 @@ local Aimbot = (function()
             getsenv = getsenv or (g and g.getsenv),
             getupvalues = getupvalues or (debug and debug.getupvalues) or (g and g.getupvalues),
             islclosure = islclosure or (g and g.islclosure),
+            getrawmetatable = getrawmetatable or (g and g.getrawmetatable),
+            setreadonly = setreadonly or (g and g.setreadonly),
+            makewriteable = make_writeable or (g and g.make_writeable),
         }
     end
 
@@ -9645,34 +9683,75 @@ local Aimbot = (function()
             or lk:find("speed", 1, true)
     end
 
+    local function tryUnlockTable(tbl)
+        if type(tbl) ~= "table" then return true end
+        if type(table.isfrozen) ~= "function" or not table.isfrozen(tbl) then return true end
+        if rawequal(tbl, _G) then return false end
+        local api = getRapidApi()
+        if api.setreadonly then
+            pcall(api.setreadonly, tbl, false)
+        elseif api.makewriteable then
+            pcall(api.makewriteable, tbl)
+        end
+        return not table.isfrozen(tbl)
+    end
+
+    local function getTblMetaIndex(tbl)
+        if type(tbl) ~= "table" then return nil end
+        local api = getRapidApi()
+        local mt = nil
+        if api.getrawmetatable then
+            local okM, resM = pcall(api.getrawmetatable, tbl)
+            if okM then mt = resM end
+        end
+        if mt == nil then
+            local okM, resM = pcall(getmetatable, tbl)
+            if okM then mt = resM end
+        end
+        if type(mt) == "table" then
+            local idx = rawget(mt, "__index")
+            if type(idx) == "table" and idx ~= tbl then
+                return idx
+            end
+        end
+        return nil
+    end
+
     local function classifyWeaponKey(lowerKey, val, subMode)
         local t = type(val)
         local vt = typeof(val)
         local inWeaponTable = (subMode == "weapon" or subMode == "recoil" or subMode == "recoil_spring" or subMode == "spread" or subMode == "ammo")
 
         if t == "boolean" then
-            if lowerKey == "auto" or lowerKey == "automatic" or lowerKey == "fullauto"
-                or lowerKey == "isauto" or lowerKey == "autofire" or lowerKey == "canauto" then
+            if lowerKey == "auto" or lowerKey == "automatic" or lowerKey == "fullauto" or lowerKey == "full_auto"
+                or lowerKey == "isauto" or lowerKey == "is_auto" or lowerKey == "isautomatic"
+                or lowerKey == "autofire" or lowerKey == "auto_fire" or lowerKey == "canauto"
+                or lowerKey == "holdtofire" or lowerKey == "holdfire" then
                 return "auto", "rapid"
-            elseif lowerKey == "semi" or lowerKey == "semiauto" or lowerKey == "issemi" or lowerKey == "singlefire" then
+            elseif lowerKey == "semi" or lowerKey == "semiauto" or lowerKey == "semi_auto"
+                or lowerKey == "issemi" or lowerKey == "is_semi"
+                or lowerKey == "singlefire" or lowerKey == "single_fire"
+                or lowerKey == "singleshot" or lowerKey == "tapfire" or lowerKey == "manualfire" then
                 return "semi", "rapid"
             elseif lowerKey == "infiniteammo" or lowerKey == "infammo" or lowerKey == "unlimitedammo"
                 or lowerKey == "infinite_ammo" or lowerKey == "inf_ammo" or lowerKey == "unlimited_ammo" then
                 return "deb_true", "ammo"
             elseif lowerKey == "reloading" or lowerKey == "isreloading" or lowerKey == "needreload"
                 or lowerKey == "needsreload" or lowerKey == "mustreload" or lowerKey == "outofammo"
-                or lowerKey == "noammo"
-                or (inWeaponTable and (lowerKey == "empty" or lowerKey == "isempty" or lowerKey == "is_reloading"
-                    or lowerKey == "need_reload" or lowerKey == "needs_reload")) then
-                return "deb_false", "noreload"
+                or lowerKey == "noammo" or lowerKey == "is_reloading" or lowerKey == "need_reload"
+                or lowerKey == "needs_reload"
+                or (inWeaponTable and (lowerKey == "empty" or lowerKey == "isempty" or lowerKey == "equipping" or lowerKey == "isequipping")) then
+                return "deb_false", ((lowerKey == "equipping" or lowerKey == "isequipping") and "noequip" or "noreload")
             elseif inWeaponTable then
                 if lowerKey == "debounce" or lowerKey == "db" or lowerKey == "firing"
                     or lowerKey == "shooting" or lowerKey == "isshooting" or lowerKey == "isfiring"
                     or lowerKey == "oncooldown" or lowerKey == "coolingdown"
-                    or lowerKey == "attacking" or lowerKey == "swinging" then
+                    or lowerKey == "attacking" or lowerKey == "swinging" or lowerKey == "cooldown"
+                    or lowerKey == "firedelay" or lowerKey == "busy" then
                     return "deb_false", "deb"
                 elseif lowerKey == "canfire" or lowerKey == "canshoot" or lowerKey == "canattack"
-                    or lowerKey == "canswing" or lowerKey == "canuse" or lowerKey == "isready" then
+                    or lowerKey == "canswing" or lowerKey == "canuse" or lowerKey == "isready"
+                    or lowerKey == "ready" or lowerKey == "canshot" or lowerKey == "enabled" then
                     return "deb_true", "deb"
                 end
             end
@@ -9686,25 +9765,88 @@ local Aimbot = (function()
                 or (inWeaponTable and (lowerKey == "mode" or lowerKey == "action" or lowerKey == "type")) then
                 local lv = string.lower(val)
                 if lv == "semi" or lv == "single" or lv == "manual" or lv == "semi-auto" or lv == "semiauto"
-                    or lv == "burst" or lv == "bolt" or lv == "pump" or lv == "boltaction"
-                    or lv == "bolt-action" or lv == "pumpaction" or lv == "pump-action" then
+                    or lv == "semi auto" or lv == "burst" or lv == "bolt" or lv == "pump" or lv == "boltaction"
+                    or lv == "bolt-action" or lv == "pumpaction" or lv == "pump-action"
+                    or lv == "tap" or lv == "click" then
                     return "strmode", "rapid"
                 end
             end
             return nil, nil
         end
 
-        -- 0. Ammo & NoReload numbers (checked before isUnsafeWeaponKey so ammo keys are isolated cleanly)
+        -- 0. Ammo & NoReload / FastReload / Equip / Ballistics numbers
         if t == "number" and val == val and val >= 0 and val < 100000 then
-            if inWeaponTable and val > 0 and val < 1000 then
-                if lowerKey == "reloadtime" or lowerKey == "reload_time"
-                    or lowerKey == "reloadduration" or lowerKey == "reload_duration"
-                    or lowerKey == "reloaddelay" or lowerKey == "reload_delay"
-                    or lowerKey == "reloadcooldown" or lowerKey == "reload_cooldown"
-                    or lowerKey == "tacticalreloadtime" or lowerKey == "emptyreloadtime"
-                    or lowerKey == "reloadwait" then
-                    return "zero_num", "noreload"
+            local exactRel = (lowerKey == "reloadtime" or lowerKey == "reload_time"
+                or lowerKey == "reloadduration" or lowerKey == "reload_duration"
+                or lowerKey == "reloaddelay" or lowerKey == "reload_delay"
+                or lowerKey == "reloadcooldown" or lowerKey == "reload_cooldown"
+                or lowerKey == "tacticalreloadtime" or lowerKey == "emptyreloadtime"
+                or lowerKey == "tacticalreload" or lowerKey == "tactical_reload"
+                or lowerKey == "emptyreload" or lowerKey == "empty_reload"
+                or lowerKey == "fullreloadtime" or lowerKey == "shellreloadtime"
+                or lowerKey == "timetoreload" or lowerKey == "reload_length" or lowerKey == "reloadlength"
+                or lowerKey == "reloadwait" or lowerKey == "reload_speed" or lowerKey == "reloadspeed"
+                or lowerKey == "reload_rate" or lowerKey == "reloadrate"
+                or lowerKey == "reload_mult" or lowerKey == "reloadmult" or lowerKey == "reloadanimspeed")
+            if val > 0 and val < 1000 then
+                if exactRel or (inWeaponTable and (lowerKey == "insertdelay" or lowerKey == "inserttime")) then
+                    local isSpd = (lowerKey:find("speed", 1, true) or lowerKey:find("rate", 1, true) or lowerKey:find("mult", 1, true)) and val >= 1.5
+                    return (isSpd and "reload_rate" or "zero_num"), "noreload"
                 end
+                local exactEquip = (lowerKey == "equiptime" or lowerKey == "equip_time" or lowerKey == "equipdelay"
+                    or lowerKey == "equip_delay" or lowerKey == "equipspeed" or lowerKey == "equip_speed"
+                    or lowerKey == "drawtime" or lowerKey == "draw_time" or lowerKey == "drawdelay"
+                    or lowerKey == "deploytime" or lowerKey == "deploy_time" or lowerKey == "deploydelay"
+                    or lowerKey == "pullouttime" or lowerKey == "pullout_time" or lowerKey == "unholstertime"
+                    or lowerKey == "adstime" or lowerKey == "ads_time" or lowerKey == "adsspeed" or lowerKey == "ads_speed"
+                    or lowerKey == "adsduration" or lowerKey == "aimtime" or lowerKey == "aim_time"
+                    or lowerKey == "aimspeed" or lowerKey == "aim_speed" or lowerKey == "aimintime" or lowerKey == "aimouttime"
+                    or lowerKey == "aimdowntime" or lowerKey == "scopetime" or lowerKey == "scope_time"
+                    or lowerKey == "scopespeed" or lowerKey == "zoomtime" or lowerKey == "zoom_time" or lowerKey == "zoomspeed")
+                if exactEquip then
+                    local isSpd = (lowerKey:find("speed", 1, true) or lowerKey:find("rate", 1, true)) and val >= 1.5
+                    return (isSpd and "equip_rate" or "zero_num"), "noequip"
+                end
+            end
+            local exactRange = (lowerKey == "maxrange" or lowerKey == "max_range"
+                or lowerKey == "bulletrange" or lowerKey == "bullet_range"
+                or lowerKey == "attackrange" or lowerKey == "weaponrange" or lowerKey == "weapon_range"
+                or lowerKey == "effectiverange" or lowerKey == "effective_range"
+                or lowerKey == "shotrange" or lowerKey == "shootrange" or lowerKey == "firerange"
+                or lowerKey == "hitrange" or lowerKey == "rayrange" or lowerKey == "raydistance"
+                or lowerKey == "projectilerange" or lowerKey == "projectile_range"
+                or lowerKey == "bulletdistance" or lowerKey == "bullet_distance" or lowerKey == "maxtravel")
+            if val >= 15 and val < 25000 and (
+                exactRange
+                or (inWeaponTable and (lowerKey == "range" or lowerKey == "maxdistance" or lowerKey == "max_distance" or lowerKey == "distance" or lowerKey == "traveldistance"))
+            ) then
+                return "range_mult", "range"
+            end
+            local exactBSpd = (lowerKey == "bulletspeed" or lowerKey == "bullet_speed"
+                or lowerKey == "projectilespeed" or lowerKey == "projectile_speed"
+                or lowerKey == "muzzlevelocity" or lowerKey == "muzzle_velocity"
+                or lowerKey == "bulletvelocity" or lowerKey == "bullet_velocity"
+                or lowerKey == "shotvelocity" or lowerKey == "shotspeed" or lowerKey == "shot_speed"
+                or lowerKey == "projectilevelocity" or lowerKey == "projectile_velocity"
+                or lowerKey == "muzzlespeed" or lowerKey == "muzzle_speed"
+                or lowerKey == "arrowspeed" or lowerKey == "arrowvelocity" or lowerKey == "rocketspeed")
+            if val >= 10 and val < 50000 and (
+                exactBSpd
+                or (inWeaponTable and (lowerKey == "velocity" or lowerKey == "launchspeed" or lowerKey == "initialvelocity" or lowerKey == "startvelocity"))
+            ) then
+                return "bspeed_mult", "bspeed"
+            end
+            local exactDrop = (lowerKey == "bulletdrop" or lowerKey == "bullet_drop"
+                or lowerKey == "dropgravity" or lowerKey == "gravityscale" or lowerKey == "gravity_scale"
+                or lowerKey == "gravitymult" or lowerKey == "gravitymultiplier"
+                or lowerKey == "projectilegravity" or lowerKey == "projectile_gravity"
+                or lowerKey == "bulletgravity" or lowerKey == "bullet_gravity"
+                or lowerKey == "arrowdrop" or lowerKey == "gravityeffect")
+            if val > 0 and val < 5000 and (
+                exactDrop
+                or (subMode == "weapon" and (lowerKey == "drop" or lowerKey == "dropfactor" or lowerKey == "dropamount" or lowerKey == "verticaldrop"))
+            ) then
+                return "zero_num", "bdrop"
             end
             if not isAmmoBlockedKey(lowerKey) then
                 if val > 0 and (
@@ -9712,11 +9854,13 @@ local Aimbot = (function()
                     or lowerKey:find("ammo_max", 1, true) or lowerKey:find("ammomax", 1, true)
                     or lowerKey:find("clipsize", 1, true) or lowerKey:find("clip_size", 1, true)
                     or lowerKey:find("maxclip", 1, true) or lowerKey:find("max_clip", 1, true)
-                    or lowerKey:find("clipmax", 1, true)
+                    or lowerKey:find("clipmax", 1, true) or lowerKey:find("clipcap", 1, true) or lowerKey:find("clip_cap", 1, true)
                     or lowerKey:find("magsize", 1, true) or lowerKey:find("mag_size", 1, true)
                     or lowerKey:find("maxmag", 1, true) or lowerKey:find("max_mag", 1, true)
-                    or lowerKey:find("magmax", 1, true) or lowerKey:find("magazinesize", 1, true)
+                    or lowerKey:find("magmax", 1, true) or lowerKey:find("magcap", 1, true) or lowerKey:find("mag_cap", 1, true)
+                    or lowerKey:find("magazinesize", 1, true)
                     or lowerKey:find("maxmagazine", 1, true) or lowerKey:find("ammocapacity", 1, true)
+                    or lowerKey:find("ammocap", 1, true) or lowerKey:find("ammo_cap", 1, true)
                     or lowerKey:find("maxbullets", 1, true) or lowerKey:find("maxrounds", 1, true)
                     or lowerKey:find("maxshells", 1, true) or lowerKey:find("maxreserve", 1, true)
                     or lowerKey:find("maxstored", 1, true) or lowerKey:find("maxshots", 1, true)
@@ -9727,24 +9871,32 @@ local Aimbot = (function()
                     or lowerKey:find("backupammo", 1, true) or lowerKey:find("spareammo", 1, true)
                     or lowerKey:find("extraammo", 1, true) or lowerKey:find("totalammo", 1, true)
                     or lowerKey:find("ammopool", 1, true) or lowerKey:find("ammo_pool", 1, true)
+                    or lowerKey:find("poolammo", 1, true)
                     or lowerKey:find("reserveammo", 1, true) or lowerKey:find("ammoreserve", 1, true)
                     or lowerKey:find("reserve_ammo", 1, true) or lowerKey:find("ammo_reserve", 1, true)
+                    or lowerKey:find("reservebullets", 1, true) or lowerKey:find("reserverounds", 1, true)
+                    or lowerKey:find("totalbullets", 1, true) or lowerKey:find("totalrounds", 1, true)
                     or lowerKey == "mags" or lowerKey == "clips" or lowerKey == "magazines"
                     or lowerKey == "spare" or lowerKey == "spareclips" or lowerKey == "sparemags"
+                    or lowerKey == "extramags" or lowerKey == "extraclips" or lowerKey == "storedmags" or lowerKey == "storedclips"
                     or ((inWeaponTable or subMode == "ammo") and (lowerKey == "reserve" or lowerKey == "reserves"
                         or lowerKey == "stored" or lowerKey == "backup" or lowerKey == "pool" or lowerKey == "total")) then
                     return "ammo_res", "ammo"
                 elseif lowerKey == "ammo" or lowerKey == "currentammo" or lowerKey == "curammo"
-                    or lowerKey == "current_ammo" or lowerKey == "cur_ammo"
-                    or lowerKey == "ammoinclip" or lowerKey == "ammo_in_clip"
+                    or lowerKey == "current_ammo" or lowerKey == "cur_ammo" or lowerKey == "curr_ammo" or lowerKey == "ammo_cur"
+                    or lowerKey == "ammoinclip" or lowerKey == "ammo_in_clip" or lowerKey == "ammoinmagazine" or lowerKey == "ammo_in_magazine"
                     or lowerKey == "ammoinmag" or lowerKey == "ammo_in_mag"
-                    or lowerKey == "clipammo" or lowerKey == "clip_ammo"
-                    or lowerKey == "magammo" or lowerKey == "mag_ammo"
-                    or lowerKey == "ammocount" or lowerKey == "ammo_count"
+                    or lowerKey == "clipammo" or lowerKey == "clip_ammo" or lowerKey == "currentclip" or lowerKey == "curclip" or lowerKey == "current_clip"
+                    or lowerKey == "magammo" or lowerKey == "mag_ammo" or lowerKey == "currentmag" or lowerKey == "curmag" or lowerKey == "current_mag"
+                    or lowerKey == "bulletsinmag" or lowerKey == "bullets_in_mag" or lowerKey == "bulletsinclip"
+                    or lowerKey == "roundsinmag" or lowerKey == "roundsinclip" or lowerKey == "shellsinmag"
+                    or lowerKey == "ammocount" or lowerKey == "ammo_count" or lowerKey == "ammoamount" or lowerKey == "ammo_amount"
                     or lowerKey == "ammoleft" or lowerKey == "ammo_left"
                     or lowerKey == "remainingammo" or lowerKey == "bulletsleft"
                     or lowerKey == "roundsleft" or lowerKey == "shotsleft"
-                    or lowerKey == "loaded" or lowerKey == "loadedammo" or lowerKey == "chambered"
+                    or lowerKey == "loaded" or lowerKey == "loadedammo" or lowerKey == "loadedbullets" or lowerKey == "loadedrounds"
+                    or lowerKey == "chambered" or lowerKey == "chamberammo" or lowerKey == "inmag" or lowerKey == "inclip"
+                    or lowerKey == "magbullets" or lowerKey == "clipbullets"
                     or lowerKey == "clip" or lowerKey == "mag" or lowerKey == "magazine"
                     or (inWeaponTable and (lowerKey == "bullets" or lowerKey == "rounds" or lowerKey == "shells"
                         or lowerKey == "charges" or lowerKey == "bolts" or lowerKey == "arrows"
@@ -9767,21 +9919,23 @@ local Aimbot = (function()
         end
 
         local isNum = (t == "number" and val > 0 and val == val)
+        local isSignedNum = (t == "number" and val == val and val ~= 0 and abs(val) < 10000)
         local isZeroVec = (vt == "Vector2" or vt == "Vector3" or vt == "NumberRange" or (inWeaponTable and vt == "CFrame"))
-        if (not isNum) and (not isZeroVec) then return nil, nil end
 
-        -- 1. Recoil keys
-        if not isRecoilRecoveryKey(lowerKey) then
+        -- 1. Recoil keys (allow positive, negative horizontal/min bounds, and 0-resting springs)
+        if not isRecoilRecoveryKey(lowerKey) and (isSignedNum or isZeroVec or (subMode == "recoil_spring" and t == "number" and val == val)) then
             local isRecKey = lowerKey:find("recoil", 1, true) or lowerKey:find("kick", 1, true)
                 or lowerKey:find("camerapunch", 1, true) or lowerKey:find("viewpunch", 1, true)
                 or lowerKey:find("camshake", 1, true) or lowerKey:find("camerashake", 1, true)
                 or lowerKey:find("screenshake", 1, true) or lowerKey:find("gunshake", 1, true)
                 or lowerKey:find("muzzlerise", 1, true) or lowerKey:find("viewkick", 1, true)
                 or lowerKey:find("camkick", 1, true) or lowerKey:find("camerakick", 1, true)
-                or lowerKey:find("punchangle", 1, true) or lowerKey:find("gunpunch", 1, true)
-                or lowerKey:find("aimpunch", 1, true) or lowerKey:find("aimkick", 1, true)
-                or lowerKey:find("gunclimb", 1, true) or lowerKey:find("muzzleclimb", 1, true)
-                or lowerKey == "climb" or lowerKey == "gunrise"
+                or lowerKey:find("screenkick", 1, true) or lowerKey:find("punchangle", 1, true)
+                or lowerKey:find("gunpunch", 1, true) or lowerKey:find("aimpunch", 1, true)
+                or lowerKey:find("aimkick", 1, true) or lowerKey:find("gunclimb", 1, true)
+                or lowerKey:find("muzzleclimb", 1, true) or lowerKey:find("camrecoil", 1, true)
+                or lowerKey == "climb" or lowerKey == "gunrise" or lowerKey == "bump" or lowerKey == "jolt"
+                or lowerKey == "vrecoil" or lowerKey == "hrecoil" or lowerKey == "vmrecoil"
             if (not isRecKey) and inRecSub then
                 if lowerKey == "x" or lowerKey == "y" or lowerKey == "z" or lowerKey == "min" or lowerKey == "max"
                     or lowerKey == "minx" or lowerKey == "maxx" or lowerKey == "miny" or lowerKey == "maxy"
@@ -9809,10 +9963,12 @@ local Aimbot = (function()
                 end
             end
             if isRecKey then
-                local zk = isNum and "zero_num" or (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or (vt == "CFrame" and "zero_cf") or "zero_nr"
+                local zk = (t == "number") and "zero_num" or (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or (vt == "CFrame" and "zero_cf") or "zero_nr"
                 return zk, "recoil"
             end
         end
+
+        if (not isNum) and (not isZeroVec) and (not (subMode == "spread" and isSignedNum)) then return nil, nil end
 
         -- 2. Spread keys
         if not isRecoilRecoveryKey(lowerKey) and not lowerKey:find("range", 1, true) and not lowerKey:find("reload", 1, true) then
@@ -9850,7 +10006,7 @@ local Aimbot = (function()
                 end
             end
             if isSprKey then
-                local zk = isNum and "zero_num" or (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or (vt == "CFrame" and "zero_cf") or "zero_nr"
+                local zk = (t == "number") and "zero_num" or (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or (vt == "CFrame" and "zero_cf") or "zero_nr"
                 return zk, "spread"
             end
         end
@@ -9874,25 +10030,28 @@ local Aimbot = (function()
             or lowerKey:find("firespeed", 1, true) or lowerKey:find("fire_speed", 1, true)
             or lowerKey:find("shootspeed", 1, true) or lowerKey:find("shoot_speed", 1, true)
             or lowerKey:find("shootrate", 1, true) or lowerKey:find("maxfirerate", 1, true)
-            or lowerKey:find("firecap", 1, true)
+            or lowerKey:find("firecap", 1, true) or lowerKey:find("fireratecap", 1, true)
             or lowerKey:find("swingspeed", 1, true) or lowerKey:find("swingrate", 1, true)
             or lowerKey:find("slashspeed", 1, true) or lowerKey:find("slashrate", 1, true) then
             return "rate", "rapid"
         end
-        if lowerKey:find("firerate", 1, true) or lowerKey:find("fire_rate", 1, true) or lowerKey:find("rateoffire", 1, true) then
+        if lowerKey:find("firerate", 1, true) or lowerKey:find("fire_rate", 1, true) or lowerKey:find("rateoffire", 1, true) or lowerKey:find("rate_of_fire", 1, true) then
             return ((val >= 2.2) and "rate" or "delay"), "rapid"
         end
         if subMode == "weapon" and (lowerKey == "rate" or lowerKey == "speed") then
             return ((val >= 2.2) and "rate" or "delay"), "rapid"
         end
         if lowerKey:find("cooldown", 1, true) or lowerKey:find("debounce", 1, true)
-            or lowerKey:find("firetime", 1, true) or lowerKey:find("cycletime", 1, true)
-            or lowerKey:find("firedelay", 1, true) or lowerKey:find("fire_delay", 1, true)
+            or lowerKey:find("firetime", 1, true) or lowerKey:find("cycletime", 1, true) or lowerKey:find("cycle_time", 1, true)
+            or lowerKey:find("firedelay", 1, true) or lowerKey:find("fire_delay", 1, true) or lowerKey:find("firedelaytime", 1, true)
             or lowerKey:find("shootdelay", 1, true) or lowerKey:find("shoot_delay", 1, true)
             or lowerKey:find("shotdelay", 1, true) or lowerKey:find("shot_delay", 1, true)
-            or lowerKey:find("shotcooldown", 1, true) or lowerKey:find("shootcooldown", 1, true)
-            or lowerKey:find("timebetweenshots", 1, true) or lowerKey:find("fireinterval", 1, true)
-            or lowerKey:find("shotinterval", 1, true) or lowerKey:find("refire", 1, true)
+            or lowerKey:find("shotcooldown", 1, true) or lowerKey:find("shootcooldown", 1, true) or lowerKey:find("firecooldown", 1, true)
+            or lowerKey:find("timebetweenshots", 1, true) or lowerKey:find("timebetweenfire", 1, true)
+            or lowerKey:find("fireinterval", 1, true) or lowerKey:find("shootinterval", 1, true)
+            or lowerKey:find("shotinterval", 1, true) or lowerKey:find("attackinterval", 1, true)
+            or lowerKey:find("triggerinterval", 1, true) or lowerKey:find("autointerval", 1, true)
+            or lowerKey:find("refire", 1, true)
             or lowerKey:find("attackdelay", 1, true) or lowerKey:find("attackcooldown", 1, true)
             or lowerKey:find("attacktime", 1, true) or lowerKey:find("usecooldown", 1, true)
             or lowerKey:find("usedelay", 1, true)
@@ -9900,23 +10059,26 @@ local Aimbot = (function()
             or lowerKey:find("swingtime", 1, true)
             or lowerKey:find("slashdelay", 1, true) or lowerKey:find("slashcooldown", 1, true)
             or lowerKey:find("slashtime", 1, true)
-            or lowerKey:find("shoottime", 1, true) or lowerKey:find("shottime", 1, true)
+            or lowerKey:find("shoottime", 1, true) or lowerKey:find("shottime", 1, true) or lowerKey:find("shotwait", 1, true)
+            or lowerKey:find("fire_time", 1, true) or lowerKey:find("shoot_time", 1, true) or lowerKey:find("shot_time", 1, true)
             or lowerKey:find("burstdelay", 1, true) or lowerKey:find("burstcooldown", 1, true)
-            or lowerKey:find("bursttime", 1, true)
+            or lowerKey:find("bursttime", 1, true) or lowerKey:find("burstinterval", 1, true)
             or lowerKey:find("triggerdelay", 1, true) or lowerKey:find("triggercooldown", 1, true)
             or lowerKey:find("actioncooldown", 1, true) or lowerKey:find("actiondelay", 1, true)
             or lowerKey:find("chambertime", 1, true) or lowerKey:find("rechamber", 1, true)
-            or lowerKey:find("bolttime", 1, true) or lowerKey:find("pumpdelay", 1, true)
-            or lowerKey:find("cocktime", 1, true)
+            or lowerKey:find("bolttime", 1, true) or lowerKey:find("bolt_time", 1, true)
+            or lowerKey:find("pumpdelay", 1, true) or lowerKey:find("pumptime", 1, true) or lowerKey:find("pump_time", 1, true)
+            or lowerKey:find("cocktime", 1, true) or lowerKey:find("cock_time", 1, true)
             or lowerKey:find("firewait", 1, true) or lowerKey:find("shootwait", 1, true)
-            or lowerKey:find("waitbetween", 1, true)
+            or lowerKey:find("waitbetween", 1, true) or lowerKey:find("readytime", 1, true)
             or lowerKey:find("fire_cd", 1, true) or lowerKey:find("shot_cd", 1, true)
             or lowerKey:find("shoot_cd", 1, true) or lowerKey:find("attack_cd", 1, true)
             or lowerKey:find("swing_cd", 1, true) or lowerKey:find("cooldowntime", 1, true)
-            or lowerKey:find("cooldown_time", 1, true)
+            or lowerKey:find("cooldown_time", 1, true) or lowerKey:find("cooltime", 1, true) or lowerKey:find("cool_down", 1, true)
             or lowerKey:find("firegap", 1, true) or lowerKey:find("shotgap", 1, true)
             or lowerKey:find("waittime", 1, true) or lowerKey:find("wait_time", 1, true)
-            or lowerKey == "cd" or lowerKey == "delay" or lowerKey == "interval" then
+            or lowerKey:find("delaytime", 1, true) or lowerKey:find("delay_time", 1, true)
+            or lowerKey == "cd" or lowerKey == "cd_time" or lowerKey == "delay" or lowerKey == "interval" then
             return "delay", "rapid"
         end
         if inWeaponTable and (lowerKey == "lastshot" or lowerKey == "lastfire" or lowerKey == "lastshoot"
@@ -9943,7 +10105,9 @@ local Aimbot = (function()
             or lk:find("ammo", 1, true) or lk == "mag" or lk == "mags"
             or lk == "magazine" or lk == "magazines" or lk == "clip" or lk == "clips"
             or lk == "bullets" or lk == "rounds" or lk == "shells" or lk:find("reload", 1, true)
-            or lk == "auto" or lk == "semi" or lk == "camera"
+            or lk:find("bullet", 1, true) or lk:find("projectile", 1, true)
+            or lk:find("ads", 1, true) or lk:find("equip", 1, true) or lk:find("scope", 1, true)
+            or lk == "auto" or lk == "semi" or lk == "camera" or lk == "self" or lk == "state" or lk == "var" or lk == "vars"
     end
 
     local function hasWeaponSignature(tbl, nameSet)
@@ -9957,13 +10121,11 @@ local Aimbot = (function()
                     return false
                 end
                 local matchedThisKey = false
-                if not hasMod then
-                    local mk, mc = classifyWeaponKey(lk, v, "none")
-                    if mk ~= nil and mc ~= "deb" and mc ~= "ammo_ref" then
-                        hasMod = true
-                        matchedThisKey = true
-                        sigCount = sigCount + 1
-                    end
+                local mk, mc = classifyWeaponKey(lk, v, "none")
+                if mk ~= nil and mc ~= "deb" and mc ~= "ammo_ref" then
+                    if not hasMod then hasMod = true end
+                    matchedThisKey = true
+                    sigCount = sigCount + 1
                 end
                 if (not hasWeapon) or (not matchedThisKey) then
                     if (lk == "name" or lk == "weaponname" or lk == "gunname" or lk == "id" or lk == "title")
@@ -9971,10 +10133,10 @@ local Aimbot = (function()
                         hasWeapon = true
                         if not matchedThisKey then sigCount = sigCount + 1 end
                     elseif lk:find("damage", 1, true) or lk == "dmg" or lk:find("bulletspeed", 1, true)
-                        or lk:find("projectilespeed", 1, true) or lk:find("reload", 1, true)
-                        or lk:find("muzzle", 1, true) or lk:find("headshot", 1, true)
-                        or lk:find("pellet", 1, true) or lk == "range" or lk == "automatic"
-                        or lk == "fullauto" or lk == "firemode"
+                        or lk:find("projectilespeed", 1, true) or lk:find("muzzlevelocity", 1, true)
+                        or lk:find("reload", 1, true) or lk:find("muzzle", 1, true) or lk:find("headshot", 1, true)
+                        or lk:find("pellet", 1, true) or lk == "range" or lk == "maxrange" or lk == "automatic"
+                        or lk == "fullauto" or lk == "firemode" or lk == "firerate" or lk == "rpm"
                         or lk:find("maxammo", 1, true) or lk:find("clipsize", 1, true) or lk:find("magsize", 1, true) then
                         hasWeapon = true
                         if not matchedThisKey then sigCount = sigCount + 1 end
@@ -9992,13 +10154,11 @@ local Aimbot = (function()
                         if type(sk) == "string" then
                             local slk = string.lower(sk)
                             local subMatched = false
-                            if not hasMod then
-                                local mk, mc = classifyWeaponKey(slk, sv, subMode)
-                                if mk ~= nil and mc ~= "deb" and mc ~= "ammo_ref" then
-                                    hasMod = true
-                                    subMatched = true
-                                    sigCount = sigCount + 1
-                                end
+                            local smk, smc = classifyWeaponKey(slk, sv, subMode)
+                            if smk ~= nil and smc ~= "deb" and smc ~= "ammo_ref" then
+                                if not hasMod then hasMod = true end
+                                subMatched = true
+                                sigCount = sigCount + 1
                             end
                             if (not hasWeapon) or (not subMatched) then
                                 if (slk == "name" or slk == "weaponname" or slk == "gunname")
@@ -10007,7 +10167,7 @@ local Aimbot = (function()
                                     if not subMatched then sigCount = sigCount + 1 end
                                 elseif slk:find("damage", 1, true) or slk == "dmg" or slk:find("reload", 1, true)
                                     or slk:find("pellet", 1, true) or slk == "range" or slk == "automatic"
-                                    or slk == "fullauto" or slk == "firemode"
+                                    or slk == "fullauto" or slk == "firemode" or slk == "firerate"
                                     or slk:find("maxammo", 1, true) or slk:find("clipsize", 1, true) or slk:find("magsize", 1, true) then
                                     hasWeapon = true
                                     if not subMatched then sigCount = sigCount + 1 end
@@ -10017,20 +10177,37 @@ local Aimbot = (function()
                                     sigCount = sigCount + 1
                                 end
                             end
-                            if hasMod and hasWeapon and sigCount >= 2 then return true end
+                            if hasMod and (hasWeapon or sigCount >= 2) and sigCount >= 2 then return true end
                         end
                     end
                 end
-                if hasMod and hasWeapon and sigCount >= 2 then return true end
+                if hasMod and (hasWeapon or sigCount >= 2) and sigCount >= 2 then return true end
+            end
+        end
+        return false
+    end
+
+    local function isSpringObj(tbl)
+        if type(tbl) ~= "table" then return false end
+        local pos = rawget(tbl, "Position") or rawget(tbl, "p")
+        local vel = rawget(tbl, "Velocity") or rawget(tbl, "v")
+        local tgt = rawget(tbl, "Target") or rawget(tbl, "t")
+        if pos ~= nil and vel ~= nil and tgt ~= nil then
+            local pt = typeof(pos)
+            if pt == "Vector3" or pt == "Vector2" or pt == "number" then
+                return true
             end
         end
         return false
     end
 
     local function scanRapidTable(entry, tbl, depth, visited, subMode)
-        if type(tbl) ~= "table" or depth > 4 or visited[tbl] then return end
-        if type(table.isfrozen) == "function" and table.isfrozen(tbl) then return end
+        if type(tbl) ~= "table" or depth > 5 or visited[tbl] then return end
+        if not tryUnlockTable(tbl) then return end
         visited[tbl] = true
+        if subMode == "recoil" and isSpringObj(tbl) then
+            subMode = "recoil_spring"
+        end
         local keyMap = entry.modules[tbl]
         for k, v in next, tbl do
             if type(k) == "string" then
@@ -10054,9 +10231,10 @@ local Aimbot = (function()
                             keyMap[k] = { orig = v, kind = kind, cat = cat }
                         end
                     end
-                elseif type(v) == "table" and depth < 4 then
-                    if lk:find("spring", 1, true) and (lk:find("recoil", 1, true) or lk:find("kick", 1, true)
-                        or lk:find("punch", 1, true) or lk:find("shake", 1, true) or lk:find("cam", 1, true)) then
+                elseif type(v) == "table" and depth < 5 then
+                    if (lk:find("spring", 1, true) and (lk:find("recoil", 1, true) or lk:find("kick", 1, true)
+                        or lk:find("punch", 1, true) or lk:find("shake", 1, true) or lk:find("cam", 1, true) or lk:find("gun", 1, true) or lk:find("view", 1, true)))
+                        or ((subMode == "recoil" or subMode == "weapon") and isSpringObj(v) and (lk:find("recoil", 1, true) or lk:find("kick", 1, true) or lk:find("punch", 1, true) or lk:find("shake", 1, true) or subMode == "recoil")) then
                         scanRapidTable(entry, v, depth + 1, visited, "recoil_spring")
                     elseif (not isRecoilRecoveryKey(lk)) and (lk:find("recoil", 1, true) or lk:find("kick", 1, true)
                         or lk:find("punch", 1, true) or lk:find("shake", 1, true) or lk:find("camrecoil", 1, true)) then
@@ -10074,21 +10252,27 @@ local Aimbot = (function()
                 end
             elseif type(k) == "number" and (subMode == "recoil" or subMode == "spread") then
                 local vt = typeof(v)
-                if type(v) == "number" and v > 0 and v == v then
+                if type(v) == "number" and v ~= 0 and v == v and abs(v) < 10000 then
                     if not keyMap then keyMap = {} end
                     if not keyMap[k] then keyMap[k] = { orig = v, kind = "zero_num", cat = subMode } end
                 elseif vt == "Vector2" or vt == "Vector3" or vt == "NumberRange" or vt == "CFrame" then
                     if not keyMap then keyMap = {} end
                     local zk = (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or (vt == "CFrame" and "zero_cf") or "zero_nr"
                     if not keyMap[k] then keyMap[k] = { orig = v, kind = zk, cat = subMode } end
-                elseif type(v) == "table" and depth < 4 then
+                elseif type(v) == "table" and depth < 5 then
                     scanRapidTable(entry, v, depth + 1, visited, subMode)
                 end
-            elseif type(v) == "table" and depth < 3 and (subMode == "weapon" or subMode == "recoil" or subMode == "recoil_spring" or subMode == "spread" or subMode == "ammo") then
+            elseif type(v) == "table" and depth < 4 and (subMode == "weapon" or subMode == "recoil" or subMode == "recoil_spring" or subMode == "spread" or subMode == "ammo") then
                 scanRapidTable(entry, v, depth + 1, visited, subMode)
             end
         end
         if keyMap then entry.modules[tbl] = keyMap end
+        if depth < 5 then
+            local metaIdx = getTblMetaIndex(tbl)
+            if metaIdx and not visited[metaIdx] then
+                scanRapidTable(entry, metaIdx, depth + 1, visited, subMode)
+            end
+        end
     end
 
     local function scanRapidContainer(entry, root, visitedInst, visitedTbl, reqFn)
@@ -10247,12 +10431,13 @@ local Aimbot = (function()
         return orig
     end
 
-    local function computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, siblingMax, isInt)
+    local function computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn, siblingMax, isInt)
         if info.cat == "rapid" then
             if not rapidOn then return info.orig end
             if info.kind == "auto" then return true
             elseif info.kind == "semi" then return false
-            elseif info.kind == "strmode" then return "Auto"
+            elseif info.kind == "strmode" then
+                return (type(info.orig) == "string" and info.orig == string.lower(info.orig)) and "auto" or "Auto"
             elseif info.kind == "delay" then
                 local tgt = max(0.005, info.orig / mult)
                 return isInt and floor(tgt + 0.5) or tgt
@@ -10284,23 +10469,49 @@ local Aimbot = (function()
                 return isInt and floor(tgt + 0.5) or tgt
             end
         elseif info.cat == "noreload" then
-            if not (infAmmoOn and noReloadOn) then return info.orig end
+            local wantNoRel = (infAmmoOn and noReloadOn) or (fastReloadOn and instantReload)
+            if (not wantNoRel) and (not fastReloadOn) then return info.orig end
             if info.kind == "deb_false" then
-                return false
+                return wantNoRel and false or info.orig
             elseif info.kind == "zero_num" then
-                return 0
+                if wantNoRel then return 0 end
+                local tgt = max(0.04, info.orig / max(1.1, reloadMult))
+                return isInt and floor(tgt + 0.5) or tgt
+            elseif info.kind == "reload_rate" then
+                local multVal = wantNoRel and 12 or max(1.1, reloadMult)
+                local tgt = min(500, info.orig * multVal)
+                return isInt and floor(tgt + 0.5) or tgt
             end
+        elseif info.cat == "noequip" then
+            if not noEquipOn then return info.orig end
+            if info.kind == "deb_false" then return false
+            elseif info.kind == "equip_rate" then
+                local tgt = min(500, info.orig * 10)
+                return isInt and floor(tgt + 0.5) or tgt
+            end
+            return 0
+        elseif info.cat == "range" then
+            if not rangeOn then return info.orig end
+            local tgt = min(50000, info.orig * rangeMult)
+            return isInt and floor(tgt + 0.5) or tgt
+        elseif info.cat == "bspeed" then
+            if not bspeedOn then return info.orig end
+            local tgt = min(60000, info.orig * bspeedMult)
+            return isInt and floor(tgt + 0.5) or tgt
+        elseif info.cat == "bdrop" then
+            if not bdropOn then return info.orig end
+            return 0
         end
         return info.orig
     end
 
-    local function applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn)
+    local function applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn)
         if not (tool and tool.Parent and entry) then return end
         local maxInstAmmo = entry.ammoMaxVal
         for valObj, info in pairs(entry.values) do
             if info.cat ~= "deb" and valObj and valObj.Parent then
                 local isInt = valObj:IsA("IntValue")
-                local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, maxInstAmmo, isInt)
+                local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn, maxInstAmmo, isInt)
                 local diff = true
                 if type(tgt) == "number" and type(valObj.Value) == "number" then
                     diff = abs(valObj.Value - tgt) > (isInt and 0 or 0.001)
@@ -10314,7 +10525,7 @@ local Aimbot = (function()
             if inst and inst.Parent then
                 for attrName, info in pairs(attrMap) do
                     if info.cat ~= "deb" then
-                        local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, maxInstAmmo, false)
+                        local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn, maxInstAmmo, false)
                         local cur = inst:GetAttribute(attrName)
                         local diff = true
                         if type(tgt) == "number" and type(cur) == "number" then
@@ -10331,7 +10542,7 @@ local Aimbot = (function()
             local tblMax = (entry.ammoMaxTbl and entry.ammoMaxTbl[tbl]) or maxInstAmmo
             for k, info in pairs(keys) do
                 if info.cat ~= "deb" then
-                    local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, tblMax, false)
+                    local tgt = computeTargetFieldVal(info, rapidOn, mult, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn, tblMax, false)
                     if rawget(tbl, k) ~= tgt then
                         pcall(function() tbl[k] = tgt end)
                     end
@@ -10376,9 +10587,32 @@ local Aimbot = (function()
         return cn:find("viewmodel", 1, true) or cn == "vm" or cn:find("vm_", 1, true)
             or cn:find("gun", 1, true) or cn:find("weapon", 1, true)
             or cn:find("arms", 1, true) or cn:find("firstperson", 1, true)
+            or cn:find("fp_", 1, true) or cn:find("equipped", 1, true)
     end
 
-    local function boostRapidAnims(char, tool, mult)
+    local function isWeaponModelCandidate(ch)
+        if not (ch and ch:IsA("Model")) then return false end
+        local cn = string.lower(ch.Name)
+        if isViewModelName(cn) then return true end
+        if ch:FindFirstChildOfClass("AnimationController")
+            or ch:FindFirstChildOfClass("Animator")
+            or ch:FindFirstChildWhichIsA("Animator", true)
+            or ch:FindFirstChildOfClass("LocalScript")
+            or ch:FindFirstChildOfClass("Configuration")
+            or ch:FindFirstChild("Handle")
+            or ch:FindFirstChild("Muzzle", true)
+            or ch:FindFirstChild("FirePoint", true) then
+            return true
+        end
+        if ch:GetAttribute("Weapon") ~= nil or ch:GetAttribute("WeaponName") ~= nil
+            or ch:GetAttribute("Gun") ~= nil or ch:GetAttribute("FireRate") ~= nil
+            or ch:GetAttribute("Ammo") ~= nil then
+            return true
+        end
+        return false
+    end
+
+    local function boostRapidAnims(char, tool, mult, rapidOn, fastRelMult, noEquipOn)
         local animators = {}
         local seenAnim = {}
         local function addAnimator(a)
@@ -10397,8 +10631,7 @@ local Aimbot = (function()
         local cam = workspace.CurrentCamera
         if cam then
             for _, ch in ipairs(cam:GetChildren()) do
-                if ch:IsA("Model") and (ch == tool or isViewModelName(string.lower(ch.Name))
-                    or ch:FindFirstChildOfClass("AnimationController")) then
+                if ch:IsA("Model") and (ch == tool or isWeaponModelCandidate(ch)) then
                     for _, d in ipairs(ch:GetDescendants()) do
                         if d:IsA("Animator") or d:IsA("AnimationController") then addAnimator(d) end
                     end
@@ -10413,21 +10646,31 @@ local Aimbot = (function()
                     local anim = tr and tr.Animation
                     if anim then
                         local ln = string.lower(anim.Name or "")
-                        local isBlocked = ln:find("idle", 1, true) or ln:find("walk", 1, true)
-                            or ln:find("run", 1, true) or ln:find("jump", 1, true)
-                            or ln:find("fall", 1, true) or ln:find("reload", 1, true)
-                            or ln:find("equip", 1, true) or ln:find("holster", 1, true)
-                            or ln:find("inspect", 1, true) or ln:find("aim", 1, true)
-                        local isWeaponAnim = (not isBlocked) and (
-                            (tool and anim:IsDescendantOf(tool))
-                            or (cam and anim:IsDescendantOf(cam))
-                            or ln:find("fire", 1, true) or ln:find("shoot", 1, true) or ln:find("attack", 1, true)
-                            or ln:find("swing", 1, true) or ln:find("slash", 1, true) or ln:find("punch", 1, true)
-                            or ln:find("strike", 1, true) or ln:find("bolt", 1, true) or ln:find("pump", 1, true)
-                            or ln:find("cock", 1, true) or ln:find("shot", 1, true) or ln:find("recoil", 1, true)
-                        )
-                        if isWeaponAnim and tr.Speed < mult * 0.9 then
-                            pcall(function() tr:AdjustSpeed(mult) end)
+                        if fastRelMult and fastRelMult > 1 and ln:find("reload", 1, true) then
+                            if tr.Speed < fastRelMult * 0.9 then
+                                pcall(function() tr:AdjustSpeed(fastRelMult) end)
+                            end
+                        elseif noEquipOn and (ln:find("equip", 1, true) or ln:find("draw", 1, true) or ln:find("deploy", 1, true) or ln:find("aim", 1, true)) then
+                            if tr.Speed < 5.5 then
+                                pcall(function() tr:AdjustSpeed(6) end)
+                            end
+                        elseif rapidOn then
+                            local isBlocked = ln:find("idle", 1, true) or ln:find("walk", 1, true)
+                                or ln:find("run", 1, true) or ln:find("jump", 1, true)
+                                or ln:find("fall", 1, true) or ln:find("reload", 1, true)
+                                or ln:find("equip", 1, true) or ln:find("holster", 1, true)
+                                or ln:find("inspect", 1, true) or ln:find("aim", 1, true)
+                            local isWeaponAnim = (not isBlocked) and (
+                                (tool and anim:IsDescendantOf(tool))
+                                or (cam and anim:IsDescendantOf(cam))
+                                or ln:find("fire", 1, true) or ln:find("shoot", 1, true) or ln:find("attack", 1, true)
+                                or ln:find("swing", 1, true) or ln:find("slash", 1, true) or ln:find("punch", 1, true)
+                                or ln:find("strike", 1, true) or ln:find("bolt", 1, true) or ln:find("pump", 1, true)
+                                or ln:find("cock", 1, true) or ln:find("shot", 1, true) or ln:find("recoil", 1, true)
+                            )
+                            if isWeaponAnim and tr.Speed < mult * 0.9 then
+                                pcall(function() tr:AdjustSpeed(mult) end)
+                            end
                         end
                     end
                 end
@@ -10436,17 +10679,36 @@ local Aimbot = (function()
     end
 
     local function findEquippedWeaponKey(char)
-        local tool = char and char:FindFirstChildOfClass("Tool")
-        if tool then return tool end
+        if char then
+            local tool = char:FindFirstChildOfClass("Tool")
+            if tool then return tool end
+            for _, ch in ipairs(char:GetChildren()) do
+                if ch:IsA("Folder") then
+                    local t = ch:FindFirstChildOfClass("Tool")
+                    if t then return t end
+                end
+            end
+        end
         local cam = workspace.CurrentCamera
         if cam then
             for _, ch in ipairs(cam:GetChildren()) do
-                if ch:IsA("Model") then
-                    local cn = string.lower(ch.Name)
-                    if isViewModelName(cn) or ch:FindFirstChildOfClass("AnimationController")
-                        or ch:FindFirstChildOfClass("Animator") then
-                        return ch
-                    end
+                if isWeaponModelCandidate(ch) then
+                    return ch
+                end
+            end
+        end
+        for _, vmFolderName in ipairs({ "ViewModels", "Viewmodels", "FirstPerson" }) do
+            local vmFolder = workspace:FindFirstChild(vmFolderName)
+            if vmFolder then
+                for _, ch in ipairs(vmFolder:GetChildren()) do
+                    if isWeaponModelCandidate(ch) then return ch end
+                end
+            end
+        end
+        if char then
+            for _, ch in ipairs(char:GetChildren()) do
+                if ch:IsA("Model") and not ch:IsA("Accessory") and isWeaponModelCandidate(ch) then
+                    return ch
                 end
             end
         end
@@ -10456,17 +10718,23 @@ local Aimbot = (function()
     local function isWeaponControllerName(sn)
         if sn:find("chat", 1, true) or sn:find("bubble", 1, true) or sn:find("emote", 1, true)
             or sn == "controlmodule" or sn == "cameramodule" or sn == "playerscriptsloader"
-            or sn == "rbxcharacter" or sn:find("admin", 1, true) or sn:find("shop", 1, true) then
+            or sn == "rbxcharacter" or sn:find("admin", 1, true) or sn:find("shop", 1, true)
+            or sn:find("store", 1, true) or sn:find("badge", 1, true) or sn:find("music", 1, true) then
             return false
         end
         return sn:find("gun", 1, true) or sn:find("weapon", 1, true) or sn:find("shoot", 1, true)
             or sn:find("fire", 1, true) or sn:find("combat", 1, true) or sn:find("fps", 1, true)
             or sn:find("viewmodel", 1, true) or sn == "acs" or sn:find("acs_", 1, true)
             or sn:find("melee", 1, true) or sn:find("sword", 1, true) or sn:find("knife", 1, true)
-            or sn:find("rifle", 1, true) or sn:find("pistol", 1, true) or sn:find("recoil", 1, true)
-            or sn:find("spread", 1, true) or sn:find("bullet", 1, true) or sn:find("projectile", 1, true)
-            or sn:find("ammo", 1, true) or sn:find("tool", 1, true) or sn:find("armory", 1, true)
-            or sn:find("arsenal", 1, true) or sn:find("blaster", 1, true) or sn:find("bow", 1, true)
+            or sn:find("rifle", 1, true) or sn:find("pistol", 1, true) or sn:find("shotgun", 1, true)
+            or sn:find("sniper", 1, true) or sn:find("recoil", 1, true) or sn:find("spread", 1, true)
+            or sn:find("bullet", 1, true) or sn:find("projectile", 1, true) or sn:find("ballistic", 1, true)
+            or sn:find("ammo", 1, true) or sn:find("reload", 1, true) or sn:find("tool", 1, true)
+            or sn:find("armory", 1, true) or sn:find("arsenal", 1, true) or sn:find("blaster", 1, true)
+            or sn:find("bow", 1, true) or sn:find("client", 1, true) or sn:find("framework", 1, true)
+            or sn:find("engine", 1, true) or sn:find("carbon", 1, true) or sn:find("fegun", 1, true)
+            or sn:find("handler", 1, true) or sn:find("controller", 1, true) or sn:find("loadout", 1, true)
+            or sn:find("equip", 1, true) or sn:find("rivals", 1, true) or sn:find("raycast", 1, true)
     end
 
     local function findSubByNameSet(tbl, nameSet, depth, seen)
@@ -10491,6 +10759,91 @@ local Aimbot = (function()
         return nil
     end
 
+    local function addWeaponAliases(nameSet, rawName)
+        if type(rawName) ~= "string" or rawName == "" then return end
+        local ln = string.lower((rawName:gsub("^%s+", ""):gsub("%s+$", "")))
+        if ln == "" then return end
+        nameSet[ln] = true
+        local stripped = ln:gsub("%s*%b[]", ""):gsub("%s*%b()", ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if stripped ~= "" and stripped ~= ln then
+            nameSet[stripped] = true
+        end
+        local compact = (stripped ~= "" and stripped or ln):gsub("[%s_%-]", "")
+        if compact ~= "" and #compact >= 2 then
+            nameSet[compact] = true
+        end
+    end
+
+    local function collectWeaponMetaNames(inst, nameSet)
+        if not inst then return end
+        addWeaponAliases(nameSet, inst.Name)
+        pcall(function()
+            for _, attrKey in ipairs({ "Weapon", "WeaponName", "Gun", "GunName", "ItemName", "DisplayName", "BaseName", "BaseWeapon", "Config", "Preset", "Id" }) do
+                local v = inst:GetAttribute(attrKey)
+                if type(v) == "string" then addWeaponAliases(nameSet, v) end
+            end
+        end)
+        for _, ch in ipairs(inst:GetChildren()) do
+            if ch:IsA("StringValue") then
+                local ln = string.lower(ch.Name)
+                if ln == "weapon" or ln == "weaponname" or ln == "gun" or ln == "gunname"
+                    or ln == "itemname" or ln == "basename" or ln == "config" or ln == "preset" then
+                    addWeaponAliases(nameSet, ch.Value)
+                end
+            end
+        end
+    end
+
+    local function buildViewModelSig(char, cam)
+        local parts = {}
+        if cam then
+            for _, ch in ipairs(cam:GetChildren()) do
+                if isWeaponModelCandidate(ch) then
+                    parts[#parts + 1] = ch.Name
+                    for _, vmChild in ipairs(ch:GetChildren()) do
+                        if vmChild:IsA("Model") or vmChild:IsA("Tool") then
+                            parts[#parts + 1] = vmChild.Name
+                        end
+                    end
+                end
+            end
+        end
+        if char then
+            for _, ch in ipairs(char:GetChildren()) do
+                if ch:IsA("Tool") or (ch:IsA("Model") and not ch:IsA("Accessory") and isWeaponModelCandidate(ch)) then
+                    parts[#parts + 1] = ch.Name
+                end
+            end
+        end
+        return table.concat(parts, "|")
+    end
+
+    local function restoreRapidTools()
+        if next(rapidPatched) == nil then
+            rapidLastMult = nil
+            return
+        end
+        for _, entry in pairs(rapidPatched) do
+            for valObj, info in pairs(entry.values) do
+                if info.cat ~= "deb" and valObj and valObj.Parent then pcall(function() valObj.Value = info.orig end) end
+            end
+            for inst, attrMap in pairs(entry.attrs) do
+                if inst and inst.Parent then
+                    for attrName, info in pairs(attrMap) do
+                        if info.cat ~= "deb" then pcall(function() inst:SetAttribute(attrName, info.orig) end) end
+                    end
+                end
+            end
+            for tbl, keys in pairs(entry.modules) do
+                for k, info in pairs(keys) do
+                    if info.cat ~= "deb" then pcall(function() tbl[k] = info.orig end) end
+                end
+            end
+        end
+        table.clear(rapidPatched)
+        rapidLastMult = nil
+    end
+
     local function applyRapidToChar(char, A, W, now)
         local rapidOn = (A.SilentRapidFire == true)
         local mult = clamp(A.SilentRapidMult or 3.0, 1.1, 15.0)
@@ -10500,48 +10853,77 @@ local Aimbot = (function()
         local spreadKeep = spreadOn and clamp(1 - (W.SpreadReducePct or 100) / 100, 0, 1) or 1
         local infAmmoOn = (W and W.InfAmmo == true) or false
         local noReloadOn = (W and W.InfAmmoNoReload ~= false) or false
+        local fastReloadOn = (W and W.FastReload == true) or false
+        local reloadMult = clamp((W and W.ReloadMult) or 4.0, 1.5, 10.0)
+        local instantReload = (W and W.InstantReload == true) or false
+        local noEquipOn = (W and W.NoEquipDelay == true) or false
+        local rangeOn = (W and W.RangeBoost == true) or false
+        local rangeMult = clamp((W and W.RangeMult) or 5.0, 1.5, 20.0)
+        local bspeedOn = (W and W.BulletSpeedBoost == true) or false
+        local bspeedMult = clamp((W and W.BulletSpeedMult) or 3.0, 1.5, 10.0)
+        local bdropOn = (W and W.NoBulletDrop == true) or false
 
         local tool = findEquippedWeaponKey(char)
         local isFallbackChar = false
         if not tool then
-            if infAmmoOn and char and char.Parent then
+            if char and char.Parent then
                 tool = char
                 isFallbackChar = true
             else
                 return
             end
         end
+        local cam = workspace.CurrentCamera
+        local vmSig = buildViewModelSig(char, cam)
+        local entry = rapidPatched[tool]
+        if entry and (isFallbackChar or (tool:IsA("Model") and not tool:IsA("Tool"))) and entry.vmSig ~= nil and entry.vmSig ~= vmSig then
+            restoreRapidTools()
+            entry = nil
+        end
+
         local debBypassOn = (rapidOn and A.SilentRapidWaitBypass == true and (visState.m1Down or visState.autoHeldM1))
-        if (not isFallbackChar) and rapidOn and A.SilentRapidAnim ~= false then
-            boostRapidAnims(char, tool, mult)
+        if not isFallbackChar then
+            local wantRapidAnim = rapidOn and A.SilentRapidAnim ~= false
+            local fastRelMult = fastReloadOn and (instantReload and 12 or reloadMult) or ((infAmmoOn and noReloadOn) and 10 or 0)
+            if wantRapidAnim or fastRelMult > 1 or noEquipOn then
+                boostRapidAnims(char, tool, mult, wantRapidAnim, fastRelMult, noEquipOn)
+            end
         end
         local deepOn = (rapidOn and A.SilentRapidDeepScan ~= false)
             or recoilOn
             or (spreadOn and W.NoSpreadDeep ~= false)
             or (infAmmoOn and W.InfAmmoDeep ~= false)
-        local entry = rapidPatched[tool]
-        local stateKey = tostring(rapidOn) .. ":" .. tostring(mult) .. ":" .. tostring(recoilKeep) .. ":" .. tostring(spreadKeep) .. ":" .. tostring(infAmmoOn) .. ":" .. tostring(noReloadOn)
+            or fastReloadOn or noEquipOn or rangeOn or bspeedOn or bdropOn
+        local stateKey = table.concat({
+            tostring(rapidOn), tostring(mult), tostring(recoilKeep), tostring(spreadKeep),
+            tostring(infAmmoOn), tostring(noReloadOn), tostring(fastReloadOn), tostring(reloadMult),
+            tostring(instantReload), tostring(noEquipOn), tostring(rangeOn), tostring(rangeMult),
+            tostring(bspeedOn), tostring(bspeedMult), tostring(bdropOn)
+        }, ":")
         local retryContainers = (entry ~= nil and infAmmoOn and (not entry.hasAmmo) and (now - (entry.lastAmmoRetry or 0)) >= 1.5)
-        if not entry or retryContainers or (deepOn and not entry.deepDone and (now - rapidLastGcAt) >= 0.45) then
+        local emptyDeepRetry = (entry ~= nil and deepOn and entry.deepDone and (entry.deepTries or 1) < 3
+            and next(entry.values) == nil and next(entry.attrs) == nil and next(entry.modules) == nil
+            and (now - (entry.lastDeepAt or 0)) >= 2.0)
+        if not entry or retryContainers or emptyDeepRetry or (deepOn and not entry.deepDone and (now - rapidLastGcAt) >= 0.45) then
             local isNew = (entry == nil)
             if isNew then
-                entry = { values = {}, attrs = {}, modules = {}, ammoMaxTbl = {}, ammoMaxVal = nil, hasAmmo = false, lastAmmoRetry = now, nativeAuto = false, deepDone = false }
-            elseif retryContainers then
-                entry.lastAmmoRetry = now
+                entry = { values = {}, attrs = {}, modules = {}, ammoMaxTbl = {}, ammoMaxVal = nil, hasAmmo = false, lastAmmoRetry = now, nativeAuto = false, deepDone = false, deepTries = 0, lastDeepAt = 0, vmSig = vmSig }
+            else
+                if retryContainers then entry.lastAmmoRetry = now end
+                if emptyDeepRetry then entry.deepDone = false end
+                entry.vmSig = vmSig
             end
             local reqFn = (type(require) == "function") and require or nil
             local visitedInst, visitedTbl = {}, {}
             local nameSet = {}
             if not isFallbackChar then
-                local toolLower = string.lower(tool.Name)
-                nameSet[toolLower] = true
+                collectWeaponMetaNames(tool, nameSet)
             end
-            local cam = workspace.CurrentCamera
-            if isNew or retryContainers then
+            if isNew or retryContainers or emptyDeepRetry then
                 if not isFallbackChar then
                     scanRapidContainer(entry, tool, visitedInst, visitedTbl, reqFn)
                 end
-                if infAmmoOn then
+                if infAmmoOn or isFallbackChar then
                     scanExtraAmmoContainer(entry, char, visitedInst)
                     scanExtraAmmoContainer(entry, LP, visitedInst)
                 end
@@ -10549,10 +10931,9 @@ local Aimbot = (function()
                     for _, ch in ipairs(cam:GetChildren()) do
                         if ch:IsA("Model") then
                             local cn = string.lower(ch.Name)
-                            if ch == tool or ((not isFallbackChar) and cn == string.lower(tool.Name)) or isViewModelName(cn)
-                                or ch:FindFirstChildOfClass("AnimationController") then
+                            if ch == tool or ((not isFallbackChar) and cn == string.lower(tool.Name)) or isWeaponModelCandidate(ch) then
                                 if ch ~= tool then
-                                    nameSet[cn] = true
+                                    collectWeaponMetaNames(ch, nameSet)
                                     scanRapidContainer(entry, ch, visitedInst, visitedTbl, reqFn)
                                 end
                                 for _, vmChild in ipairs(ch:GetChildren()) do
@@ -10561,7 +10942,7 @@ local Aimbot = (function()
                                         if not (vmn:find("arm", 1, true) or vmn:find("hand", 1, true) or vmn:find("sleeve", 1, true)
                                             or vmn:find("glove", 1, true) or vmn:find("rig", 1, true) or vmn:find("torso", 1, true)
                                             or vmn:find("head", 1, true) or vmn:find("humanoid", 1, true)) then
-                                            nameSet[vmn] = true
+                                            collectWeaponMetaNames(vmChild, nameSet)
                                         end
                                     end
                                 end
@@ -10571,13 +10952,13 @@ local Aimbot = (function()
                 end
             elseif cam then
                 for _, ch in ipairs(cam:GetChildren()) do
-                    if ch:IsA("Model") and (ch == tool or isViewModelName(string.lower(ch.Name))) then
+                    if ch:IsA("Model") and (ch == tool or isWeaponModelCandidate(ch)) then
                         for _, vmChild in ipairs(ch:GetChildren()) do
                             if vmChild:IsA("Model") or vmChild:IsA("Tool") then
                                 local vmn = string.lower(vmChild.Name)
                                 if not (vmn:find("arm", 1, true) or vmn:find("hand", 1, true) or vmn:find("sleeve", 1, true)
                                     or vmn:find("glove", 1, true) or vmn:find("rig", 1, true)) then
-                                    nameSet[vmn] = true
+                                    addWeaponAliases(nameSet, vmChild.Name)
                                 end
                             end
                         end
@@ -10586,13 +10967,18 @@ local Aimbot = (function()
             end
             if deepOn and not entry.deepDone then
                 entry.deepDone = true
+                entry.deepTries = (entry.deepTries or 0) + 1
+                entry.lastDeepAt = now
                 rapidLastGcAt = now
+                local api = getRapidApi()
+                local toolScripts = {}
                 local rs = game:GetService("ReplicatedStorage")
                 if rs then
                     for _, desc in ipairs(rs:GetDescendants()) do
                         local dn = string.lower(desc.Name)
                         if nameSet[dn] then
                             if desc:IsA("ModuleScript") and reqFn then
+                                toolScripts[desc] = true
                                 local okM, tbl = pcall(reqFn, desc)
                                 if okM and type(tbl) == "table" then
                                     scanRapidTable(entry, tbl, 1, visitedTbl, "weapon")
@@ -10605,7 +10991,8 @@ local Aimbot = (function()
                                 or dn:find("ban", 1, true) or dn:find("kick", 1, true) or dn:find("security", 1, true)
                                 or dn:find("server", 1, true) or dn:find("cmd", 1, true) or dn:find("log", 1, true)
                                 or dn:find("analytics", 1, true) or dn:find("shop", 1, true) or dn:find("store", 1, true)
-                                or dn:find("gui", 1, true) or dn == "ui")
+                                or dn:find("gui", 1, true) or dn == "ui" or dn:find("badge", 1, true)
+                                or dn:find("music", 1, true) or dn:find("chat", 1, true) or dn:find("emote", 1, true))
                             and (dn:find("weapon", 1, true) or dn:find("gun", 1, true) or dn:find("stat", 1, true)
                                 or dn:find("config", 1, true) or dn:find("item", 1, true) or dn:find("setting", 1, true)
                                 or dn:find("data", 1, true) or dn:find("tool", 1, true) or dn:find("armory", 1, true)
@@ -10613,19 +11000,24 @@ local Aimbot = (function()
                                 or dn:find("sword", 1, true) or dn:find("knife", 1, true) or dn:find("combat", 1, true)
                                 or dn:find("loadout", 1, true) or dn:find("info", 1, true) or dn:find("catalog", 1, true)
                                 or dn == "db" or dn:find("database", 1, true) or dn:find("shared", 1, true)
-                                or dn:find("fps", 1, true) or dn:find("acs", 1, true)) then
+                                or dn:find("fps", 1, true) or dn:find("acs", 1, true) or dn:find("carbon", 1, true)
+                                or dn:find("fegun", 1, true) or dn:find("client", 1, true) or dn:find("framework", 1, true)
+                                or dn:find("engine", 1, true) or dn:find("projectile", 1, true) or dn:find("ballistic", 1, true)
+                                or dn:find("handler", 1, true) or dn:find("controller", 1, true) or dn:find("registry", 1, true)
+                                or dn:find("preset", 1, true) or dn:find("raycast", 1, true) or dn:find("weaponry", 1, true)) then
+                            toolScripts[desc] = true
                             local okM, tbl = pcall(reqFn, desc)
                             if okM and type(tbl) == "table" then
                                 local sub = findSubByNameSet(tbl, nameSet, 0, {})
                                 if type(sub) == "table" then
                                     scanRapidTable(entry, sub, 1, visitedTbl, "weapon")
+                                elseif hasWeaponSignature(tbl, nameSet) then
+                                    scanRapidTable(entry, tbl, 1, visitedTbl, "weapon")
                                 end
                             end
                         end
                     end
                 end
-                local api = getRapidApi()
-                local toolScripts = {}
                 local function collectScriptContainer(root, filterByName)
                     if not root then return end
                     for _, desc in ipairs(root:GetDescendants()) do
@@ -10639,11 +11031,20 @@ local Aimbot = (function()
                                     end
                                 end
                             end
-                        elseif filterByName and reqFn and desc:IsA("ModuleScript") and isWeaponControllerName(string.lower(desc.Name)) then
-                            local okM, tbl = pcall(reqFn, desc)
-                            if okM and type(tbl) == "table" then
-                                local sub = findSubByNameSet(tbl, nameSet, 0, {})
-                                scanRapidTable(entry, sub or tbl, 1, visitedTbl, "weapon")
+                        elseif desc:IsA("ModuleScript") then
+                            if (not filterByName) or isWeaponControllerName(string.lower(desc.Name)) then
+                                toolScripts[desc] = true
+                                if reqFn then
+                                    local okM, tbl = pcall(reqFn, desc)
+                                    if okM and type(tbl) == "table" then
+                                        local sub = findSubByNameSet(tbl, nameSet, 0, {})
+                                        if type(sub) == "table" then
+                                            scanRapidTable(entry, sub, 1, visitedTbl, "weapon")
+                                        elseif (not filterByName) or hasWeaponSignature(tbl, nameSet) then
+                                            scanRapidTable(entry, tbl, 1, visitedTbl, "weapon")
+                                        end
+                                    end
+                                end
                             end
                         end
                     end
@@ -10653,8 +11054,7 @@ local Aimbot = (function()
                 end
                 if cam then
                     for _, ch in ipairs(cam:GetChildren()) do
-                        if ch:IsA("Model") and ch ~= tool and (isViewModelName(string.lower(ch.Name))
-                            or ch:FindFirstChildOfClass("AnimationController")) then
+                        if ch:IsA("Model") and ch ~= tool and isWeaponModelCandidate(ch) then
                             collectScriptContainer(ch, false)
                         end
                     end
@@ -10662,6 +11062,11 @@ local Aimbot = (function()
                 if LP then
                     collectScriptContainer(LP:FindFirstChildOfClass("PlayerScripts"), true)
                     collectScriptContainer(LP:FindFirstChildOfClass("PlayerGui"), true)
+                    collectScriptContainer(LP:FindFirstChildOfClass("Backpack"), true)
+                end
+                local okRF, rf = pcall(function() return game:GetService("ReplicatedFirst") end)
+                if okRF and rf then
+                    collectScriptContainer(rf, true)
                 end
                 if char and (isFallbackChar or char ~= tool) then
                     collectScriptContainer(char, true)
@@ -10716,17 +11121,18 @@ local Aimbot = (function()
                 end
             end
             rapidPatched[tool] = entry
-            applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn)
+            applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn)
             if debBypassOn then applyDebounceBypass(tool, entry) end
             rapidLastMult = stateKey
             rapidLastPoll = now
         else
-            local isShootingNow = (visState.m1Down or visState.autoHeldM1 or (now - visState.lastShotAt) <= 0.20)
-            local pollRate = (infAmmoOn and (isShootingNow and 0 or 0.12))
-                or ((recoilOn or spreadOn) and isShootingNow and 0.02)
+            local isShootingNow = (visState.m1Down or visState.autoHeldM1 or (now - visState.lastShotAt) <= 0.28)
+            local pollRate = ((infAmmoOn or recoilOn or spreadOn) and isShootingNow) and 0
+                or (infAmmoOn and 0.12)
+                or (fastReloadOn and isShootingNow and 0.02)
                 or 0.25
             if rapidLastMult ~= stateKey or (now - rapidLastPoll) >= pollRate then
-                applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn)
+                applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn)
                 if debBypassOn then applyDebounceBypass(tool, entry) end
                 rapidLastMult = stateKey
                 rapidLastPoll = now
@@ -10734,32 +11140,6 @@ local Aimbot = (function()
                 applyDebounceBypass(tool, entry)
             end
         end
-    end
-
-    local function restoreRapidTools()
-        if next(rapidPatched) == nil then
-            rapidLastMult = nil
-            return
-        end
-        for _, entry in pairs(rapidPatched) do
-            for valObj, info in pairs(entry.values) do
-                if info.cat ~= "deb" and valObj and valObj.Parent then pcall(function() valObj.Value = info.orig end) end
-            end
-            for inst, attrMap in pairs(entry.attrs) do
-                if inst and inst.Parent then
-                    for attrName, info in pairs(attrMap) do
-                        if info.cat ~= "deb" then pcall(function() inst:SetAttribute(attrName, info.orig) end) end
-                    end
-                end
-            end
-            for tbl, keys in pairs(entry.modules) do
-                for k, info in pairs(keys) do
-                    if info.cat ~= "deb" then pcall(function() tbl[k] = info.orig end) end
-                end
-            end
-        end
-        table.clear(rapidPatched)
-        rapidLastMult = nil
     end
 
     local function isToolAuto(tool)
@@ -10818,6 +11198,25 @@ local Aimbot = (function()
         return vuSvc or nil
     end
 
+    local function getVirtualInput()
+        if visState.vimSvc == false then return nil end
+        if visState.vimSvc == nil then
+            local ok, v = pcall(function() return game:GetService("VirtualInputManager") end)
+            visState.vimSvc = (ok and v) or false
+        end
+        return visState.vimSvc or nil
+    end
+
+    local function getClickXY(cam)
+        local c = cam or workspace.CurrentCamera
+        if UIS.MouseBehavior == Enum.MouseBehavior.Default then
+            local ml = UIS:GetMouseLocation()
+            return floor(ml.X + 0.5), floor(ml.Y + 0.5)
+        end
+        local vp = c and c.ViewportSize or v2(1280, 720)
+        return floor(vp.X * 0.5), floor(vp.Y * 0.5)
+    end
+
     local function getFireSignal()
         local g = getgenv_()
         if type(firesignal) == "function" then return firesignal end
@@ -10831,6 +11230,16 @@ local Aimbot = (function()
             visState.autoReleaseAt = 0
             local rel = getMouse1Release()
             if rel then pcall(rel) end
+            if visState.vimHeld then
+                visState.vimHeld = false
+                local vim = getVirtualInput()
+                if vim then
+                    local cx, cy = getClickXY(cam)
+                    visState.syntheticClick = true
+                    pcall(function() vim:SendMouseButtonEvent(cx, cy, 0, false, game, 0) end)
+                    visState.syntheticClick = false
+                end
+            end
             if visState.vuHeld then
                 visState.vuHeld = false
                 local vu = getVirtualUser()
@@ -10866,6 +11275,7 @@ local Aimbot = (function()
         local isAuto = isToolAuto(tool)
         local isToolInst = (tool ~= nil and tool:IsA("Tool"))
         local needsClickSignal = (not isToolInst) or (not isAuto)
+        local firedAny = isToolInst
         for _ = 1, burstCount do
             if isToolInst then
                 pcall(function() tool:Activate() end)
@@ -10873,20 +11283,35 @@ local Aimbot = (function()
                     pcall(fs, tool.Activated)
                 end
             end
-            if needsClickSignal and fs then
-                if silentState.mouse then
-                    pcall(fs, silentState.mouse.Button1Up)
-                    pcall(fs, silentState.mouse.Button1Down)
-                end
-                if visState.m1InputObj then
-                    visState.syntheticClick = true
-                    pcall(fs, UIS.InputEnded, visState.m1InputObj, false)
-                    pcall(fs, UIS.InputBegan, visState.m1InputObj, false)
-                    visState.syntheticClick = false
+            if needsClickSignal then
+                if fs and (silentState.mouse or visState.m1InputObj) then
+                    if silentState.mouse then
+                        pcall(fs, silentState.mouse.Button1Up)
+                        pcall(fs, silentState.mouse.Button1Down)
+                        firedAny = true
+                    end
+                    if visState.m1InputObj then
+                        visState.syntheticClick = true
+                        pcall(fs, UIS.InputEnded, visState.m1InputObj, false)
+                        pcall(fs, UIS.InputBegan, visState.m1InputObj, false)
+                        visState.syntheticClick = false
+                        firedAny = true
+                    end
+                else
+                    local vu = getVirtualUser()
+                    if vu then
+                        local c = workspace.CurrentCamera
+                        pcall(function()
+                            vu:CaptureController()
+                            vu:Button1Down(v2(0, 0), c and c.CFrame or cfNew())
+                            vu:Button1Up(v2(0, 0), c and c.CFrame or cfNew())
+                        end)
+                        firedAny = true
+                    end
                 end
             end
         end
-        return isToolInst or (fs ~= nil and (silentState.mouse ~= nil or visState.m1InputObj ~= nil))
+        return firedAny
     end
 
     local function fireAutoInput(tool, burstCount, holdRate, nowFrame, cam)
@@ -10903,7 +11328,7 @@ local Aimbot = (function()
         end
         local m1p, m1r = getMouse1Press(), getMouse1Release()
         local didSignal = false
-        if m1p and m1r and (not isToolInst or burstCount == 1) then
+        if m1p and m1r then
             pcall(m1p)
             didSignal = true
         elseif not isToolInst then
@@ -10914,6 +11339,17 @@ local Aimbot = (function()
             end
         end
         if (not m1p) or (not m1r) or visState.m1PressWorks == false then
+            local vim = getVirtualInput()
+            if vim then
+                local cx, cy = getClickXY(cam)
+                visState.syntheticClick = true
+                local okV = pcall(function() vim:SendMouseButtonEvent(cx, cy, 0, true, game, 0) end)
+                visState.syntheticClick = false
+                if okV then
+                    visState.vimHeld = true
+                    didSignal = true
+                end
+            end
             local vu = getVirtualUser()
             if vu then
                 local c = cam or workspace.CurrentCamera
@@ -11052,7 +11488,11 @@ local Aimbot = (function()
         return v2(vp.X * 0.5, vp.Y * 0.5)
     end
 
-    local function getSilentFovCenter(cam)
+    local function getSilentFovCenter(cam, A)
+        if A and A.SilentFollowCursor == false then
+            local vp = cam.ViewportSize
+            return v2(vp.X * 0.5, vp.Y * 0.5)
+        end
         local menuOpen = (Library and Library._window and Library._window._visible) == true
         if (not menuOpen) and UIS.MouseEnabled and UIS.MouseBehavior == Enum.MouseBehavior.Default then
             return UIS:GetMouseLocation()
@@ -11423,7 +11863,25 @@ local Aimbot = (function()
         local camPos = cam.CFrame.Position
         local fovRad = clamp(A.FOV or 200, 10, 2000)
         local maxDist = clamp(A.MaxDistance or 2500, 10, 25000)
+        local pMode = A._priorityMode
         local best, bestDist, bestOffset = nil, math.huge, nil
+
+        local function evalScore(char, part, dist2D)
+            if not pMode or pMode == "Прицел (FOV)" then
+                return dist2D
+            elseif pMode == "Дистанция (3D)" then
+                return (partPos(part) - camPos).Magnitude
+            elseif pMode == "Минимум HP" then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                local hp = Module.getHealth(char, hum)
+                return (hp or 100) + dist2D * 0.005
+            elseif pMode == "Видимый + Близко" then
+                local d3 = (partPos(part) - camPos).Magnitude
+                local vis = isAimVisible(cam, char, part, A)
+                return vis and d3 or (50000 + d3)
+            end
+            return dist2D
+        end
 
         local seenPlrs = {}
         for key, d in pairs(playersData) do
@@ -11431,8 +11889,11 @@ local Aimbot = (function()
             local char = validTargetEntry(key, d.parts, A)
             if char then
                 local part, dist2D, _, off = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
-                if part and dist2D < bestDist then
-                    best, bestDist, bestOffset = part, dist2D, off
+                if part then
+                    local sc = evalScore(char, part, dist2D)
+                    if sc < bestDist then
+                        best, bestDist, bestOffset = part, sc, off
+                    end
                 end
             end
         end
@@ -11441,8 +11902,11 @@ local Aimbot = (function()
                 local char = validTargetEntry(plr, nil, A)
                 if char then
                     local part, dist2D, _, off = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
-                    if part and dist2D < bestDist then
-                        best, bestDist, bestOffset = part, dist2D, off
+                    if part then
+                        local sc = evalScore(char, part, dist2D)
+                        if sc < bestDist then
+                            best, bestDist, bestOffset = part, sc, off
+                        end
                     end
                 end
             end
@@ -11460,7 +11924,8 @@ local Aimbot = (function()
         silentCfg.WallCheck = (A.SilentWallCheck ~= false) and (A.SilentWallbang ~= true) and (A.SilentMagicBullet ~= true)
         silentCfg._ignoreFov = (A.SilentMagicBullet == true) and ((A.SilentMagicIgnoreFOV == true) or (A.SilentMagicMode == "Агрессивный (360° Карта)"))
         silentCfg._allowBigHitboxPeek = (C ~= nil and C.HitboxEnabled == true)
-        return closestToFov(cam, silentCfg, getSilentFovCenter(cam))
+        silentCfg._priorityMode = A.SilentPriority or "Прицел (FOV)"
+        return closestToFov(cam, silentCfg, getSilentFovCenter(cam, A))
     end
 
     local function humanizedDirection(camDir, desired, dt, A, now)
@@ -11572,7 +12037,9 @@ local Aimbot = (function()
         end
         local chosenVel
         if A and A.PredictResolver ~= false then
-            if rawVel.Magnitude > 140 or (rawVel.Magnitude > 28 and (rawVel - derivedVel).Magnitude > max(35, derivedVel.Magnitude * 1.4)) then
+            if rawVel.Magnitude > 140
+                or (rawVel.Magnitude > 16 and derivedVel.Magnitude < 2.5)
+                or (rawVel.Magnitude > 28 and (rawVel - derivedVel).Magnitude > max(35, derivedVel.Magnitude * 1.4)) then
                 chosenVel = derivedVel
             else
                 chosenVel = rawVel * 0.72 + derivedVel * 0.28
@@ -11670,55 +12137,6 @@ local Aimbot = (function()
         return o
     end
 
-    local function getTracerMuzzleOrigin(fromPos, cam)
-        if not cam then return fromPos end
-        local camCF = cam.CFrame
-        if (fromPos - camCF.Position).Magnitude >= 1.25 then
-            return fromPos
-        end
-        local myChar = (LP and getChar(LP)) or (LP and LP.Character)
-        local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-        if tool then
-            local muzzle = tool:FindFirstChild("Muzzle", true) or tool:FindFirstChild("Barrel", true)
-                or tool:FindFirstChild("FirePoint", true) or tool:FindFirstChild("Handle")
-            if muzzle then
-                local mPos
-                if muzzle:IsA("Attachment") then
-                    mPos = muzzle.WorldPosition
-                elseif muzzle:IsA("BasePart") then
-                    mPos = muzzle.Position
-                end
-                if mPos then
-                    local rel = camCF:PointToObjectSpace(mPos)
-                    local d = (mPos - camCF.Position).Magnitude
-                    if d >= 0.7 and d <= 8.0 and rel.Z < -0.25 then
-                        return mPos
-                    end
-                end
-            end
-        end
-        return camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.38 + camCF.LookVector * 1.15
-    end
-
-    local function pushBulletTracer(fromPos, toPos, isSilent, fromAutoFire)
-        local A = Profile and Profile.Aimbot
-        if not (A and A.BulletTracers) then return end
-        if typeof(fromPos) ~= "Vector3" or typeof(toPos) ~= "Vector3" then return end
-        local now = clock()
-        if not fromAutoFire then
-            if (not visState.m1Down) and (now - visState.lastFireInput) > 0.16 then return end
-        end
-        if (toPos - fromPos).Magnitude < 0.25 then return end
-        if now - visState.lastBSpawn < 0.045 then return end
-        visState.lastBSpawn = now
-        local spawnOrigin = getTracerMuzzleOrigin(fromPos, workspace.CurrentCamera)
-        local evs = visState.bEvents
-        if #evs >= 14 then
-            tremove(evs, 1)
-        end
-        evs[#evs + 1] = { p0 = spawnOrigin, p1 = toPos, born = now, isSilent = (isSilent == true) }
-    end
-
     local function hideArcPool(arcs)
         if not arcs then return end
         for i = 1, #arcs do
@@ -11757,16 +12175,6 @@ local Aimbot = (function()
         end
     end
 
-    local function hideBulletPool()
-        for i = 1, #visState.bPool do
-            local b = visState.bPool[i]
-            if b.out then b.out.Visible = false end
-            if b.main then b.main.Visible = false end
-            if b.ringOut then b.ringOut.Visible = false end
-            if b.ring then b.ring.Visible = false end
-        end
-    end
-
     local function hideVisuals()
         hideFovGroup(FOV_SLOTS.aim)
         hideFovGroup(FOV_SLOTS.silent)
@@ -11786,7 +12194,6 @@ local Aimbot = (function()
         if visState.predDot then visState.predDot.Visible = false end
         if visState.predRingOut then visState.predRingOut.Visible = false end
         if visState.predRing then visState.predRing.Visible = false end
-        hideBulletPool()
         if HUD and HUD.setAimLocked then HUD.setAimLocked(false, false) end
     end
 
@@ -12062,7 +12469,7 @@ local Aimbot = (function()
 
         local vp = cam.ViewportSize
         local center = getFovCenter(cam, A)
-        local sCenter = getSilentFovCenter(cam)
+        local sCenter = getSilentFovCenter(cam, A)
         local lockReact = (A.FOVLockReact ~= false)
 
         if A.Enabled and A.ShowFOV then
@@ -12267,67 +12674,6 @@ local Aimbot = (function()
             if visState.predDotOut then visState.predDotOut.Visible = false end
             if visState.predDot then visState.predDot.Visible = false end
         end
-
-        local evs = visState.bEvents
-        if A.BulletTracers and #evs > 0 then
-            local life = clamp(A.BulletTracerLife or 0.45, 0.15, 1.50)
-            local bW = clamp(A.BulletTracerWidth or 2.0, 1.0, 5.0)
-            local bCol = A.BulletTracerColor or rgb(242, 66, 94)
-            local wantRing = (A.BulletImpactRing ~= false)
-            local poolIdx = 0
-            for i = #evs, 1, -1 do
-                local ev = evs[i]
-                local age = now - ev.born
-                if age < 0 or age >= life then
-                    tremove(evs, i)
-                else
-                    local s0, s1 = projectSeg3D(cam, ev.p0, ev.p1)
-                    if s0 and s1 then
-                        poolIdx += 1
-                        local slot = visState.bPool[poolIdx]
-                        if not slot then
-                            slot = {
-                                out = newDraw("Line", 12),
-                                main = newDraw("Line", 13),
-                                ringOut = newDraw("Circle", 12),
-                                ring = newDraw("Circle", 13),
-                            }
-                            visState.bPool[poolIdx] = slot
-                        end
-                        local prog = age / life
-                        local alpha = (1 - prog) * (1 - prog)
-                        local c = ev.isSilent and bCol or bCol:Lerp(WHITE, 0.2)
-                        GuiOcclude.setLine(slot.out, s0, s1, BLACK, bW + 2.4, alpha * 0.60)
-                        GuiOcclude.setLine(slot.main, s0, s1, c, bW, alpha * 0.95)
-                        if wantRing then
-                            local sp1, on1 = cam:WorldToViewportPoint(ev.p1)
-                            if on1 and sp1.Z > 0.1 then
-                                local impPt = v2(sp1.X, sp1.Y)
-                                local rRad = 4 + prog * 14
-                                GuiOcclude.setCircle(slot.ringOut, impPt, rRad, 20, false, BLACK, alpha * 0.55, 2.8)
-                                GuiOcclude.setCircle(slot.ring, impPt, rRad, 20, false, c:Lerp(WHITE, 0.25), alpha * 0.85, 1.3)
-                            else
-                                slot.ringOut.Visible = false
-                                slot.ring.Visible = false
-                            end
-                        else
-                            slot.ringOut.Visible = false
-                            slot.ring.Visible = false
-                        end
-                    end
-                end
-            end
-            for i = poolIdx + 1, #visState.bPool do
-                local slot = visState.bPool[i]
-                slot.out.Visible = false
-                slot.main.Visible = false
-                slot.ringOut.Visible = false
-                slot.ring.Visible = false
-            end
-        else
-            if not A.BulletTracers and #evs > 0 then table.clear(evs) end
-            hideBulletPool()
-        end
     end
 
     local ensureSilentHooks, restoreSilentHooks
@@ -12460,6 +12806,12 @@ local Aimbot = (function()
                 end
                 attempts[#attempts + 1] = { ptPos + v3(0, sz.Y * 0.55 + 0.85, 0), v3(0, -(sz.Y + 4.5), 0) }
                 attempts[#attempts + 1] = { ptPos + u * dirPad, -u * (dirPad + maxHalf) }
+                if not tightOnly then
+                    local right = safeUnit(u:Cross(UP_AXIS), FALLBACK_RIGHT)
+                    local sidePad = clamp(max(sz.X, sz.Z) * 0.55 + 0.45, 0.45, 6.0)
+                    attempts[#attempts + 1] = { ptPos + right * sidePad, -right * (sidePad + maxHalf) }
+                    attempts[#attempts + 1] = { ptPos - right * sidePad, right * (sidePad + maxHalf) }
+                end
 
                 for i = 1, #attempts do
                     local orig, vec = attempts[i][1], attempts[i][2]
@@ -12532,6 +12884,7 @@ local Aimbot = (function()
                 probes[#probes + 1] = { rawPos - u * prefOff, u, prefOff + 5 }
             end
             probes[#probes + 1] = { rawPos + v3(0, topPad, 0), v3(0, -1, 0), topPad + 5 }
+            probes[#probes + 1] = { rawPos - v3(0, topPad, 0), v3(0, 1, 0), topPad + 5 }
             probes[#probes + 1] = { rawPos + u * dirPad, -u, dirPad + 5 }
             probes[#probes + 1] = { rawPos + right * sidePad, -right, sidePad + 5 }
             probes[#probes + 1] = { rawPos - right * sidePad, right, sidePad + 5 }
@@ -12573,7 +12926,6 @@ local Aimbot = (function()
 
             if isMB then
                 local res = castMagicInclude(ws, origin, tPart, targetChar, dir, params, A, castFn, ncMethod, false)
-                pushBulletTracer(origin, (res and res.Position) or rawPos, true, false)
                 return res, true
             elseif isWB then
                 local startOff = (targetDist > 14500) and (targetDist - 14000) or 0
@@ -12597,7 +12949,6 @@ local Aimbot = (function()
                         res = castFn(ws, orig2, u2 * len2, p)
                     end
                 end
-                pushBulletTracer(origin, (res and res.Position) or aimPos, true, false)
                 return res, true
             else
                 local startOff = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
@@ -12616,7 +12967,6 @@ local Aimbot = (function()
                     local res2 = (params ~= nil) and castFn(ws, orig2, u2 * len2, params) or castFn(ws, orig2, u2 * len2)
                     if res2 ~= nil then res = res2 end
                 end
-                pushBulletTracer(origin, (res and res.Position) or aimPos, true, false)
                 return res, true
             end
         end
@@ -12624,10 +12974,10 @@ local Aimbot = (function()
         local function straightenSpreadRay(ws, origin, dir, params)
             local W = Profile and Profile.Weapon
             if not (W and W.NoSpread and W.NoSpreadRays ~= false) then return nil end
-            if not (visState.m1Down or visState.autoHeldM1 or (clock() - visState.lastShotAt) <= 0.18) then return nil end
+            if not (visState.m1Down or visState.autoHeldM1 or (clock() - visState.lastShotAt) <= 0.35) then return nil end
             if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return nil end
             local dMag = dir.Magnitude
-            if dMag < 8 or not isAimRayValid(origin, dir) then return nil end
+            if dMag < 4 or not isAimRayValid(origin, dir) then return nil end
             local cam = silentState.cam or workspace.CurrentCamera
             if not cam then return nil end
             local A = Profile and Profile.Aimbot
@@ -12635,7 +12985,7 @@ local Aimbot = (function()
             local vpRay = cam:ViewportPointToRay(center.X, center.Y)
             local refDir = safeUnit(vpRay.Direction, silentState.camLook)
             local uDir = dir / dMag
-            if uDir:Dot(refDir) < 0.955 then return nil end
+            if uDir:Dot(refDir) < 0.80 then return nil end
             local baseDir = refDir
             if (origin - vpRay.Origin).Magnitude > 0.45 then
                 local traceDist = min(2000, max(dMag, 500))
@@ -12649,7 +12999,7 @@ local Aimbot = (function()
                 baseDir = safeUnit(aimPt - origin, refDir)
             end
             local dot = clamp(uDir:Dot(baseDir), -1, 1)
-            if dot >= 0.999999 or dot < 0.955 then return nil end
+            if dot >= 0.999999 or dot < 0.80 then return nil end
             local keep = clamp(1 - (W.SpreadReducePct or 100) / 100, 0, 1)
             local finalDir = (keep <= 0.001) and baseDir or safeUnit(baseDir:Lerp(uDir, keep), baseDir)
             return finalDir * dMag
@@ -12712,7 +13062,6 @@ local Aimbot = (function()
                                             hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { targetChar })
                                         end
                                     end
-                                    pushBulletTracer(ray.Origin, hpos or rawPos, true, false)
                                     return hp, hpos, hn, hm
                                 else
                                     local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
@@ -12726,11 +13075,9 @@ local Aimbot = (function()
                                         local snapRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
                                         local hp2, hpos2, hn2, hm2 = origFn(ws, snapRay, a2, a3, a4, ...)
                                         if hp2 then
-                                            pushBulletTracer(ray.Origin, hpos2 or rawPos, true, false)
                                             return hp2, hpos2, hn2, hm2
                                         end
                                     end
-                                    pushBulletTracer(ray.Origin, hpos or aimPos, true, false)
                                     return hp, hpos, hn, hm
                                 end
                             end
@@ -12851,7 +13198,6 @@ local Aimbot = (function()
                                             hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { targetChar })
                                         end
                                     end
-                                    pushBulletTracer(ray.Origin, hpos or rawPos, true, false)
                                     return hp, hpos, hn, hm
                                 end
 
@@ -12888,11 +13234,9 @@ local Aimbot = (function()
                                         hp2, hpos2, hn2, hm2 = oldNC(self, snapRay)
                                     end
                                     if hp2 then
-                                        pushBulletTracer(ray.Origin, hpos2 or rawPos, true, false)
                                         return hp2, hpos2, hn2, hm2
                                     end
                                 end
-                                pushBulletTracer(ray.Origin, hpos or aimPos, true, false)
                                 return hp, hpos, hn, hm
                             end
                         end
@@ -12908,11 +13252,9 @@ local Aimbot = (function()
                     local origRay = oldNC(self, ...)
                     if tPos and typeof(origRay) == "Ray" then
                         if A and A.SilentMagicBullet and tPart then
-                            local spOrig, spDir, hitPt = findMagicClearOrigin(origRay.Origin, tPart, targetChar, A)
-                            pushBulletTracer(origRay.Origin, hitPt, true, false)
+                            local spOrig, spDir = findMagicClearOrigin(origRay.Origin, tPart, targetChar, A)
                             return Ray.new(spOrig, spDir)
                         end
-                        pushBulletTracer(origRay.Origin, tPos, true, false)
                         return Ray.new(origRay.Origin, safeUnit(tPos - origRay.Origin, origRay.Direction))
                     end
                     return origRay
@@ -12946,12 +13288,10 @@ local Aimbot = (function()
                                 if key == "Target" or key == "target" then
                                     return tPart
                                 elseif key == "Hit" or key == "hit" then
-                                    pushBulletTracer(spawnPos, aimPt, true, false)
                                     return cfNew(aimPt, aimPt + dir)
                                 elseif key == "Origin" or key == "origin" then
                                     return cfNew(spawnPos, spawnPos + dir)
                                 else
-                                    pushBulletTracer(spawnPos, aimPt, true, false)
                                     return Ray.new(spawnPos, dir)
                                 end
                             end
@@ -13202,19 +13542,21 @@ local Aimbot = (function()
             return
         end
         local now = clock()
-        local shootingNow = visState.m1Down or visState.autoHeldM1 or (now - visState.lastShotAt) <= 0.28
+        local shootingNow = visState.m1Down or visState.autoHeldM1 or (now - visState.lastShotAt) <= 0.45
         if not shootingNow then
             visState.recoilAnchorPitch = nil
             visState.recoilAnchorYaw = nil
             return
         end
-        if UIS.MouseBehavior == Enum.MouseBehavior.Default and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        if UIS.MouseBehavior == Enum.MouseBehavior.Default and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+            and not (visState.m1Down or visState.autoHeldM1) then
             visState.recoilAnchorPitch = nil
             visState.recoilAnchorYaw = nil
             return
         end
         local red = clamp((W.RecoilReducePct or 100) / 100, 0.1, 1.0)
-        if myHum and (not (P.ThirdPerson and P.ThirdPerson.Enabled)) then
+        if myHum and (not (P.ThirdPerson and P.ThirdPerson.Enabled))
+            and not (P.Combat and P.Combat.CrouchEnabled and P.Combat.CrouchNoCamShake) then
             local co = myHum.CameraOffset
             if co.Magnitude > 0.008 and co.Magnitude < 2.5 then
                 myHum.CameraOffset = co * (1 - red)
@@ -13236,7 +13578,7 @@ local Aimbot = (function()
             visState.recoilFrameAt = now
             if md.Y > 0.35 then
                 visState.recoilAnchorPitch = min(visState.recoilAnchorPitch, curPitch)
-            elseif md.Y < -0.6 then
+            elseif md.Y < -1.5 then
                 visState.recoilAnchorPitch = curPitch
             end
             if abs(md.X) > 0.35 then
@@ -13475,7 +13817,8 @@ local Aimbot = (function()
         local noRecoilEnabled = (W and W.NoRecoil == true) or false
         local noSpreadEnabled = (W and W.NoSpread == true) or false
         local infAmmoEnabled = (W and W.InfAmmo == true) or false
-        local weaponModsEnabled = rapidEnabled or noRecoilEnabled or noSpreadEnabled or infAmmoEnabled
+        local extraWepEnabled = W and (W.FastReload == true or W.NoEquipDelay == true or W.RangeBoost == true or W.BulletSpeedBoost == true or W.NoBulletDrop == true) or false
+        local weaponModsEnabled = rapidEnabled or noRecoilEnabled or noSpreadEnabled or infAmmoEnabled or extraWepEnabled
         local anyEnabled = aimEnabled or silentEnabled or triggerEnabled or weaponModsEnabled
 
         if (not aimEnabled) or (A.KeyMode ~= "Переключение (Toggle)") then
@@ -13580,7 +13923,7 @@ local Aimbot = (function()
                     if fireRapidPulse(eqWep, silentBurst, nil) then
                         lastSilentFire = nowFrame
                     end
-                elseif visState.pendingManualTracer and silentBurst > 1 then
+                elseif visState.pendingManualBurst and silentBurst > 1 then
                     local eqWep = findEquippedWeaponKey(myChar)
                     fireRapidPulse(eqWep, silentBurst - 1, nil)
                 end
@@ -13605,7 +13948,7 @@ local Aimbot = (function()
             end
             local visTgt = isPartValid(prevAim) and prevAim or prevSil
             drawVisuals(cam, A, visTgt, prevAim, prevSil, isPartValid(prevSil) and not isPartValid(prevAim))
-            visState.pendingManualTracer = false
+            visState.pendingManualBurst = false
             return
         end
 
@@ -13665,7 +14008,7 @@ local Aimbot = (function()
                 if fireRapidPulse(eqWep, silentBurst, nil) then
                     lastSilentFire = nowFrame
                 end
-            elseif visState.pendingManualTracer and silentBurst > 1 then
+            elseif visState.pendingManualBurst and silentBurst > 1 then
                 local eqWep = findEquippedWeaponKey(myChar)
                 fireRapidPulse(eqWep, silentBurst - 1, nil)
             end
@@ -13688,7 +14031,7 @@ local Aimbot = (function()
             end
             local visTgt = isPartValid(prevAim) and prevAim or silentState.target
             drawVisuals(cam, A, visTgt, prevAim, silentState.target, isPartValid(silentState.target) and not isPartValid(prevAim))
-            visState.pendingManualTracer = false
+            visState.pendingManualBurst = false
             return
         end
 
@@ -13703,18 +14046,7 @@ local Aimbot = (function()
             setCursorLocked(false, A)
             resetPredTracker(aimPredTrack)
             drawVisuals(cam, A, silentState.target, nil, silentState.target, isPartValid(silentState.target))
-            if A.BulletTracers and (not silentActive) and (not blocked) and (isPhysM1 or visState.pendingManualTracer)
-                and (nowFrame - visState.lastManualTracer) >= max(0.05, A.FireRate or 0.10) then
-                tclear(visIgnore)
-                visIgnore[1] = cam
-                if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
-                if myChar and myChar ~= (LP and LP.Character) then visIgnore[#visIgnore + 1] = myChar end
-                visParams.FilterDescendantsInstances = visIgnore
-                local hit = rawRay(camCF.Position, camCF.LookVector * 1200, visParams)
-                pushBulletTracer(camCF.Position, (hit and hit.Position) or (camCF.Position + camCF.LookVector * 280), false, false)
-                visState.lastManualTracer = nowFrame
-            end
-            visState.pendingManualTracer = false
+            visState.pendingManualBurst = false
             return
         end
 
@@ -13732,12 +14064,7 @@ local Aimbot = (function()
 
         setCursorLocked(true, A)
         drawVisuals(cam, A, aimTarget, aimTarget, silentState.target, false)
-        if A.BulletTracers and (not silentActive) and (not blocked) and (isPhysM1 or visState.pendingManualTracer)
-            and (nowFrame - visState.lastManualTracer) >= max(0.05, A.FireRate or 0.10) then
-            pushBulletTracer(camCF.Position, partPos(aimTarget), false, false)
-            visState.lastManualTracer = nowFrame
-        end
-        visState.pendingManualTracer = false
+        visState.pendingManualBurst = false
 
         local now = nowFrame
         if (now - aimStartTime) * 1000 < (A.DelayMs or 0) then
@@ -13804,10 +14131,6 @@ local Aimbot = (function()
                 if fireAutoInput(eqWep, silentBurst, effAutoRate, now, cam) then
                     visState.lastFireInput = now
                     lastFire = now
-                    if (not silentActive) and A.BulletTracers and isPartValid(aimTarget) and (clock() - visState.lastBSpawn) > 0.04 then
-                        local startPt = camCF.Position - camCF.UpVector * 0.45 + camCF.RightVector * 0.35
-                        pushBulletTracer(startPt, partPos(aimTarget), false, true)
-                    end
                 end
             end
         end
@@ -13829,7 +14152,7 @@ local Aimbot = (function()
         silentState.targetChar = nil
         releaseAutoM1(nil)
         visState.m1Down = false
-        visState.pendingManualTracer = false
+        visState.pendingManualBurst = false
         resetPredTracker(aimPredTrack)
         resetPredTracker(silentPredTrack)
         pendingAimState = nil
@@ -13868,11 +14191,6 @@ local Aimbot = (function()
         for _, o in ipairs(visState.tgtOut) do safeDestroy(o) end
         for _, o in ipairs(visState.tgtMain) do safeDestroy(o) end
         table.clear(visState.tgtOut); table.clear(visState.tgtMain)
-        for _, b in ipairs(visState.bPool) do
-            safeDestroy(b.out); safeDestroy(b.main); safeDestroy(b.ringOut); safeDestroy(b.ring)
-        end
-        table.clear(visState.bPool)
-        table.clear(visState.bEvents)
         visState.lastTargetPart = nil
         if HUD and HUD.setAimLocked then HUD.setAimLocked(false, false) end
         ensureRecoilBound(false)
@@ -13902,10 +14220,13 @@ local Aimbot = (function()
                 local now = clock()
                 visState.lastFireInput = now
                 visState.lastShotAt = now
-                visState.pendingManualTracer = true
+                visState.pendingManualBurst = true
             end
         end,
         getTarget = function() return aimTarget or silentState.target end,
+        getLastShotAt = function()
+            return max(visState.lastShotAt or 0, visState.lastFireInput or 0, lastFire or 0, lastSilentFire or 0)
+        end,
     }
 end)()
 
@@ -16256,6 +16577,211 @@ local Combat = (function()
     local spinAngle = 0
     local savedAutoRotate, autoRotateHum = nil, nil
     local spectateTargetName = nil
+    local hvhState = {
+        peekOrigin = nil,
+        peekReturnAt = 0,
+        peekLastShot = 0,
+        peekRing = {},
+        fakeLagCF = nil,
+        fakeLagAt = 0,
+        activeLagCF = nil,
+        savedJoints = {},
+        postureChar = nil,
+        savedCamOff = nil,
+        camOffHum = nil,
+    }
+
+    local function restorePosture()
+        for m, c0 in pairs(hvhState.savedJoints) do
+            if m and m.Parent then
+                pcall(function() m.C0 = c0 end)
+            end
+        end
+        table.clear(hvhState.savedJoints)
+        hvhState.postureChar = nil
+        if hvhState.camOffHum and hvhState.camOffHum.Parent and hvhState.savedCamOff ~= nil then
+            pcall(function() hvhState.camOffHum.CameraOffset = hvhState.savedCamOff end)
+        end
+        hvhState.camOffHum, hvhState.savedCamOff = nil, nil
+    end
+
+    local function checkPostureWhen(whenMode, C, now)
+        if whenMode == "При стрельбе / Аимботе" then
+            local hasTgt = (Aimbot and Aimbot.getTarget and Aimbot.getTarget() ~= nil)
+            local lastSh = (Aimbot and Aimbot.getLastShotAt and Aimbot.getLastShotAt()) or 0
+            return hasTgt or ((now - lastSh) < 0.45) or UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+        elseif whenMode == "Только с Anti-Aim" then
+            return (C.DesyncEnabled == true) or (C.SpinEnabled == true) or (C.JitterYaw == true) or (C.StrafeEnabled == true)
+        end
+        return true
+    end
+
+    local function evalPosture(C, now)
+        local rollRad, pitchRad, drop, crouchRatio = 0, 0, 0, 0
+        if C.LeanEnabled and checkPostureWhen(C.LeanWhen or "Всегда (Always)", C, now) then
+            local ang = math.rad(clamp(C.LeanAngle or 45, 5, 85))
+            local spd = clamp(C.LeanSpeed or 12, 1, 30)
+            local mode = C.LeanMode or "Зигзаг (Jitter)"
+            if mode == "Влево (Left)" then
+                rollRad = ang
+            elseif mode == "Вправо (Right)" then
+                rollRad = -ang
+            elseif mode == "Зигзаг (Jitter)" then
+                rollRad = ((floor(now * spd) % 2 == 0) and 1 or -1) * ang
+            elseif mode == "Волна (Sway)" then
+                rollRad = sin(now * spd) * ang
+            else
+                rollRad = (math.random() * 2 - 1) * ang
+            end
+            pitchRad = math.rad(clamp(C.LeanForward or 20, -45, 70))
+        end
+        if C.CrouchEnabled and checkPostureWhen(C.CrouchWhen or "Всегда (Always)", C, now) then
+            local depth = clamp(C.CrouchDepth or 1.35, 0.2, 2.4)
+            local cSpd = clamp(C.CrouchSpeed or 10, 1, 30)
+            local cMode = C.CrouchMode or "Спам приседом (Fake Duck)"
+            if cMode == "Постоянный (Hold)" then
+                crouchRatio = 1
+            elseif cMode == "Спам приседом (Fake Duck)" then
+                crouchRatio = (floor(now * cSpd) % 2 == 0) and 1 or 0
+            else
+                crouchRatio = 0.35 + 0.65 * abs(sin(now * cSpd + math.noise(now * 4, 0, 0) * 2))
+            end
+            drop = depth * crouchRatio
+        end
+        return rollRad, pitchRad, drop, crouchRatio
+    end
+
+    local function applyPosture(char, hum, root, C, now, menuOpen)
+        if menuOpen or (not C.LeanEnabled and not C.CrouchEnabled) then
+            if next(hvhState.savedJoints) ~= nil or hvhState.camOffHum then
+                restorePosture()
+            end
+            return
+        end
+        if hvhState.postureChar ~= char then
+            restorePosture()
+            hvhState.postureChar = char
+        end
+        local rollRad, pitchRad, drop, crouchRatio = evalPosture(C, now)
+        if rollRad == 0 and pitchRad == 0 and drop == 0 then
+            if next(hvhState.savedJoints) ~= nil or hvhState.camOffHum then
+                restorePosture()
+            end
+            return
+        end
+
+        local function saveJoint(m)
+            if not m or not m:IsA("Motor6D") then return nil end
+            local orig = hvhState.savedJoints[m]
+            if not orig then
+                orig = m.C0
+                hvhState.savedJoints[m] = orig
+            end
+            return orig
+        end
+
+        local lowerTorso = char:FindFirstChild("LowerTorso")
+        local upperTorso = char:FindFirstChild("UpperTorso")
+        local lowerRoot = lowerTorso and lowerTorso:FindFirstChild("Root")
+        local waist = upperTorso and upperTorso:FindFirstChild("Waist")
+
+        if lowerRoot or waist then
+            if lowerRoot then
+                local origR = saveJoint(lowerRoot)
+                if origR then
+                    lowerRoot.C0 = cfNew(origR.Position + v3(0, -drop, 0)) * (origR - origR.Position)
+                end
+            end
+            if waist then
+                local origW = saveJoint(waist)
+                if origW then
+                    waist.C0 = cfNew(origW.Position) * cfAng(-pitchRad, 0, rollRad) * (origW - origW.Position)
+                end
+            end
+            for _, hipSpec in ipairs({ { "LeftUpperLeg", "LeftHip" }, { "RightUpperLeg", "RightHip" } }) do
+                local leg = char:FindFirstChild(hipSpec[1])
+                local hip = leg and leg:FindFirstChild(hipSpec[2])
+                if hip then
+                    local origH = saveJoint(hip)
+                    if origH then
+                        if drop > 0 then
+                            hip.C0 = cfNew(origH.Position + v3(0, drop * 0.55, 0)) * cfAng(math.rad(32 * crouchRatio), 0, 0) * (origH - origH.Position)
+                        else
+                            hip.C0 = origH
+                        end
+                    end
+                end
+            end
+        else
+            local rootJ = root:FindFirstChild("RootJoint")
+            if rootJ then
+                local origRJ = saveJoint(rootJ)
+                if origRJ then
+                    rootJ.C0 = cfNew(origRJ.Position + v3(0, -drop, 0)) * cfAng(-pitchRad, 0, rollRad) * (origRJ - origRJ.Position)
+                end
+            end
+        end
+
+        local tpOn = cfg().ThirdPerson and cfg().ThirdPerson.Enabled
+        if (not tpOn) and (C.CrouchNoCamShake ~= false) and drop > 0 then
+            if hvhState.camOffHum ~= hum then
+                if hvhState.camOffHum and hvhState.camOffHum.Parent and hvhState.savedCamOff ~= nil then
+                    pcall(function() hvhState.camOffHum.CameraOffset = hvhState.savedCamOff end)
+                end
+                hvhState.camOffHum = hum
+                hvhState.savedCamOff = hum.CameraOffset
+            end
+            hum.CameraOffset = hvhState.savedCamOff + v3(0, drop, 0)
+        elseif hvhState.camOffHum and hvhState.camOffHum.Parent and hvhState.savedCamOff ~= nil then
+            pcall(function() hvhState.camOffHum.CameraOffset = hvhState.savedCamOff end)
+            hvhState.camOffHum, hvhState.savedCamOff = nil, nil
+        end
+    end
+
+    local function clearPeekRing()
+        for _, ln in ipairs(hvhState.peekRing) do
+            safeDestroy(ln)
+        end
+        table.clear(hvhState.peekRing)
+    end
+
+    local function syncPeekRing(cam, C)
+        local originCF = hvhState.peekOrigin
+        if not (C.AutoPeek and (C.AutoPeekVis ~= false) and originCF and cam) then
+            for _, ln in ipairs(hvhState.peekRing) do ln.Visible = false end
+            return
+        end
+        local segs = 16
+        if #hvhState.peekRing == 0 then
+            for i = 1, segs do
+                local ln = Drawing.new("Line")
+                ln.Thickness = 2
+                ln.ZIndex = 4
+                ln.Visible = false
+                hvhState.peekRing[i] = ln
+            end
+        end
+        local col = C.AutoPeekColor or rgb(105, 235, 255)
+        local centerPos = originCF.Position - v3(0, 2.7, 0)
+        local rad = 2.2
+        local step = (math.pi * 2) / segs
+        for i = 1, segs do
+            local a1 = (i - 1) * step
+            local a2 = i * step
+            local p1, on1 = cam:WorldToViewportPoint(centerPos + v3(cos(a1) * rad, 0, sin(a1) * rad))
+            local p2, on2 = cam:WorldToViewportPoint(centerPos + v3(cos(a2) * rad, 0, sin(a2) * rad))
+            local ln = hvhState.peekRing[i]
+            if (on1 or on2) and p1.Z > 0 and p2.Z > 0 then
+                ln.From = v2(p1.X, p1.Y)
+                ln.To = v2(p2.X, p2.Y)
+                ln.Color = col
+                ln.Transparency = 0.85
+                ln.Visible = true
+            else
+                ln.Visible = false
+            end
+        end
+    end
 
     local function restoreAutoRotate()
         if autoRotateHum and autoRotateHum.Parent and savedAutoRotate ~= nil then
@@ -16323,7 +16849,10 @@ local Combat = (function()
 
     local function restoreSpoof(resetCam)
         if spoofSavedCF and spoofRoot and spoofRoot.Parent then
-            pcall(function() spoofRoot.CFrame = spoofSavedCF end)
+            pcall(function()
+                spoofRoot.CFrame = spoofSavedCF
+                spoofRoot.AssemblyAngularVelocity = ZERO_VEC
+            end)
         end
         spoofSavedCF, spoofRoot = nil, nil
         if resetCam then
@@ -16475,6 +17004,7 @@ local Combat = (function()
                 local skip = (not ch) or (not ch.Parent)
                     or (not isTargetAlive(plr, ch))
                     or (C.HitboxTeamCheck and Module.isEntryTeammate(plr, ch))
+                    or (C.HitboxIgnoreFF ~= false and ch:FindFirstChildOfClass("ForceField") ~= nil)
                     or (Module.isWhitelisted and Module.isWhitelisted(plr, ch))
                 if not skip then
                     local partsList = {}
@@ -16485,6 +17015,11 @@ local Combat = (function()
                         if isPartValid(h) then partsList[#partsList + 1] = h end
                         if isPartValid(r) and r ~= h then partsList[#partsList + 1] = r end
                         if isPartValid(u) and u ~= r and u ~= h then partsList[#partsList + 1] = u end
+                    elseif mode == "Head+Torso" or mode == "Голова и Торс (Head+Torso)" then
+                        local h = Module.findHead(ch)
+                        local u = ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or getRootPart(ch)
+                        if isPartValid(h) then partsList[#partsList + 1] = h end
+                        if isPartValid(u) and u ~= h then partsList[#partsList + 1] = u end
                     elseif mode == "Head" then
                         local h = Module.findHead(ch)
                         if isPartValid(h) then partsList[1] = h end
@@ -16629,29 +17164,57 @@ local Combat = (function()
         local mode = forceVoid and "Void" or (C.DesyncMode or "Void")
         local baseCF = root.CFrame
         local pos = root.Position
+        local rng = clamp(C.DesyncRange or 28, 4, 150)
+        local outCF = nil
         if mode == "Void" then
-            return cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
+            outCF = cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
         elseif mode == "Spam Void" then
             voidTimer += dt
             local vt = clamp(C.VoidTime or 0.4, 0.05, 2)
             local gt = clamp(C.GroundTime or 0.13, 0.05, 2)
-            local out = (voidTimer < vt)
+            outCF = (voidTimer < vt)
                 and cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
                 or nil
             if voidTimer >= vt + gt then voidTimer = 0 end
-            return out
+        elseif mode == "Safe Jitter" then
+            local a = math.random() * math.pi * 2
+            local d = rng * (0.4 + math.random() * 0.6)
+            outCF = cfNew(pos + v3(cos(a) * d, -4 + math.random() * 10, sin(a) * d)) * cfAng(0, math.random() * math.pi * 2, 0)
+        elseif mode == "Orbit Desync" then
+            local a = (now * 16) % (math.pi * 2)
+            outCF = cfNew(pos + v3(cos(a) * rng, sin(now * 8) * 3, sin(a) * rng)) * cfAng(0, -a, 0)
+        elseif mode == "Sky Flick" then
+            local flip = floor(now * 24) % 2 == 0
+            outCF = flip and cfNew(pos + v3(0, rng, 0)) or baseCF
         elseif mode == "Chaos" then
             local t = now * 999
-            return cfNew(pos + v3(sin(t) * 9e8, abs(cos(t * 1.3)) * 9e8, sin(t * 0.7) * 9e8))
+            outCF = cfNew(pos + v3(sin(t) * 9e8, abs(cos(t * 1.3)) * 9e8, sin(t * 0.7) * 9e8))
         elseif mode == "Epilepsy" then
             local flip = floor(now * 60) % 2 == 0
-            return flip and cfNew(pos + v3(9e8, 9e8, 9e8)) or cfNew(pos + v3(-9e8, -9e8, -9e8))
+            outCF = flip and cfNew(pos + v3(9e8, 9e8, 9e8)) or cfNew(pos + v3(-9e8, -9e8, -9e8))
         elseif mode == "Underground" then
-            return cfNew(pos - v3(0, 6, 0)) * cfAng(math.pi * 0.5, 0, 0)
+            outCF = cfNew(pos - v3(0, 6, 0)) * cfAng(math.pi * 0.5, 0, 0)
         elseif mode == "Custom" then
-            return baseCF + v3(C.CustomX or 0, C.CustomY or 0, C.CustomZ or 0)
+            outCF = baseCF + v3(C.CustomX or 0, C.CustomY or 0, C.CustomZ or 0)
         end
-        return nil
+        if outCF and mode ~= "Underground" then
+            local rollRad, pitchRad, drop = evalPosture(C, now)
+            if drop > 0 then
+                outCF = outCF - v3(0, drop, 0)
+            end
+            if rollRad ~= 0 or pitchRad ~= 0 then
+                outCF = outCF * cfAng(-pitchRad, 0, rollRad)
+            end
+            local pitchMode = C.DesyncPitch or "Нет"
+            if pitchMode == "Вниз (Down)" then
+                outCF = outCF * cfAng(-math.rad(89), 0, 0)
+            elseif pitchMode == "Вверх (Up)" then
+                outCF = outCF * cfAng(math.rad(89), 0, 0)
+            elseif pitchMode == "Случайный (Random)" then
+                outCF = outCF * cfAng(math.rad((math.random() * 178) - 89), 0, 0)
+            end
+        end
+        return outCF
     end
 
     local function onHeartbeat(dt)
@@ -16663,7 +17226,10 @@ local Combat = (function()
         if not char or not hum or not root or hum.Health <= 0 then
             clearGlue()
             restoreNeck()
+            restorePosture()
             currentStrafeCF, desyncTargetCF = nil, nil
+            hvhState.peekOrigin, hvhState.peekReturnAt = nil, 0
+            hvhState.fakeLagCF, hvhState.activeLagCF = nil, nil
             return
         end
 
@@ -16749,22 +17315,50 @@ local Combat = (function()
                 savedAutoRotate = hum.AutoRotate
             end
             if hum.AutoRotate then hum.AutoRotate = false end
+            local yaw = 0
             if C.SpinEnabled then
                 spinAngle = (spinAngle + dt * clamp(C.SpinSpeed or 24, 1, 80)) % (math.pi * 2)
-                root.CFrame = cfNew(root.Position) * cfAng(0, spinAngle, 0)
-            elseif C.JitterYaw then
+                yaw = spinAngle
+            else
                 local cam = workspace.CurrentCamera
-                local baseYaw = 0
                 if cam then
                     local lv = cam.CFrame.LookVector
-                    baseYaw = math.atan2(-lv.X, -lv.Z) + math.pi
+                    yaw = math.atan2(-lv.X, -lv.Z) + math.pi
                 end
+            end
+            if C.JitterYaw then
                 local jRad = math.rad(clamp(C.JitterRange or 75, 5, 180))
                 local stepFlip = (floor(now * 30) % 2 == 0) and 1 or -1
-                root.CFrame = cfNew(root.Position) * cfAng(0, baseYaw + stepFlip * jRad, 0)
+                yaw = yaw + stepFlip * jRad
             end
+            root.CFrame = cfNew(root.Position) * cfAng(0, yaw, 0)
         elseif autoRotateHum then
             restoreAutoRotate()
+        end
+
+        -- Auto-Peek
+        if C.AutoPeek then
+            if not hvhState.peekOrigin or (root.Position - hvhState.peekOrigin.Position).Magnitude > 250 then
+                hvhState.peekOrigin = root.CFrame
+                hvhState.peekReturnAt = 0
+            end
+            local shotAt = (Aimbot and Aimbot.getLastShotAt) and Aimbot.getLastShotAt() or 0
+            if (not menuOpen) and shotAt > hvhState.peekLastShot and (now - shotAt) < 0.25 then
+                hvhState.peekLastShot = shotAt
+                hvhState.peekReturnAt = now + clamp(C.AutoPeekDelay or 0.08, 0.02, 0.45)
+            end
+            if hvhState.peekReturnAt > 0 and now >= hvhState.peekReturnAt then
+                hvhState.peekReturnAt = 0
+                if hvhState.peekOrigin and (root.Position - hvhState.peekOrigin.Position).Magnitude > 0.75
+                    and (root.Position - hvhState.peekOrigin.Position).Magnitude < 220 then
+                    local _, rYaw, _ = root.CFrame:ToOrientation()
+                    root.CFrame = cfNew(hvhState.peekOrigin.Position) * cfAng(0, rYaw, 0)
+                    root.AssemblyLinearVelocity = v3(0, root.AssemblyLinearVelocity.Y, 0)
+                end
+            end
+        else
+            hvhState.peekOrigin = nil
+            hvhState.peekReturnAt = 0
         end
 
         -- Target Strafe
@@ -16781,9 +17375,22 @@ local Combat = (function()
                     local h = C.StrafeHeight or 4
                     strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * spd) * dst, h, sin(strafeTime * spd) * dst), tPos)
                 elseif mode == "Random" then
-                    local t = strafeTime * 20
-                    local off = v3(math.noise(t, 0, 0) * 15, C.StrafeHeight or 4, math.noise(0, 0, t) * 15)
+                    local t = strafeTime * clamp(C.StrafeSpeed or 12, 1, 40)
+                    local dst = C.StrafeDistance or 12
+                    local off = v3(math.noise(t, 0, 0) * dst * 1.4, C.StrafeHeight or 4, math.noise(0, 0, t) * dst * 1.4)
                     strafeCF = CFrame.lookAt(tPos + off, tPos)
+                elseif mode == "Spiral" then
+                    local spd = C.StrafeSpeed or 12
+                    local dst = (C.StrafeDistance or 12) * (0.6 + 0.4 * abs(sin(strafeTime * 2.5)))
+                    local h = (C.StrafeHeight or 4) + sin(strafeTime * 4) * 3.5
+                    strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * spd) * dst, h, sin(strafeTime * spd) * dst), tPos)
+                elseif mode == "ZigZag" then
+                    local spd = C.StrafeSpeed or 12
+                    local dst = C.StrafeDistance or 12
+                    local h = C.StrafeHeight or 4
+                    local side = sin(strafeTime * spd) * dst
+                    local depth = cos(strafeTime * spd * 0.5) * (dst * 0.55)
+                    strafeCF = CFrame.lookAt(tPos + v3(side, h, depth), tPos)
                 elseif mode == "Void Shoot" then
                     voidTimer += dt
                     local firing = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and char:FindFirstChildWhichIsA("Tool") ~= nil
@@ -16798,8 +17405,26 @@ local Combat = (function()
         end
         currentStrafeCF = strafeCF
 
+        -- Fake Lag
+        hvhState.activeLagCF = nil
+        if C.FakeLag and not menuOpen then
+            local moving = root.AssemblyLinearVelocity.Magnitude > 1.5
+            local interval = clamp(C.FakeLagMs or 180, 40, 500) / 1000
+            if (not hvhState.fakeLagCF)
+                or (root.Position - hvhState.fakeLagCF.Position).Magnitude > 40
+                or ((now - hvhState.fakeLagAt) >= interval and ((C.FakeLagOnlyMoving == false) or moving or (now - hvhState.fakeLagAt) >= interval * 2.2)) then
+                hvhState.fakeLagCF = root.CFrame
+                hvhState.fakeLagAt = now
+            end
+        else
+            hvhState.fakeLagCF = nil
+        end
+
+        -- Lean & Crouch Posture (Anti-Aim)
+        applyPosture(char, hum, root, C, now, menuOpen)
+
         -- Desync
-        local autoVoidActive = C.AutoVoidOnHit and (now < autoVoidUntil)
+        local autoVoidActive = (C.AutoVoidOnHit or C.AutoVoidLowHP) and (now < autoVoidUntil)
         local desyncWant = (C.DesyncEnabled or autoVoidActive) and (not menuOpen)
         if desyncWant and C.DesyncToolCheck and not autoVoidActive and char:FindFirstChildWhichIsA("Tool") then
             desyncWant = false
@@ -16833,6 +17458,13 @@ local Combat = (function()
             if cam and not spectateTargetName then cam.CameraSubject = getSetback(realCF) end
             root.CFrame = dCF
             spoofSavedCF, spoofRoot = realCF, root
+        elseif C.FakeLag and (not menuOpen) and hvhState.fakeLagCF and (root.Position - hvhState.fakeLagCF.Position).Magnitude > 0.1 then
+            local realCF = root.CFrame
+            local cam = workspace.CurrentCamera
+            if cam and not spectateTargetName then cam.CameraSubject = getSetback(realCF) end
+            root.CFrame = hvhState.fakeLagCF
+            spoofSavedCF, spoofRoot = realCF, root
+            hvhState.activeLagCF = hvhState.fakeLagCF
         else
             local cam = workspace.CurrentCamera
             if cam and not spectateTargetName and setbackPart and cam.CameraSubject == setbackPart then
@@ -16859,17 +17491,20 @@ local Combat = (function()
         local root = char and char:FindFirstChild("HumanoidRootPart")
 
         local now = clock()
-        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and C.StrafeSpoof)
+        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and C.StrafeSpoof) or (hvhState.activeLagCF ~= nil)
         restoreSpoof(not keepCamSpoof)
 
         local menuOpen = (Library and Library._window and Library._window._visible) == true
 
-        -- AutoVoidOnHit health monitor
+        -- AutoVoidOnHit & AutoVoidLowHP health monitor
         if char then
-            local hp, _, alive = Module.getHealth(char, hum)
+            local hp, maxHp, alive = Module.getHealth(char, hum)
             if alive and hp and hp > 0 then
                 if C.AutoVoidOnHit and lastSelfHealth ~= nil and hp < lastSelfHealth then
                     autoVoidUntil = now + clamp(C.AutoVoidDuration or 2.0, 0.2, 8.0)
+                end
+                if C.AutoVoidLowHP and (hp / max(maxHp or 100, 1)) * 100 <= clamp(C.AutoVoidHPThresh or 35, 5, 95) then
+                    autoVoidUntil = max(autoVoidUntil, now + 0.35)
                 end
                 lastSelfHealth = hp
             else
@@ -16900,17 +17535,23 @@ local Combat = (function()
             if cl then lockedTarget = cl end
         end
 
-        -- Ghost Visualizers
+        -- Ghost Visualizers & Auto-Peek Ring
         syncGhost("desync", (C.DesyncEnabled or now < autoVoidUntil) and C.DesyncRig, char, root, desyncTargetCF, C.DesyncRigColor or rgb(90, 175, 255), C.DesyncRigTrans or 0.5)
         syncGhost("strafe", C.StrafeEnabled and C.StrafeVis, char, root, currentStrafeCF, C.StrafeVisColor or rgb(255, 90, 120), 0.35)
+        syncGhost("fakelag", C.FakeLag and (C.FakeLagVis ~= false) and (hvhState.fakeLagCF ~= nil), char, root, hvhState.fakeLagCF, C.FakeLagColor or rgb(255, 165, 80), 0.45)
+        syncPeekRing(cam, C)
 
-        local wantHb = (C.DesyncEnabled or (C.AutoVoidOnHit and now < autoVoidUntil) or C.StrafeEnabled
-            or C.LookAtTarget or C.TargetGlue or C.MeleeBackTP or C.SpinEnabled or C.JitterYaw)
+        local wantHb = (C.DesyncEnabled or ((C.AutoVoidOnHit or C.AutoVoidLowHP) and now < autoVoidUntil) or C.StrafeEnabled
+            or C.LookAtTarget or C.TargetGlue or C.MeleeBackTP or C.SpinEnabled or C.JitterYaw
+            or C.LeanEnabled or C.CrouchEnabled or C.AutoPeek or C.FakeLag)
             and (hum ~= nil and hum.Health > 0)
         syncHb(wantHb)
         if not wantHb then
             currentStrafeCF, desyncTargetCF = nil, nil
+            hvhState.fakeLagCF, hvhState.activeLagCF = nil, nil
+            hvhState.peekOrigin, hvhState.peekReturnAt = nil, 0
             restoreNeck()
+            restorePosture()
             restoreAutoRotate()
             clearGlue()
             if setbackPart then destroySetback(hum) end
@@ -17020,6 +17661,7 @@ local Combat = (function()
         syncHb(false)
         restoreSpoof(true)
         restoreNeck()
+        restorePosture()
         restoreAutoRotate()
         restoreHitboxes()
         spectateTargetName = nil
@@ -17030,12 +17672,16 @@ local Combat = (function()
         destroySetback(hum)
         clearGhost("desync")
         clearGhost("strafe")
+        clearGhost("fakelag")
+        clearPeekRing()
         clearGlue()
         hideTracer()
         if tracerLine then safeDestroy(tracerLine); tracerLine = nil end
         if tracerOut then safeDestroy(tracerOut); tracerOut = nil end
         lockedTarget, manualTargetName = nil, nil
         currentStrafeCF, desyncTargetCF = nil, nil
+        hvhState.peekOrigin, hvhState.peekReturnAt, hvhState.peekLastShot = nil, 0, 0
+        hvhState.fakeLagCF, hvhState.fakeLagAt, hvhState.activeLagCF = nil, 0, nil
         autoVoidUntil, lastSelfHealth, lastMeleeAct = 0, nil, 0
     end
 
@@ -17047,6 +17693,10 @@ local Combat = (function()
         setSpectate = setSpectate,
         getSpectate = function() return spectateTargetName end,
         forceReset = forceReset,
+        resetAutoPeek = function()
+            hvhState.peekOrigin = nil
+            hvhState.peekReturnAt = 0
+        end,
         cleanup = cleanup,
         getTarget = function() return lockedTarget end,
     }
@@ -17918,7 +18568,7 @@ Library, SaveManager = (function()
             prevGlow.Size = previewWin.Size
         end
 
-        local sideW = 176
+        local sideW = 188
         local sidebar = regTheme(mk("Frame", {
             Name = "PanelBg",
             Size = UDim2.new(0, sideW, 1, 0),
@@ -17935,9 +18585,13 @@ Library, SaveManager = (function()
             ZIndex = 5,
         }, sidebar), "BackgroundColor3", "Border")
 
-        -- Clean Flat Neverlose Brand Header (46px matching topbar)
+        local initChibiOn = (cfg().UI.ChibiEris ~= false)
+        local initChibiSz = clamp(tonumber(cfg().UI.ChibiSize) or 84, 64, 128)
+        local initHdrH = initChibiOn and clamp(initChibiSz + 20, 86, 144) or 46
+
+        -- Adaptive Brand Header (46px compact or mascot-aligned top-left showcase)
         local brandHdr = mk("Frame", {
-            Size = UDim2.new(1, 0, 0, 46),
+            Size = UDim2.new(1, 0, 0, initHdrH),
             BackgroundTransparency = 1,
             ZIndex = 5,
         }, sidebar)
@@ -17949,55 +18603,144 @@ Library, SaveManager = (function()
             BorderSizePixel = 0,
             ZIndex = 5,
         }, brandHdr), "BackgroundColor3", "Border")
-        local brandBadge = mk("Frame", {
-            Name = "NoPanelBg",
-            AnchorPoint = v2(0, 0.5),
-            Position = UDim2.new(0, 10, 0.5, 1),
-            Size = UDim2.fromOffset(22, 22),
-            BackgroundColor3 = WHITE,
-            BorderSizePixel = 0,
-            ZIndex = 6,
-        }, brandHdr)
-        corner(brandBadge, 4)
-        attachAccentGradient(brandBadge, 35)
-        stroke(brandBadge, WHITE, 1, 0.72)
-        mk("TextLabel", {
-            Size = UDim2.fromScale(1, 1),
-            BackgroundTransparency = 1,
-            Font = F_BOLD,
-            TextSize = 13,
-            TextColor3 = WHITE,
-            Text = "G",
-            ZIndex = 7,
-        }, brandBadge)
-        regTheme(mk("TextLabel", {
-            Position = UDim2.fromOffset(38, 0),
-            Size = UDim2.new(1, -86, 1, 0),
-            BackgroundTransparency = 1,
-            Font = F_BOLD,
-            TextSize = 14,
-            TextColor3 = TH.Text,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
-            Text = tostring(winOpts.Title or "glupost hub"),
-            ZIndex = 6,
-        }, brandHdr), "TextColor3", "Text")
-        regTheme(mk("TextLabel", {
-            AnchorPoint = v2(1, 0.5),
-            Position = UDim2.new(1, -10, 0.5, 0),
-            Size = UDim2.fromOffset(44, 16),
-            BackgroundTransparency = 1,
-            Font = F_MONO,
-            TextSize = 11,
-            TextColor3 = TH.Muted,
-            TextXAlignment = Enum.TextXAlignment.Right,
-            Text = tostring(winOpts.Footer or VERSION),
-            ZIndex = 6,
-        }, brandHdr), "TextColor3", "Muted")
+        local brandUi = {}
+        do
+            local compactBox = mk("Frame", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                Visible = (not initChibiOn),
+                ZIndex = 6,
+            }, brandHdr)
+            local brandBadge = mk("Frame", {
+                Name = "NoPanelBg",
+                AnchorPoint = v2(0, 0.5),
+                Position = UDim2.new(0, 10, 0.5, 1),
+                Size = UDim2.fromOffset(22, 22),
+                BackgroundColor3 = WHITE,
+                BorderSizePixel = 0,
+                ZIndex = 6,
+            }, compactBox)
+            corner(brandBadge, 4)
+            attachAccentGradient(brandBadge, 35)
+            stroke(brandBadge, WHITE, 1, 0.72)
+            mk("TextLabel", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                Font = F_BOLD,
+                TextSize = 13,
+                TextColor3 = WHITE,
+                Text = "G",
+                ZIndex = 7,
+            }, brandBadge)
+            regTheme(mk("TextLabel", {
+                Position = UDim2.fromOffset(38, 0),
+                Size = UDim2.new(1, -86, 1, 0),
+                BackgroundTransparency = 1,
+                Font = F_BOLD,
+                TextSize = 14,
+                TextColor3 = TH.Text,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                Text = tostring(winOpts.Title or "glupost hub"),
+                ZIndex = 6,
+            }, compactBox), "TextColor3", "Text")
+            regTheme(mk("TextLabel", {
+                AnchorPoint = v2(1, 0.5),
+                Position = UDim2.new(1, -10, 0.5, 0),
+                Size = UDim2.fromOffset(44, 16),
+                BackgroundTransparency = 1,
+                Font = F_MONO,
+                TextSize = 11,
+                TextColor3 = TH.Muted,
+                TextXAlignment = Enum.TextXAlignment.Right,
+                Text = tostring(winOpts.Footer or VERSION),
+                ZIndex = 6,
+            }, compactBox), "TextColor3", "Muted")
+
+            local mascotBox = mk("Frame", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                Visible = initChibiOn,
+                ZIndex = 6,
+            }, brandHdr)
+            local rxInit = clamp(initChibiSz + 22, 90, sideW - 32)
+            local rightCol = mk("Frame", {
+                Position = UDim2.fromOffset(rxInit, 0),
+                Size = UDim2.new(1, -(rxInit + 6), 1, 0),
+                BackgroundTransparency = 1,
+                ZIndex = 6,
+            }, mascotBox)
+            local mBadge = mk("Frame", {
+                Name = "NoPanelBg",
+                Position = UDim2.fromOffset(0, 18),
+                Size = UDim2.fromOffset(20, 20),
+                BackgroundColor3 = WHITE,
+                BorderSizePixel = 0,
+                ZIndex = 6,
+            }, rightCol)
+            corner(mBadge, 4)
+            attachAccentGradient(mBadge, 35)
+            stroke(mBadge, WHITE, 1, 0.72)
+            mk("TextLabel", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                Font = F_BOLD,
+                TextSize = 12,
+                TextColor3 = WHITE,
+                Text = "G",
+                ZIndex = 7,
+            }, mBadge)
+            regTheme(mk("TextLabel", {
+                Position = UDim2.fromOffset(25, 20),
+                Size = UDim2.new(1, -26, 0, 16),
+                BackgroundTransparency = 1,
+                Font = F_MONO,
+                TextSize = 11,
+                TextColor3 = TH.Muted,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Text = tostring(winOpts.Footer or VERSION),
+                ZIndex = 6,
+            }, rightCol), "TextColor3", "Muted")
+            local wordBox = mk("Frame", {
+                Position = UDim2.fromOffset(0, 44),
+                Size = UDim2.new(1, 0, 0, 36),
+                BackgroundTransparency = 1,
+                Visible = (initChibiSz <= 102),
+                ZIndex = 6,
+            }, rightCol)
+            regTheme(mk("TextLabel", {
+                Position = UDim2.fromOffset(0, 0),
+                Size = UDim2.new(1, 0, 0, 17),
+                BackgroundTransparency = 1,
+                Font = F_BOLD,
+                TextSize = 14,
+                TextColor3 = TH.Text,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                Text = "glupost",
+                ZIndex = 6,
+            }, wordBox), "TextColor3", "Text")
+            regAccent(mk("TextLabel", {
+                Position = UDim2.fromOffset(0, 17),
+                Size = UDim2.new(1, 0, 0, 15),
+                BackgroundTransparency = 1,
+                Font = F_BOLD,
+                TextSize = 12,
+                TextColor3 = TH.Accent,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Text = "hub",
+                ZIndex = 6,
+            }, wordBox), "TextColor3", "solid")
+
+            brandUi.compact = compactBox
+            brandUi.mascot = mascotBox
+            brandUi.rightCol = rightCol
+            brandUi.wordBox = wordBox
+        end
 
         local tabScroll = regTheme(mk("ScrollingFrame", {
-            Position = UDim2.fromOffset(8, 54),
-            Size = UDim2.new(1, -16, 1, -104),
+            Position = UDim2.fromOffset(8, initHdrH + 6),
+            Size = UDim2.new(1, -16, 1, -(initHdrH + 56)),
             BackgroundTransparency = 1,
             ScrollBarThickness = 2,
             ScrollBarImageColor3 = TH.BorderStrong,
@@ -18007,6 +18750,23 @@ Library, SaveManager = (function()
             ZIndex = 5,
         }, sidebar), "ScrollBarImageColor3", "BorderStrong")
         mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, tabScroll)
+
+        function brandUi.sync(chibiOn, sz)
+            local on = chibiOn and true or false
+            local curSz = clamp(tonumber(sz) or 84, 64, 128)
+            local hdrH = on and clamp(curSz + 20, 86, 144) or 46
+            brandHdr.Size = UDim2.new(1, 0, 0, hdrH)
+            tabScroll.Position = UDim2.fromOffset(8, hdrH + 6)
+            tabScroll.Size = UDim2.new(1, -16, 1, -(hdrH + 56))
+            brandUi.compact.Visible = (not on)
+            brandUi.mascot.Visible = on
+            if on then
+                local rx = clamp(curSz + 22, 90, sideW - 32)
+                brandUi.rightCol.Position = UDim2.fromOffset(rx, 0)
+                brandUi.rightCol.Size = UDim2.new(1, -(rx + 6), 1, 0)
+                brandUi.wordBox.Visible = (curSz <= 102)
+            end
+        end
 
         -- Clean Flat User Footer (44px)
         local profBar = mk("Frame", {
@@ -18242,7 +19002,13 @@ Library, SaveManager = (function()
                     beginDrag(inp)
                 end
             end)
-            conn(brandHdr.InputBegan, beginDrag)
+            conn(brandHdr.InputBegan, function(inp)
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                    local mp = UIS:GetMouseLocation()
+                    if win and win._mascotAnchor and win._mascotAnchor.Visible and pointInGui(win._mascotAnchor, mp) then return end
+                    beginDrag(inp)
+                end
+            end)
             conn(resizeGrip.InputBegan, function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1 then
                     resizing = true
@@ -18854,19 +19620,19 @@ Library, SaveManager = (function()
                 }
             end
 
-            -- Animated Chibi Eris Mascot inside contentWrap (bottom-right)
-            local initChibiSz = clamp(tonumber(cfg().UI.ChibiSize) or 84, 64, 128)
+            -- Animated Chibi Eris Mascot inside main (top-left corner of UI)
             local mascotAnchor = mk("TextButton", {
                 Name = "NoPanelBg",
-                AnchorPoint = v2(1, 1),
-                Position = UDim2.new(1, -12, 1, -10),
+                AnchorPoint = v2(0, 0),
+                Position = UDim2.new(0, 6, 0, 5),
                 Size = UDim2.fromOffset(initChibiSz + 14, initChibiSz + 14),
                 BackgroundTransparency = 1,
                 Text = "",
                 AutoButtonColor = false,
-                Visible = (cfg().UI.ChibiEris ~= false),
-                ZIndex = 18,
-            }, contentWrap)
+                Visible = initChibiOn,
+                ZIndex = 24,
+            }, main)
+            win._mascotAnchor = mascotAnchor
             local mascotScale = mk("UIScale", { Scale = 1 }, mascotAnchor)
             local mascotAura = mk("Frame", {
                 Name = "NoPanelBg",
@@ -18876,7 +19642,7 @@ Library, SaveManager = (function()
                 BackgroundColor3 = TH.Accent,
                 BackgroundTransparency = 0.84,
                 BorderSizePixel = 0,
-                ZIndex = 18,
+                ZIndex = 24,
             }, mascotAnchor)
             local auraCorner = corner(mascotAura, max(14, floor((initChibiSz + 8) * 0.24)))
             regAccent(mascotAura, "BackgroundColor3", "solid")
@@ -18888,7 +19654,7 @@ Library, SaveManager = (function()
                 BackgroundColor3 = TH.WinBg,
                 BackgroundTransparency = 0.12,
                 BorderSizePixel = 0,
-                ZIndex = 19,
+                ZIndex = 25,
             }, mascotAnchor)
             local rigCorner = corner(mascotRig, max(12, floor(initChibiSz * 0.22)))
             local mascotRingSt = stroke(mascotRig, TH.Accent, 2.2, 0.12)
@@ -18907,7 +19673,7 @@ Library, SaveManager = (function()
                 BackgroundTransparency = 1,
                 ImageTransparency = 0.99,
                 Image = "",
-                ZIndex = 19,
+                ZIndex = 25,
             }, mascotRig)
             local chibiPreload2 = mk("ImageLabel", {
                 Name = "NoPanelBg",
@@ -18916,7 +19682,7 @@ Library, SaveManager = (function()
                 BackgroundTransparency = 1,
                 ImageTransparency = 0.99,
                 Image = "",
-                ZIndex = 19,
+                ZIndex = 25,
             }, mascotRig)
 
             local chibiClip = mk("Frame", {
@@ -18928,7 +19694,7 @@ Library, SaveManager = (function()
                 BackgroundTransparency = 0.08,
                 ClipsDescendants = true,
                 BorderSizePixel = 0,
-                ZIndex = 20,
+                ZIndex = 26,
             }, mascotRig)
             local clipCorner = corner(chibiClip, max(10, floor((initChibiSz - 6) * 0.21)))
 
@@ -18938,7 +19704,7 @@ Library, SaveManager = (function()
                 Size = UDim2.fromScale(1, 1),
                 BackgroundColor3 = rgb(32, 12, 18),
                 BorderSizePixel = 0,
-                ZIndex = 20,
+                ZIndex = 26,
             }, chibiClip)
             local phCorner = corner(chibiPlaceholder, max(10, floor((initChibiSz - 6) * 0.21)))
             regAccent(mk("TextLabel", {
@@ -18948,7 +19714,7 @@ Library, SaveManager = (function()
                 TextSize = 22,
                 TextColor3 = TH.Accent,
                 Text = "✦",
-                ZIndex = 21,
+                ZIndex = 27,
             }, chibiPlaceholder), "TextColor3", "solid")
 
             -- Real Chibi Eris GIF / Art ImageLabel
@@ -18959,7 +19725,7 @@ Library, SaveManager = (function()
                 ScaleType = Enum.ScaleType.Crop,
                 Image = "",
                 Visible = false,
-                ZIndex = 26,
+                ZIndex = 28,
             }, chibiClip)
             local imgCorner = corner(chibiImg, max(10, floor((initChibiSz - 6) * 0.21)))
 
@@ -18974,7 +19740,7 @@ Library, SaveManager = (function()
                     TextSize = (sIdx % 2 == 0) and 11 or 9,
                     TextColor3 = (sIdx % 2 == 0) and rgb(255, 205, 130) or TH.Accent,
                     Text = (sIdx == 3) and "♥" or "✦",
-                    ZIndex = 27,
+                    ZIndex = 29,
                 }, mascotAnchor)
                 chibiSparks[sIdx] = spLbl
             end
@@ -18982,14 +19748,14 @@ Library, SaveManager = (function()
             -- Cute Tsundere Speech Bubble
             local chibiBubble = regTheme(mk("Frame", {
                 Name = "NoPanelBg",
-                AnchorPoint = v2(1, 1),
-                Position = UDim2.new(1, -2, 0, -6),
+                AnchorPoint = v2(0, 0),
+                Position = UDim2.new(1, 6, 0, 4),
                 Size = UDim2.fromOffset(164, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundColor3 = TH.DropBg,
                 BackgroundTransparency = 0.05,
                 Visible = false,
-                ZIndex = 28,
+                ZIndex = 30,
             }, mascotAnchor), "BackgroundColor3", "DropBg")
             corner(chibiBubble, 5)
             local bubbleSt = stroke(chibiBubble, TH.Accent, 1.2, 0.14)
@@ -19004,7 +19770,7 @@ Library, SaveManager = (function()
                 TextColor3 = TH.Text,
                 TextWrapped = true,
                 Text = "",
-                ZIndex = 29,
+                ZIndex = 31,
             }, chibiBubble), "TextColor3", "Text")
 
             local ERIS_QUOTES = {
@@ -19024,6 +19790,18 @@ Library, SaveManager = (function()
             local quoteToken, hopUntil, quoteIdx = 0, 0, 0
             local chibiAnim = { frames = nil, delays = nil, idx = 1, acc = 0, hovered = false, loading = false, curRef = nil, fadeUntil = 0, sz = initChibiSz }
 
+            local function clampMascotPos()
+                local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+                local mw = max(240, main.AbsoluteSize.X / curSc)
+                local mh = max(200, main.AbsoluteSize.Y / curSc)
+                local aw = (chibiAnim.sz or 84) + 14
+                mascotAnchor.Position = UDim2.new(
+                    0, clamp(mascotAnchor.Position.X.Offset, 4, max(4, mw - aw - 4)),
+                    0, clamp(mascotAnchor.Position.Y.Offset, 4, max(4, mh - aw - 4))
+                )
+            end
+            conn(main:GetPropertyChangedSignal("AbsoluteSize"), clampMascotPos)
+
             function win:SyncChibiStyle()
                 local sz = clamp(tonumber(cfg().UI.ChibiSize) or 84, 64, 128)
                 chibiAnim.sz = sz
@@ -19036,19 +19814,9 @@ Library, SaveManager = (function()
                 clipCorner.CornerRadius = innerRad
                 phCorner.CornerRadius = innerRad
                 imgCorner.CornerRadius = innerRad
+                brandUi.sync(mascotAnchor.Visible, sz)
+                clampMascotPos()
             end
-
-            local function clampMascotPos()
-                local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-                local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
-                local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
-                local sz = chibiAnim.sz or 84
-                mascotAnchor.Position = UDim2.new(
-                    1, clamp(mascotAnchor.Position.X.Offset, -(cw - (sz + 14)), -8),
-                    1, clamp(mascotAnchor.Position.Y.Offset, -(ch - (sz + 52)), -8)
-                )
-            end
-            conn(contentWrap:GetPropertyChangedSignal("AbsoluteSize"), clampMascotPos)
 
             local function sayEris(txt)
                 quoteToken += 1
@@ -19058,12 +19826,14 @@ Library, SaveManager = (function()
                     txt = ERIS_QUOTES[quoteIdx]
                 end
                 local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-                local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
-                local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
-                local flipX = mascotAnchor.Position.X.Offset < -(cw - 245)
-                local flipY = mascotAnchor.Position.Y.Offset < -(ch - 155)
-                chibiBubble.AnchorPoint = v2(flipX and 0 or 1, flipY and 0 or 1)
-                chibiBubble.Position = UDim2.new(flipX and 0 or 1, flipX and 2 or -2, flipY and 1 or 0, flipY and 6 or -6)
+                local mw = max(240, main.AbsoluteSize.X / curSc)
+                local mh = max(200, main.AbsoluteSize.Y / curSc)
+                local aw = (chibiAnim.sz or 84) + 14
+                local px, py = mascotAnchor.Position.X.Offset, mascotAnchor.Position.Y.Offset
+                local openLeft = (px + aw + 174) > mw
+                local openUp = py > (mh * 0.65)
+                chibiBubble.AnchorPoint = v2(openLeft and 1 or 0, openUp and 1 or 0)
+                chibiBubble.Position = UDim2.new(openLeft and 0 or 1, openLeft and -6 or 6, openUp and 1 or 0, openUp and -4 or 4)
                 chibiQuote.Text = txt
                 chibiBubble.Visible = true
                 task.delay(2.5, function()
@@ -19100,12 +19870,12 @@ Library, SaveManager = (function()
                     if d.Magnitude > 9 then cMoved = true end
                     if cMoved then
                         local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-                        local cw = max(180, contentWrap.AbsoluteSize.X / curSc)
-                        local ch = max(160, contentWrap.AbsoluteSize.Y / curSc)
-                        local sz = chibiAnim.sz or 84
+                        local mw = max(240, main.AbsoluteSize.X / curSc)
+                        local mh = max(200, main.AbsoluteSize.Y / curSc)
+                        local aw = (chibiAnim.sz or 84) + 14
                         mascotAnchor.Position = UDim2.new(
-                            1, clamp(cPosStart.X.Offset + d.X / curSc, -(cw - (sz + 14)), -8),
-                            1, clamp(cPosStart.Y.Offset + d.Y / curSc, -(ch - (sz + 52)), -8)
+                            0, clamp(cPosStart.X.Offset + d.X / curSc, 4, max(4, mw - aw - 4)),
+                            0, clamp(cPosStart.Y.Offset + d.Y / curSc, 4, max(4, mh - aw - 4))
                         )
                     end
                 end
@@ -19201,8 +19971,10 @@ Library, SaveManager = (function()
                 chibiPreload2.Image = ""
             end
             function win:SetChibiVisible(v)
-                mascotAnchor.Visible = v and true or false
-                if not mascotAnchor.Visible then cDrag = false end
+                local on = v and true or false
+                mascotAnchor.Visible = on
+                if not on then cDrag = false end
+                brandUi.sync(on, chibiAnim.sz or 84)
             end
 
             conn(RunService.RenderStepped, function(dt)
@@ -22135,13 +22907,13 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 4 or order == 5 or order == 8 then
-                local secTxt = (order == 1 and "БОЙ И МУВМЕНТ") or (order == 4 and "ВХ И УГРОЗЫ") or (order == 5 and "ВИЗУАЛ И МИР") or "СИСТЕМА"
+            if order == 1 or order == 5 or order == 6 or order == 9 then
+                local secTxt = (order == 1 and "БОЙ И МУВМЕНТ") or (order == 5 and "ВХ И УГРОЗЫ") or (order == 6 and "ВИЗУАЛ И МИР") or "СИСТЕМА"
                 regTheme(mk("TextLabel", {
-                    Size = UDim2.new(1, 0, 0, 20),
+                    Size = UDim2.new(1, 0, 0, 16),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
-                    TextSize = 11,
+                    TextSize = 10,
                     TextColor3 = TH.Muted,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     Text = "  " .. secTxt,
@@ -22151,7 +22923,7 @@ Library, SaveManager = (function()
             end
 
             local btn = mk("TextButton", {
-                Size = UDim2.new(1, 0, 0, 30),
+                Size = UDim2.new(1, 0, 0, 26),
                 BackgroundColor3 = TH.SideBg,
                 BackgroundTransparency = 1,
                 Text = "",
@@ -22165,7 +22937,7 @@ Library, SaveManager = (function()
             local bar = mk("Frame", {
                 AnchorPoint = v2(0, 0.5),
                 Position = UDim2.new(0, 0, 0.5, 0),
-                Size = UDim2.new(0, 2, 1, -8),
+                Size = UDim2.new(0, 2, 1, -6),
                 BackgroundColor3 = TH.Accent,
                 BorderSizePixel = 0,
                 Visible = false,
@@ -22175,7 +22947,7 @@ Library, SaveManager = (function()
             regAccent(bar, "BackgroundColor3", "solid")
 
             local ic = buildIcon(btn, iconKind, TH.SubText)
-            ic.box.Position = UDim2.fromOffset(10, 8)
+            ic.box.Position = UDim2.fromOffset(10, 6)
             local iconScale = mk("UIScale", { Scale = 1 }, ic.box)
 
             local lbl = mk("TextLabel", {
@@ -22570,8 +23342,9 @@ Options = Library.Options
 Toggles = Library.Toggles
 
 local Tabs = {
-    Aimbot    = Window:AddTab("Аим и PvP", "crosshair"),
-    Weapon    = Window:AddTab("Оружие", "weapon"),
+    Aimbot    = Window:AddTab("Аимбот", "crosshair"),
+    RagePvP   = Window:AddTab("Silent и PvP", "skull"),
+    Weapon    = Window:AddTab("Оружие и HvH", "weapon"),
     Movement  = Window:AddTab("Мувмент", "bolt"),
     ESP       = Window:AddTab("ВХ и Угрозы", "eye"),
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
@@ -24405,7 +25178,7 @@ local function resyncChams()
 end
 
 do
-    CUR_TAB, CUR_GROUP = "Аим и PvP", "Основной Аимбот"
+    CUR_TAB, CUR_GROUP = "Аимбот", "Основной Аимбот"
     do
         local am = Tabs.Aimbot:AddLeftGroupbox("Основной Аимбот")
         addToggle(am, "AimOn", "Включить Аимбот", { "Aimbot", "Enabled" },
@@ -24445,58 +25218,6 @@ do
     end
 
     do
-        CUR_GROUP = "Silent Aim и Magic Bullet"
-        local sa = Tabs.Aimbot:AddLeftGroupbox("Silent Aim и Magic Bullet")
-        addToggle(sa, "AimSilent", "Включить Silent Aim", { "Aimbot", "SilentAim" },
-            "Независимый сайлент-аимбот: перенаправляет пули (Raycast / FindPartOnRay / Camera Ray / Mouse.Hit) прямо в цель без поворота камеры.",
-            function(v)
-                if not v and not cfg().Aimbot.Enabled then Aimbot.cleanup() end
-            end)
-        addDropdown(sa, "AimSilentKeyMode", "Режим активации", { "Aimbot", "SilentKeyMode" },
-            { "Всегда (Always)", "Зажатие (Hold)", "Переключение (Toggle)" },
-            "Всегда — работает на каждом выстреле внутри круга Silent FOV; Зажатие/Переключение — по своей клавише.")
-        sa:AddLabel("Клавиша Silent Aim"):AddKeyPicker("KeySilent", {
-            Default = "None", Mode = "Hold", NoUI = false, Text = "Клавиша Silent Aim",
-        })
-        regSearch("Клавиша Silent Aim (KeySilent)", "Бинд активации Silent Aim в режимах Hold/Toggle")
-        addSlider(sa, "AimSilentFOV", "Радиус FOV Silent (px)", { "Aimbot", "SilentFOV" }, 30, 600, 0,
-            "Отдельный радиус захвата целей для Silent Aim в пикселях (внешний вид кругов настраивается в «Визуалы аимбота»).")
-        addDropdown(sa, "AimSilentPart", "Часть тела Silent", { "Aimbot", "SilentTargetPart" },
-            { "Как в Аимботе", "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
-            "Куда направлять пули Silent Aim (или брать настройку из основного Аимбота).")
-        addSlider(sa, "AimSilentMaxDist", "Дистанция Silent (стады)", { "Aimbot", "SilentMaxDistance" }, 100, 25000, 0,
-            "Отдельная максимальная дальность работы Silent Aim (до 25000 стадов для дальних карт и снайперок).")
-        addToggle(sa, "AimSilentTeam", "Проверка команды (Silent)", { "Aimbot", "SilentTeamCheck" },
-            "Не перенаправляет пули в союзников.")
-        addToggle(sa, "AimSilentWall", "Проверка стен (Silent)", { "Aimbot", "SilentWallCheck" },
-            "Не стреляет через стены (автоматически игнорируется при включении Wallbang или Magic Bullet).")
-        addToggle(sa, "AimSilentWallbang", "Wallbang (Прострел стен)", { "Aimbot", "SilentWallbang" },
-            "Игнорирует препятствия и стены для лучей Raycast / FindPartOnRay — пули проходят прямо к выбранной цели.")
-        addToggle(sa, "AimSilentMagic", "Magic Bullet (Улучшенный)", { "Aimbot", "SilentMagicBullet" },
-            "Спавнит выстрел в чистой зоне прямо у хитбокса врага с автоподбором углов и резервных костей — пробивает стены, щиты и укрытия.")
-        withDep(sa, "AimSilentMagic", true, function(d)
-            addDropdown(d, "AimSilentMagicMode", "Режим Magic Bullet", { "Aimbot", "SilentMagicMode" },
-                { "Умный (Сквозь стены)", "Агрессивный (360° Карта)", "Вплотную к хитбоксу" },
-                "Умный — обходит стены и гигантские хитбоксы; Агрессивный — бьёт 360° по всей карте без ограничений FOV; Вплотную — минимальный отступ прямо у цели.")
-            addSlider(d, "AimSilentMagicDist", "Дистанция спавна Magic Bullet", { "Aimbot", "SilentMagicDist" }, 0.4, 8.0, 1,
-                "Желаемый отступ луча перед целью в стадах (скрипт сам увеличит его до границы хитбокса, чтобы не застревать внутри).")
-            addToggle(d, "AimSilentMagicFullFOV", "Игнорировать FOV (360°)", { "Aimbot", "SilentMagicIgnoreFOV" },
-                "Позволяет Magic Bullet попадать в ближайшего врага в любом направлении, даже вне круга FOV или за спиной.")
-            addToggle(d, "AimSilentMagicMultiPart", "Мульти-часть тела (Anti-Miss)", { "Aimbot", "SilentMagicMultiPart" },
-                "Если луч не зацепил выбранную кость (щит/аксессуар/кривой меш), автоматически пробует Head, Torso и HRP врага.")
-            addToggle(d, "AimSilentMagicWalls", "Умный обход стен (Cam / Mouse)", { "Aimbot", "SilentMagicTightWalls" },
-                "Для игр на Camera Ray и Mouse.Hit ищет чистую сторону вокруг врага (спереди/сверху/сбоку), чтобы укрытие не блокировало пулю.")
-        end)
-        addToggle(sa, "AimSilentLongSnap", "Дальний довод (Anti-Miss)", { "Aimbot", "SilentLongRangeSnap" },
-            "Автоматически удлиняет луч до 25000 стадов и при промахе предикта на большой дистанции точно доводит хитскан в хитбокс.")
-        addDropdown(sa, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
-            { "Авто (Все)", "Только Raycast", "Только Camera Ray", "Только Mouse (Hit/Target)" },
-            "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под игру.")
-        addSlider(sa, "AimSilentHit", "Шанс попадания (%)", { "Aimbot", "SilentHitChance" }, 10, 100, 0,
-            "Вероятность срабатывания Silent Aim на выстрел (100% — всегда точно в цель).")
-    end
-
-    do
         CUR_GROUP = "TriggerBot"
         local tg = Tabs.Aimbot:AddLeftGroupbox("TriggerBot (Автовыстрел)")
         addToggle(tg, "AimTrigOn", "Включить TriggerBot", { "Aimbot", "TriggerEnabled" },
@@ -24527,88 +25248,69 @@ do
     end
 
     do
-        CUR_GROUP = "Hitbox Expander"
-        local hb = Tabs.Aimbot:AddLeftGroupbox("Hitbox Expander (Rage)")
-        addToggle(hb, "CmbHitboxOn", "Увеличить хитбоксы (Rage)", { "Combat", "HitboxEnabled" },
-            "Увеличивает реальный размер частей тела врагов (Head/HRP/Torso) для лёгкого попадания в HvH и PvP.",
-            function(v)
-                if not v then Combat.update(0) end
-            end)
-        withDep(hb, "CmbHitboxOn", true, function(d)
-            addDropdown(d, "CmbHitboxPart", "Часть тела хитбокса", { "Combat", "HitboxPart" },
-                { "Head", "HumanoidRootPart", "UpperTorso", "All" },
-                "Какие части тела врагов увеличивать (All — голову, торс и корень одновременно).")
-            addSlider(d, "CmbHitboxSize", "Размер хитбокса", { "Combat", "HitboxSize" }, 2, 30, 1,
-                "Новый размер увеличенного хитбокса в стадах (6-12 — оптимум, до 30 — жёсткий Rage).")
-            addSlider(d, "CmbHitboxTrans", "Прозрачность хитбокса", { "Combat", "HitboxTransparency" }, 0, 1, 2,
-                "Прозрачность увеличенных частей тела (1 — полностью невидимые, 0.65 — полупрозрачные).")
-            addToggle(d, "CmbHitboxTeam", "Не трогать союзников", { "Combat", "HitboxTeamCheck" },
-                "Исключать тиммейтов и друзей из Whitelist.")
-            addToggle(d, "CmbHitboxVis", "Контур хитбокса (Box)", { "Combat", "HitboxVisual" },
-                "Рисует цветную рамку SelectionBox вокруг расширенных хитбоксов.")
-            withDep(hb, "CmbHitboxVis", true, function(vd)
-                addColorPicker(vd, "CmbHitboxCol", "Цвет контура хитбокса", { "Combat", "HitboxColor" })
-            end)
+        CUR_GROUP = "Плавность и Гуманизация"
+        local sm = Tabs.Aimbot:AddLeftGroupbox("Плавность и Гуманизация")
+        addSlider(sm, "AimSmooth", "Плавность (Smoothness)", { "Aimbot", "Smoothness" }, 0.01, 0.95, 2,
+            "Чем выше значение, тем мягче и медленнее камера доводится до цели.")
+        addSlider(sm, "AimMaxSpeed", "Макс. скорость", { "Aimbot", "MaxSpeed" }, 0.10, 2.00, 2,
+            "Множитель максимальной угловой скорости доводки.")
+        addSlider(sm, "AimJitterX", "Джиттер X (°)", { "Aimbot", "JitterX" }, 0.00, 10.00, 2,
+            "Горизонтальное микро-дрожание руки для имитации живого игрока.")
+        addSlider(sm, "AimJitterY", "Джиттер Y (°)", { "Aimbot", "JitterY" }, 0.00, 10.00, 2,
+            "Вертикальное микро-дрожание руки при наведении.")
+        addSlider(sm, "AimJitterFreq", "Частота джиттера (Hz)", { "Aimbot", "JitterFreq" }, 0, 60, 0,
+            "Частота колебаний джиттера в герцах.")
+        addSlider(sm, "AimCurveDrift", "Дрейф дуги (°)", { "Aimbot", "CurveDrift" }, 0.00, 5.00, 2,
+            "Плавное дугообразное отклонение траектории наведения.")
+        addSlider(sm, "AimDelayMs", "Задержка реакции (мс)", { "Aimbot", "DelayMs" }, 0, 300, 0,
+            "Человеческая пауза в миллисекундах перед началом наведения на новую цель.")
+        addSlider(sm, "AimMicroPause", "Микро-паузы (0-1)", { "Aimbot", "MicroPause" }, 0.00, 1.00, 2,
+            "Вероятность короткой естественной остановки движения руки (30-120 мс).")
+        addSlider(sm, "AimDeadzone", "Мёртвая зона (°)", { "Aimbot", "Deadzone" }, 0.00, 10.00, 2,
+            "Угол в градусах, внутри которого камера не подёргивается у самого центра цели.")
+        addSlider(sm, "AimOvershoot", "Перелёт (Overshoot)", { "Aimbot", "Overshoot" }, 0.00, 0.50, 2,
+            "Редкое лёгкое проскакивание прицела перед корректировкой.")
+        addSlider(sm, "AimErrChance", "Шанс промаха (0-1)", { "Aimbot", "ErrorChance" }, 0.00, 1.00, 2,
+            "Вероятность случайного отклонения прицела в сторону.")
+        addSlider(sm, "AimErrMag", "Сила ошибки (°)", { "Aimbot", "ErrorMagnitude" }, 0.0, 20.0, 1,
+            "Максимальный угол случайной ошибки в градусах.")
+        addToggle(sm, "AimLagSpike", "Симуляция лага", { "Aimbot", "LagSpike" },
+            "Имитирует редкие микро-подвисания аимбота для максимально естественного поведения.")
+        withDep(sm, "AimLagSpike", true, function(d)
+            addSlider(d, "AimLagDur", "Длительность лага (сек)", { "Aimbot", "LagDuration" }, 0.05, 1.00, 2,
+                "Длительность паузы наведения при срабатывании лага.")
         end)
     end
 
     do
-        CUR_GROUP = "Захват цели и PvP"
-        local tl = Tabs.Aimbot:AddLeftGroupbox("Захват цели и PvP")
-        tl:AddLabel("Клавиша захвата цели"):AddKeyPicker("KeyCmbLock", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Захват цели",
-        })
-        regSearch("Клавиша захвата цели PvP (KeyCmbLock)", "Фиксирует или сбрасывает цель под курсором")
-        addToggle(tl, "CmbAutoClosest", "Авто-захват ближайшей", { "Combat", "AutoClosest" },
-            "Автоматически выбирает и обновляет цель ближе всего к курсору в радиусе FOV.")
-        tl:AddDropdown("CmbTargetPlayer", {
-            Text = "Цель вручную",
-            Values = { "Авто / По бинду" },
-            Default = "Авто / По бинду",
-            Tooltip = "Позволяет зафиксировать конкретного игрока на сервере для Strafe / LookAt / Melee.",
-            Callback = function(v) Combat.setTargetByName(v) end,
-        })
-        regSearch("Цель вручную (CmbTargetPlayer)", "Выбор конкретного игрока для Strafe / LookAt / Glue")
-        addDropdown(tl, "CmbPart", "Кость цели", { "Combat", "TargetPart" },
-            { "Head", "UpperTorso", "HumanoidRootPart", "LowerTorso" },
-            "Часть тела цели для LookAt, Glue, Melee Back-TP и трейсера.")
-        addSlider(tl, "CmbFOV", "FOV захвата (px)", { "Combat", "FOV" }, 40, 600, 0,
-            "Радиус вокруг прицела/курсора для захвата цели.")
-        addSlider(tl, "CmbMaxDist", "Макс. дистанция", { "Combat", "MaxDistance" }, 50, 10000, 0,
-            "Максимальная дальность захвата цели в стадах.")
-        addToggle(tl, "CmbTeamChk", "Проверка команды (PvP)", { "Combat", "TeamCheck" },
-            "Не захватывает игроков вашей команды.")
-        addToggle(tl, "CmbTracer", "Трейсер к захваченной цели", { "Combat", "Tracer" },
-            "Линия от курсора/прицела к текущей захваченной PvP-цели.")
-        withDep(tl, "CmbTracer", true, function(td)
-            addColorPicker(td, "CmbTracerCol", "Цвет трейсера PvP", { "Combat", "TracerColor" })
+        CUR_GROUP = "Предикт и Баллистика"
+        local pr = Tabs.Aimbot:AddRightGroupbox("Предикт и Баллистика")
+        addDropdown(pr, "AimPredictMode", "Режим предикта", { "Aimbot", "PredictMode" },
+            { "Авто (Auto)", "Ручной (Manual)", "Выкл (Off)" },
+            "Авто — сам считает упреждение по текущему пингу, скорости/ускорению цели и дистанции; Ручной — точная ручная настройка в секундах; Выкл — без упреждения.")
+        withDep(pr, "AimPredictMode", "Авто (Auto)", function(d)
+            addSlider(d, "AimAutoPredictScale", "Сила автопредикта", { "Aimbot", "AutoPredictScale" }, 0.20, 2.50, 2,
+                "Множитель автоматического упреждения (1.00 — оптимально по пингу; уменьшите до 0.35–0.65 для чистого хитскана или увеличьте при высоком пинге).")
         end)
-        addToggle(tl, "CmbLookAt", "Смотреть на цель (LookAt)", { "Combat", "LookAtTarget" },
-            "Поворачивает персонажа и голову прямо на захваченную цель (универсально).")
-        addToggle(tl, "CmbGlue", "Приклейка к цели (Glue)", { "Combat", "TargetGlue" },
-            "Привязывает PhysicsRepRootPart к ближайшей/захваченной цели (полезно для ближнего боя).")
-        withDep(tl, "CmbGlue", true, function(d)
-            addSlider(d, "CmbGlueMaxD", "Макс. радиус Glue", { "Combat", "GlueMaxDist" }, 0, 2000, 0,
-                "Максимальная дистанция привязки (0 = без лимита).")
+        withDep(pr, "AimPredictMode", "Ручной (Manual)", function(d)
+            addSlider(d, "AimManualPredict", "Ручной предикт (сек)", { "Aimbot", "ManualPredict" }, 0.000, 0.400, 3,
+                "Точное время упреждения в секундах (например 0.115–0.145; можно ввести число вручную).")
+            addSlider(d, "AimPredictYMult", "Множитель по Y (прыжки)", { "Aimbot", "PredictYMult" }, 0.00, 2.00, 2,
+                "Отдельная подстройка вертикального упреждения при прыжках и падениях цели.")
+            addSlider(d, "AimPredictDistScale", "Учёт дистанции", { "Aimbot", "PredictDistScale" }, 0.00, 2.00, 2,
+                "Дополнительное упреждение с ростом дистанции до цели.")
         end)
-        addToggle(tl, "CmbMeleeTP", "Ближний бой: TP за спину", { "Combat", "MeleeBackTP" },
-            "Телепортируется за спину цели и активирует текущее оружие в руках (меч/нож/кулаки).")
-        tl:AddLabel("Клавиша Melee Back-TP"):AddKeyPicker("KeyCmbMelee", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Melee Back-TP",
-        })
-        regSearch("Клавиша Melee Back-TP (KeyCmbMelee)", "Вкл/выкл телепорта за спину для ближнего боя")
-        withDep(tl, "CmbMeleeTP", true, function(d)
-            addSlider(d, "CmbMeleeDist", "Дистанция за спиной", { "Combat", "MeleeDistance" }, 1, 15, 1,
-                "Дистанция TP за спиной врага.")
-            addSlider(d, "CmbMeleeMaxD", "Макс. радиус поиска", { "Combat", "MeleeMaxDist" }, 0, 2000, 0,
-                "Максимальная дистанция поиска цели (0 = без лимита).")
+        addSlider(pr, "AimBulletSpeed", "Скорость пули (0 = мгнов.)", { "Aimbot", "BulletSpeed" }, 0, 5000, 0,
+            "Скорость полёта снаряда (стадов/сек) для игр с баллистикой, луками и снарядами; 0 — мгновенный хитскан.")
+        addSlider(pr, "AimPredictGravity", "Падение пули (Drop Comp)", { "Aimbot", "PredictGravity" }, 0.00, 2.00, 2,
+            "Поднимает точку наведения на дальних выстрелах при заданной скорости пули (компенсация гравитации).")
+        addToggle(pr, "AimPredictResolver", "Резолвер (Anti-Desync)", { "Aimbot", "PredictResolver" },
+            "Сглаживает дёрганную скорость и защищает от фейк-скорости / анти-аима по реальному смещению позиции.")
+        addToggle(pr, "AimShowPredict", "Показывать точку предикта", { "Aimbot", "ShowPredictDot" },
+            "Рисует прицельное кольцо упреждения и линию от тела цели туда, куда реально пойдёт выстрел.")
+        withDep(pr, "AimShowPredict", true, function(d)
+            addColorPicker(d, "AimPredictCol", "Цвет точки предикта", { "Aimbot", "PredictColor" })
         end)
-        tl:AddButton({
-            Text = "Мгновенный ресет (Force Reset)",
-            Tooltip = "Моментально перезапускает персонажа без ожидания задержки меню.",
-            Func = function() Combat.forceReset() end,
-        })
-        regSearch("Мгновенный ресет (Force Reset)", "Быстрый сброс персонажа в любой игре")
     end
 
     do
@@ -24681,88 +25383,202 @@ do
                 "Толщина линии трейсера к цели в пикселях.")
             addColorPicker(d, "AimTracerCol", "Цвет трейсера", { "Aimbot", "TracerColor" })
         end)
-        addToggle(av, "AimBulletTracers", "Трассеры пуль (Bullet Tracers)", { "Aimbot", "BulletTracers" },
-            "Рисует светящийся след выстрела и волну попадания при стрельбе с Silent Aim или Аимботом.")
-        withDep(av, "AimBulletTracers", true, function(d)
-            addSlider(d, "AimBulletTracerLife", "Длительность следа (сек)", { "Aimbot", "BulletTracerLife" }, 0.15, 1.50, 2,
-                "Сколько секунд след пули остаётся на экране перед затуханием.")
-            addSlider(d, "AimBulletTracerWidth", "Толщина трассера", { "Aimbot", "BulletTracerWidth" }, 1.0, 5.0, 1,
-                "Толщина линии трассера выстрела в пикселях.")
-            addToggle(d, "AimBulletImpactRing", "Кольцо попадания", { "Aimbot", "BulletImpactRing" },
-                "Расширяющееся ударное кольцо в точке попадания пули.")
-            addColorPicker(d, "AimBulletTracerCol", "Цвет трассеров пуль", { "Aimbot", "BulletTracerColor" })
+    end
+end
+
+do
+    CUR_TAB, CUR_GROUP = "Silent и PvP", "Silent Aim и Magic Bullet"
+    do
+        local sa = Tabs.RagePvP:AddLeftGroupbox("Silent Aim и Magic Bullet")
+        addToggle(sa, "AimSilent", "Включить Silent Aim", { "Aimbot", "SilentAim" },
+            "Независимый сайлент-аимбот: перенаправляет пули (Raycast / FindPartOnRay / Camera Ray / Mouse.Hit) прямо в цель без поворота камеры.",
+            function(v)
+                if not v and not cfg().Aimbot.Enabled then Aimbot.cleanup() end
+            end)
+        addDropdown(sa, "AimSilentKeyMode", "Режим активации", { "Aimbot", "SilentKeyMode" },
+            { "Всегда (Always)", "Зажатие (Hold)", "Переключение (Toggle)" },
+            "Всегда — работает на каждом выстреле внутри круга Silent FOV; Зажатие/Переключение — по своей клавише.")
+        sa:AddLabel("Клавиша Silent Aim"):AddKeyPicker("KeySilent", {
+            Default = "None", Mode = "Hold", NoUI = false, Text = "Клавиша Silent Aim",
+        })
+        regSearch("Клавиша Silent Aim (KeySilent)", "Бинд активации Silent Aim в режимах Hold/Toggle")
+        addSlider(sa, "AimSilentFOV", "Радиус FOV Silent (px)", { "Aimbot", "SilentFOV" }, 30, 600, 0,
+            "Отдельный радиус захвата целей для Silent Aim в пикселях (внешний вид кругов настраивается в «Визуалы аимбота»).")
+        addDropdown(sa, "AimSilentPart", "Часть тела Silent", { "Aimbot", "SilentTargetPart" },
+            { "Как в Аимботе", "Head", "HumanoidRootPart", "UpperTorso", "Ближайшая (Nearest)" },
+            "Куда направлять пули Silent Aim (или брать настройку из основного Аимбота).")
+        addDropdown(sa, "AimSilentPriority", "Приоритет цели Silent", { "Aimbot", "SilentPriority" },
+            { "Прицел (FOV)", "Дистанция (3D)", "Минимум HP", "Видимый + Близко" },
+            "Критерий выбора цели в радиусе Silent FOV: ближе к прицелу, ближе в 3D, с наименьшим HP или сначала видимые.")
+        addToggle(sa, "AimSilentCursor", "Круг FOV за курсором", { "Aimbot", "SilentFollowCursor" },
+            "Когда мышь свободна, центрирует Silent FOV на курсоре. Выключите, чтобы всегда держать Silent FOV в центре экрана.")
+        addSlider(sa, "AimSilentMaxDist", "Дистанция Silent (стады)", { "Aimbot", "SilentMaxDistance" }, 100, 25000, 0,
+            "Отдельная максимальная дальность работы Silent Aim (до 25000 стадов для дальних карт и снайперок).")
+        addToggle(sa, "AimSilentTeam", "Проверка команды (Silent)", { "Aimbot", "SilentTeamCheck" },
+            "Не перенаправляет пули в союзников.")
+        addToggle(sa, "AimSilentWall", "Проверка стен (Silent)", { "Aimbot", "SilentWallCheck" },
+            "Не стреляет через стены (автоматически игнорируется при включении Wallbang или Magic Bullet).")
+        addToggle(sa, "AimSilentWallbang", "Wallbang (Прострел стен)", { "Aimbot", "SilentWallbang" },
+            "Игнорирует препятствия и стены для лучей Raycast / FindPartOnRay — пули проходят прямо к выбранной цели.")
+        addToggle(sa, "AimSilentMagic", "Magic Bullet (Улучшенный)", { "Aimbot", "SilentMagicBullet" },
+            "Спавнит выстрел в чистой зоне прямо у хитбокса врага с автоподбором углов и резервных костей — пробивает стены, щиты и укрытия.")
+        withDep(sa, "AimSilentMagic", true, function(d)
+            addDropdown(d, "AimSilentMagicMode", "Режим Magic Bullet", { "Aimbot", "SilentMagicMode" },
+                { "Умный (Сквозь стены)", "Агрессивный (360° Карта)", "Вплотную к хитбоксу" },
+                "Умный — обходит стены и гигантские хитбоксы; Агрессивный — бьёт 360° по всей карте без ограничений FOV; Вплотную — минимальный отступ прямо у цели.")
+            addSlider(d, "AimSilentMagicDist", "Дистанция спавна Magic Bullet", { "Aimbot", "SilentMagicDist" }, 0.4, 8.0, 1,
+                "Желаемый отступ луча перед целью в стадах (скрипт сам увеличит его до границы хитбокса, чтобы не застревать внутри).")
+            addToggle(d, "AimSilentMagicFullFOV", "Игнорировать FOV (360°)", { "Aimbot", "SilentMagicIgnoreFOV" },
+                "Позволяет Magic Bullet попадать в ближайшего врага в любом направлении, даже вне круга FOV или за спиной.")
+            addToggle(d, "AimSilentMagicMultiPart", "Мульти-часть тела (Anti-Miss)", { "Aimbot", "SilentMagicMultiPart" },
+                "Если луч не зацепил выбранную кость (щит/аксессуар/кривой меш), автоматически пробует Head, Torso и HRP врага.")
+            addToggle(d, "AimSilentMagicWalls", "Умный обход стен (Cam / Mouse)", { "Aimbot", "SilentMagicTightWalls" },
+                "Для игр на Camera Ray и Mouse.Hit ищет чистую сторону вокруг врага (спереди/сверху/сбоку), чтобы укрытие не блокировало пулю.")
+        end)
+        addToggle(sa, "AimSilentLongSnap", "Дальний довод (Anti-Miss)", { "Aimbot", "SilentLongRangeSnap" },
+            "Автоматически удлиняет луч до 25000 стадов и при промахе предикта на большой дистанции точно доводит хитскан в хитбокс.")
+        addDropdown(sa, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
+            { "Авто (Все)", "Только Raycast", "Только Camera Ray", "Только Mouse (Hit/Target)" },
+            "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под игру.")
+        addSlider(sa, "AimSilentHit", "Шанс попадания (%)", { "Aimbot", "SilentHitChance" }, 10, 100, 0,
+            "Вероятность срабатывания Silent Aim на выстрел (100% — всегда точно в цель).")
+    end
+
+    do
+        CUR_GROUP = "Hitbox Expander"
+        local hb = Tabs.RagePvP:AddLeftGroupbox("Hitbox Expander (Rage)")
+        addToggle(hb, "CmbHitboxOn", "Увеличить хитбоксы (Rage)", { "Combat", "HitboxEnabled" },
+            "Увеличивает реальный размер частей тела врагов (Head/HRP/Torso) для лёгкого попадания в HvH и PvP.",
+            function(v)
+                if not v then Combat.update(0) end
+            end)
+        withDep(hb, "CmbHitboxOn", true, function(d)
+            addDropdown(d, "CmbHitboxPart", "Часть тела хитбокса", { "Combat", "HitboxPart" },
+                { "Head", "HumanoidRootPart", "UpperTorso", "Head+Torso", "All" },
+                "Какие части тела врагов увеличивать (Head+Torso — голова и торс, All — голова, торс и корень).")
+            addSlider(d, "CmbHitboxSize", "Размер хитбокса", { "Combat", "HitboxSize" }, 2, 30, 1,
+                "Новый размер увеличенного хитбокса в стадах (6-12 — оптимум, до 30 — жёсткий Rage).")
+            addSlider(d, "CmbHitboxTrans", "Прозрачность хитбокса", { "Combat", "HitboxTransparency" }, 0, 1, 2,
+                "Прозрачность увеличенных частей тела (1 — полностью невидимые, 0.65 — полупрозрачные).")
+            addToggle(d, "CmbHitboxTeam", "Не трогать союзников", { "Combat", "HitboxTeamCheck" },
+                "Исключать тиммейтов и друзей из Whitelist.")
+            addToggle(d, "CmbHitboxIgnoreFF", "Пропускать со щитом (ForceField)", { "Combat", "HitboxIgnoreFF" },
+                "Не расширяет хитбоксы у неуязвимых игроков со щитом спавна (ForceField).")
+            addToggle(d, "CmbHitboxVis", "Контур хитбокса (Box)", { "Combat", "HitboxVisual" },
+                "Рисует цветную рамку SelectionBox вокруг расширенных хитбоксов.")
+            withDep(hb, "CmbHitboxVis", true, function(vd)
+                addColorPicker(vd, "CmbHitboxCol", "Цвет контура хитбокса", { "Combat", "HitboxColor" })
+            end)
         end)
     end
 
     do
-        CUR_GROUP = "Предикт и Баллистика"
-        local pr = Tabs.Aimbot:AddRightGroupbox("Предикт и Баллистика")
-        addDropdown(pr, "AimPredictMode", "Режим предикта", { "Aimbot", "PredictMode" },
-            { "Авто (Auto)", "Ручной (Manual)", "Выкл (Off)" },
-            "Авто — сам считает упреждение по текущему пингу, скорости/ускорению цели и дистанции; Ручной — точная ручная настройка в секундах; Выкл — без упреждения.")
-        withDep(pr, "AimPredictMode", "Авто (Auto)", function(d)
-            addSlider(d, "AimAutoPredictScale", "Сила автопредикта", { "Aimbot", "AutoPredictScale" }, 0.20, 2.50, 2,
-                "Множитель автоматического упреждения (1.00 — оптимально по пингу; уменьшите до 0.35–0.65 для чистого хитскана или увеличьте при высоком пинге).")
+        CUR_GROUP = "Уклонение: Наклон и Присед (AA)"
+        local ev = Tabs.RagePvP:AddLeftGroupbox("Уклонение: Наклон и Присед (AA)")
+        addToggle(ev, "CmbLeanOn", "Наклон тела (Lean / Tilt AA)", { "Combat", "LeanEnabled" },
+            "Наклоняет верхнюю часть тела и голову (влево/вправо/вперёд), сбивая прицел вражеского аимбота и хедшоты.")
+        ev:AddLabel("Клавиша наклона"):AddKeyPicker("KeyCmbLean", {
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Lean AA",
+        })
+        regSearch("Клавиша наклона тела (KeyCmbLean)", "Вкл/выкл наклона персонажа Anti-Aim")
+        withDep(ev, "CmbLeanOn", true, function(d)
+            addDropdown(d, "CmbLeanMode", "Режим наклона", { "Combat", "LeanMode" },
+                { "Зигзаг (Jitter)", "Волна (Sway)", "Влево (Left)", "Вправо (Right)", "Случайный (Random)" },
+                "Зигзаг — быстрый переброс наклона влево/вправо; Волна — плавное качание; Случайный — непредсказуемый угол.")
+            addSlider(d, "CmbLeanAngle", "Угол наклона (°)", { "Combat", "LeanAngle" }, 5, 85, 0,
+                "На сколько градусов заваливать торс и голову в сторону.")
+            addSlider(d, "CmbLeanFwd", "Наклон вперёд (°)", { "Combat", "LeanForward" }, -45, 70, 0,
+                "Сгибает корпус вперёд (или назад при отрицательном значении), опуская голову ниже линии огня.")
+            addSlider(d, "CmbLeanSpd", "Скорость наклона (Гц)", { "Combat", "LeanSpeed" }, 1, 30, 0,
+                "Частота смены стороны для режимов Зигзаг и Волна.")
+            addDropdown(d, "CmbLeanWhen", "Когда наклоняться", { "Combat", "LeanWhen" },
+                { "Всегда (Always)", "При стрельбе / Аимботе", "Только с Anti-Aim" },
+                "Можно включить постоянно или только во время перестрелки / захвата цели аимботом.")
         end)
-        withDep(pr, "AimPredictMode", "Ручной (Manual)", function(d)
-            addSlider(d, "AimManualPredict", "Ручной предикт (сек)", { "Aimbot", "ManualPredict" }, 0.000, 0.400, 3,
-                "Точное время упреждения в секундах (например 0.115–0.145; можно ввести число вручную).")
-            addSlider(d, "AimPredictYMult", "Множитель по Y (прыжки)", { "Aimbot", "PredictYMult" }, 0.00, 2.00, 2,
-                "Отдельная подстройка вертикального упреждения при прыжках и падениях цели.")
-            addSlider(d, "AimPredictDistScale", "Учёт дистанции", { "Aimbot", "PredictDistScale" }, 0.00, 2.00, 2,
-                "Дополнительное упреждение с ростом дистанции до цели.")
-        end)
-        addSlider(pr, "AimBulletSpeed", "Скорость пули (0 = мгнов.)", { "Aimbot", "BulletSpeed" }, 0, 5000, 0,
-            "Скорость полёта снаряда (стадов/сек) для игр с баллистикой, луками и снарядами; 0 — мгновенный хитскан.")
-        addSlider(pr, "AimPredictGravity", "Падение пули (Drop Comp)", { "Aimbot", "PredictGravity" }, 0.00, 2.00, 2,
-            "Поднимает точку наведения на дальних выстрелах при заданной скорости пули (компенсация гравитации).")
-        addToggle(pr, "AimPredictResolver", "Резолвер (Anti-Desync)", { "Aimbot", "PredictResolver" },
-            "Сглаживает дёрганную скорость и защищает от фейк-скорости / анти-аима по реальному смещению позиции.")
-        addToggle(pr, "AimShowPredict", "Показывать точку предикта", { "Aimbot", "ShowPredictDot" },
-            "Рисует прицельное кольцо упреждения и линию от тела цели туда, куда реально пойдёт выстрел.")
-        withDep(pr, "AimShowPredict", true, function(d)
-            addColorPicker(d, "AimPredictCol", "Цвет точки предикта", { "Aimbot", "PredictColor" })
+        addToggle(ev, "CmbCrouchOn", "Присед / Fake Duck (Crouch AA)", { "Combat", "CrouchEnabled" },
+            "Приседает или спамит приседом, резко меняя высоту хитбокса головы и усложняя попадание по вам.")
+        ev:AddLabel("Клавиша приседа"):AddKeyPicker("KeyCmbCrouch", {
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Crouch AA",
+        })
+        regSearch("Клавиша приседа / Fake Duck (KeyCmbCrouch)", "Вкл/выкл приседа и спама приседом")
+        withDep(ev, "CmbCrouchOn", true, function(d)
+            addDropdown(d, "CmbCrouchMode", "Режим приседа", { "Combat", "CrouchMode" },
+                { "Спам приседом (Fake Duck)", "Постоянный (Hold)", "Пульс (Random)" },
+                "Спам приседом (Fake Duck) — быстрые рывки вверх-вниз; Постоянный — держит присед; Пульс — рваная высота.")
+            addSlider(d, "CmbCrouchDepth", "Глубина приседа (стады)", { "Combat", "CrouchDepth" }, 0.2, 2.4, 2,
+                "Насколько низко опускать корпус и голову.")
+            addSlider(d, "CmbCrouchSpd", "Скорость приседа (Гц)", { "Combat", "CrouchSpeed" }, 1, 30, 0,
+                "Частота срабатывания спама приседом в секунду.")
+            addDropdown(d, "CmbCrouchWhen", "Когда приседать", { "Combat", "CrouchWhen" },
+                { "Всегда (Always)", "При стрельбе / Аимботе", "Только с Anti-Aim" },
+                "Включать присед постоянно, в момент стрельбы/аима или только с активным Anti-Aim.")
+            addToggle(d, "CmbCrouchNoShake", "Стабилизация камеры (1-е лицо)", { "Combat", "CrouchNoCamShake" },
+                "Компенсирует высоту камеры от 1-го лица, чтобы экран не дёргался при спаме приседом.")
         end)
     end
 
     do
-        CUR_GROUP = "Плавность и Гуманизация"
-        local sm = Tabs.Aimbot:AddRightGroupbox("Плавность и Гуманизация")
-        addSlider(sm, "AimSmooth", "Плавность (Smoothness)", { "Aimbot", "Smoothness" }, 0.01, 0.95, 2,
-            "Чем выше значение, тем мягче и медленнее камера доводится до цели.")
-        addSlider(sm, "AimMaxSpeed", "Макс. скорость", { "Aimbot", "MaxSpeed" }, 0.10, 2.00, 2,
-            "Множитель максимальной угловой скорости доводки.")
-        addSlider(sm, "AimJitterX", "Джиттер X (°)", { "Aimbot", "JitterX" }, 0.00, 10.00, 2,
-            "Горизонтальное микро-дрожание руки для имитации живого игрока.")
-        addSlider(sm, "AimJitterY", "Джиттер Y (°)", { "Aimbot", "JitterY" }, 0.00, 10.00, 2,
-            "Вертикальное микро-дрожание руки при наведении.")
-        addSlider(sm, "AimJitterFreq", "Частота джиттера (Hz)", { "Aimbot", "JitterFreq" }, 0, 60, 0,
-            "Частота колебаний джиттера в герцах.")
-        addSlider(sm, "AimCurveDrift", "Дрейф дуги (°)", { "Aimbot", "CurveDrift" }, 0.00, 5.00, 2,
-            "Плавное дугообразное отклонение траектории наведения.")
-        addSlider(sm, "AimDelayMs", "Задержка реакции (мс)", { "Aimbot", "DelayMs" }, 0, 300, 0,
-            "Человеческая пауза в миллисекундах перед началом наведения на новую цель.")
-        addSlider(sm, "AimMicroPause", "Микро-паузы (0-1)", { "Aimbot", "MicroPause" }, 0.00, 1.00, 2,
-            "Вероятность короткой естественной остановки движения руки (30-120 мс).")
-        addSlider(sm, "AimDeadzone", "Мёртвая зона (°)", { "Aimbot", "Deadzone" }, 0.00, 10.00, 2,
-            "Угол в градусах, внутри которого камера не подёргивается у самого центра цели.")
-        addSlider(sm, "AimOvershoot", "Перелёт (Overshoot)", { "Aimbot", "Overshoot" }, 0.00, 0.50, 2,
-            "Редкое лёгкое проскакивание прицела перед корректировкой.")
-        addSlider(sm, "AimErrChance", "Шанс промаха (0-1)", { "Aimbot", "ErrorChance" }, 0.00, 1.00, 2,
-            "Вероятность случайного отклонения прицела в сторону.")
-        addSlider(sm, "AimErrMag", "Сила ошибки (°)", { "Aimbot", "ErrorMagnitude" }, 0.0, 20.0, 1,
-            "Максимальный угол случайной ошибки в градусах.")
-        addToggle(sm, "AimLagSpike", "Симуляция лага", { "Aimbot", "LagSpike" },
-            "Имитирует редкие микро-подвисания аимбота для максимально естественного поведения.")
-        withDep(sm, "AimLagSpike", true, function(d)
-            addSlider(d, "AimLagDur", "Длительность лага (сек)", { "Aimbot", "LagDuration" }, 0.05, 1.00, 2,
-                "Длительность паузы наведения при срабатывании лага.")
+        CUR_GROUP = "Захват цели и PvP"
+        local tl = Tabs.RagePvP:AddRightGroupbox("Захват цели и PvP")
+        tl:AddLabel("Клавиша захвата цели"):AddKeyPicker("KeyCmbLock", {
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Захват цели",
+        })
+        regSearch("Клавиша захвата цели PvP (KeyCmbLock)", "Фиксирует или сбрасывает цель под курсором")
+        addToggle(tl, "CmbAutoClosest", "Авто-захват ближайшей", { "Combat", "AutoClosest" },
+            "Автоматически выбирает и обновляет цель ближе всего к курсору в радиусе FOV.")
+        tl:AddDropdown("CmbTargetPlayer", {
+            Text = "Цель вручную",
+            Values = { "Авто / По бинду" },
+            Default = "Авто / По бинду",
+            Tooltip = "Позволяет зафиксировать конкретного игрока на сервере для Strafe / LookAt / Melee.",
+            Callback = function(v) Combat.setTargetByName(v) end,
+        })
+        regSearch("Цель вручную (CmbTargetPlayer)", "Выбор конкретного игрока для Strafe / LookAt / Glue")
+        addDropdown(tl, "CmbPart", "Кость цели", { "Combat", "TargetPart" },
+            { "Head", "UpperTorso", "HumanoidRootPart", "LowerTorso" },
+            "Часть тела цели для LookAt, Glue, Melee Back-TP и трейсера.")
+        addSlider(tl, "CmbFOV", "FOV захвата (px)", { "Combat", "FOV" }, 40, 600, 0,
+            "Радиус вокруг прицела/курсора для захвата цели.")
+        addSlider(tl, "CmbMaxDist", "Макс. дистанция", { "Combat", "MaxDistance" }, 50, 10000, 0,
+            "Максимальная дальность захвата цели в стадах.")
+        addToggle(tl, "CmbTeamChk", "Проверка команды (PvP)", { "Combat", "TeamCheck" },
+            "Не захватывает игроков вашей команды.")
+        addToggle(tl, "CmbTracer", "Трейсер к захваченной цели", { "Combat", "Tracer" },
+            "Линия от курсора/прицела к текущей захваченной PvP-цели.")
+        withDep(tl, "CmbTracer", true, function(td)
+            addColorPicker(td, "CmbTracerCol", "Цвет трейсера PvP", { "Combat", "TracerColor" })
         end)
+        addToggle(tl, "CmbLookAt", "Смотреть на цель (LookAt)", { "Combat", "LookAtTarget" },
+            "Поворачивает персонажа и голову прямо на захваченную цель (универсально).")
+        addToggle(tl, "CmbGlue", "Приклейка к цели (Glue)", { "Combat", "TargetGlue" },
+            "Привязывает PhysicsRepRootPart к ближайшей/захваченной цели (полезно для ближнего боя).")
+        withDep(tl, "CmbGlue", true, function(d)
+            addSlider(d, "CmbGlueMaxD", "Макс. радиус Glue", { "Combat", "GlueMaxDist" }, 0, 2000, 0,
+                "Максимальная дистанция привязки (0 = без лимита).")
+        end)
+        addToggle(tl, "CmbMeleeTP", "Ближний бой: TP за спину", { "Combat", "MeleeBackTP" },
+            "Телепортируется за спину цели и активирует текущее оружие в руках (меч/нож/кулаки).")
+        tl:AddLabel("Клавиша Melee Back-TP"):AddKeyPicker("KeyCmbMelee", {
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Melee Back-TP",
+        })
+        regSearch("Клавиша Melee Back-TP (KeyCmbMelee)", "Вкл/выкл телепорта за спину для ближнего боя")
+        withDep(tl, "CmbMeleeTP", true, function(d)
+            addSlider(d, "CmbMeleeDist", "Дистанция за спиной", { "Combat", "MeleeDistance" }, 1, 15, 1,
+                "Дистанция TP за спиной врага.")
+            addSlider(d, "CmbMeleeMaxD", "Макс. радиус поиска", { "Combat", "MeleeMaxDist" }, 0, 2000, 0,
+                "Максимальная дистанция поиска цели (0 = без лимита).")
+        end)
+        tl:AddButton({
+            Text = "Мгновенный ресет (Force Reset)",
+            Tooltip = "Моментально перезапускает персонажа без ожидания задержки меню.",
+            Func = function() Combat.forceReset() end,
+        })
+        regSearch("Мгновенный ресет (Force Reset)", "Быстрый сброс персонажа в любой игре")
     end
 
     do
         CUR_GROUP = "Desync и Strafe (Anti-Aim)"
-        local ds = Tabs.Aimbot:AddRightGroupbox("Desync и Strafe (Anti-Aim)")
+        local ds = Tabs.RagePvP:AddRightGroupbox("Desync и Strafe (Anti-Aim)")
         addToggle(ds, "CmbDesyncOn", "Включить Desync (Anti-Aim)", { "Combat", "DesyncEnabled" },
             "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере, сбивая вражеские читы.")
         ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyCmbDesync", {
@@ -24771,8 +25587,13 @@ do
         regSearch("Клавиша Desync (KeyCmbDesync)", "Быстрое переключение Anti-Aim")
         withDep(ds, "CmbDesyncOn", true, function(d)
             addDropdown(d, "CmbDesyncMode", "Режим Desync", { "Combat", "DesyncMode" },
-                { "Void", "Spam Void", "Chaos", "Epilepsy", "Underground", "Custom" },
-                "Void — увод хитбокса в пустоту; Spam Void — импульсный цикл; Chaos/Epilepsy — хаотичный сдвиг; Underground — под пол; Custom — точные оси.")
+                { "Void", "Spam Void", "Safe Jitter", "Orbit Desync", "Sky Flick", "Chaos", "Epilepsy", "Underground", "Custom" },
+                "Safe Jitter / Orbit / Sky Flick — сдвиги в ближней зоне без анти-войда; Void / Spam Void — увод в пустоту; Chaos/Epilepsy — хаос; Underground — под пол.")
+            addSlider(d, "CmbDesyncRange", "Радиус Safe / Orbit / Sky", { "Combat", "DesyncRange" }, 4, 150, 0,
+                "Амплитуда сдвига (в стадах) для режимов Safe Jitter, Orbit Desync и Sky Flick.")
+            addDropdown(d, "CmbDesyncPitch", "Наклон Pitch (Anti-Aim)", { "Combat", "DesyncPitch" },
+                { "Нет", "Вниз (Down)", "Вверх (Up)", "Случайный (Random)" },
+                "Ломает угол головы серверного хитбокса (вниз / вверх / случайно), сбивая хедшоты врагов.")
             withDep(d, "CmbDesyncMode", "Spam Void", function(sd)
                 addSlider(sd, "CmbVoidTime", "Время в Void (с)", { "Combat", "VoidTime" }, 0.05, 2.0, 2, "Длительность фазы в пустоте.")
                 addSlider(sd, "CmbGroundTime", "Время на земле (с)", { "Combat", "GroundTime" }, 0.05, 2.0, 2, "Длительность возврата на место.")
@@ -24797,6 +25618,12 @@ do
             addSlider(d, "CmbAutoVoidDur", "Длительность Void (с)", { "Combat", "AutoVoidDuration" }, 0.3, 6.0, 1,
                 "Сколько секунд держать защиту после попадания по вам.")
         end)
+        addToggle(ds, "CmbAutoVoidLowHP", "Авто-Void при низком HP", { "Combat", "AutoVoidLowHP" },
+            "Автоматически включает защиту в Void, пока ваше здоровье ниже выбранного порога (%).")
+        withDep(ds, "CmbAutoVoidLowHP", true, function(d)
+            addSlider(d, "CmbAutoVoidHP", "Порог HP для Auto-Void (%)", { "Combat", "AutoVoidHPThresh" }, 5, 95, 0,
+                "Процент здоровья, при котором срабатывает аварийный увод в Void.")
+        end)
         addToggle(ds, "CmbStrafeOn", "Включить Target Strafe", { "Combat", "StrafeEnabled" },
             "Движение/орбита вокруг захваченной цели с обходом попаданий.")
         ds:AddLabel("Клавиша Strafe"):AddKeyPicker("KeyCmbStrafe", {
@@ -24805,8 +25632,8 @@ do
         regSearch("Клавиша Target Strafe (KeyCmbStrafe)", "Вкл/выкл орбиты вокруг цели")
         withDep(ds, "CmbStrafeOn", true, function(d)
             addDropdown(d, "CmbStrafeMode", "Режим стрейфа", { "Combat", "StrafeMode" },
-                { "Orbit", "Random", "Void Shoot" },
-                "Orbit — вращение по кругу; Random — хаотичный шум вокруг врага; Void Shoot — прыжок в пустоту при стрельбе.")
+                { "Orbit", "Random", "Spiral", "ZigZag", "Void Shoot" },
+                "Orbit — круг; Random — хаотичный шум; Spiral — меняющийся радиус; ZigZag — синусоида по фронту; Void Shoot — прыжок в пустоту при стрельбе.")
             addToggle(d, "CmbStrafeSpoof", "Спуф камеры (Spoof Strafe)", { "Combat", "StrafeSpoof" },
                 "Ваша камера остаётся на месте, пока сервер видит ваш персонаж летающим вокруг цели.")
             addToggle(d, "CmbStrafeVis", "Визуал позиции стрейфа", { "Combat", "StrafeVis" },
@@ -24842,7 +25669,7 @@ do
 end
 
 do
-    CUR_TAB, CUR_GROUP = "Оружие", "Отдача и Разброс"
+    CUR_TAB, CUR_GROUP = "Оружие и HvH", "Отдача и Разброс"
     local wr = Tabs.Weapon:AddLeftGroupbox("Отдача и Разброс")
     addToggle(wr, "WepNoRecoil", "Убрать отдачу (No Recoil)", { "Weapon", "NoRecoil" },
         "Убирает или ослабляет отдачу оружия: патчит конфиги/таблицы оружия и гасит подброс/тряску камеры во время стрельбы.",
@@ -24886,6 +25713,32 @@ do
             "Задержка между авто-выстрелами Silent Aim в секундах.")
     end)
 
+    CUR_GROUP = "Баллистика (Дальность и Пули)"
+    local wbl = Tabs.Weapon:AddLeftGroupbox("Баллистика (Дальность и Пули)")
+    addToggle(wbl, "WepRangeBoost", "Увеличить дальность (Range Boost)", { "Weapon", "RangeBoost" },
+        "Умножает параметры Range / Distance / MaxDistance в конфигах оружия и ViewModel.",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+    withDep(wbl, "WepRangeBoost", true, function(d)
+        addSlider(d, "WepRangeMult", "Множитель дальности (x)", { "Weapon", "RangeMult" }, 1.5, 10.0, 1,
+            "Во сколько раз увеличить дальность стрельбы/поражения.")
+    end)
+    addToggle(wbl, "WepBulletSpeedBoost", "Ускорить пули (Projectile Speed)", { "Weapon", "BulletSpeedBoost" },
+        "Увеличивает скорость полёта снарядов (BulletSpeed / Velocity / MuzzleVelocity) в оружии.",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+    withDep(wbl, "WepBulletSpeedBoost", true, function(d)
+        addSlider(d, "WepBulletSpeedMult", "Множитель скорости пуль (x)", { "Weapon", "BulletSpeedMult" }, 1.2, 8.0, 1,
+            "Во сколько раз ускорить физические пули и ракеты.")
+    end)
+    addToggle(wbl, "WepNoBulletDrop", "Убрать падение пули (No Drop)", { "Weapon", "NoBulletDrop" },
+        "Обнуляет параметры BulletDrop / ProjectileGravity в таблицах и конфигах оружия.",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+
     CUR_GROUP = "Rapid Fire (Темп стрельбы)"
     local wrp = Tabs.Weapon:AddRightGroupbox("Rapid Fire (Темп стрельбы)")
     addToggle(wrp, "AimSilentRapid", "Rapid Fire (Улучшенный Рапид)", { "Aimbot", "SilentRapidFire" },
@@ -24899,19 +25752,19 @@ do
         addSlider(d, "AimSilentBurst", "Мульти-выстрел (Burst)", { "Aimbot", "SilentBurstCount" }, 1, 8, 0,
             "Сколько раз срабатывает выстрел за один цикл (для полуавтомата и быстрого урона).")
         addToggle(d, "AimSilentRapidHold", "Авто-клик при зажатии (Semi / VM)", { "Aimbot", "SilentRapidAutoClick" },
-            "При зажатии ЛКМ повторяет активацию Tool, Mouse.Button1Down и UIS.InputBegan для полуавтоматов и ViewModel-оружия.")
+            "При зажатии ЛКМ повторяет активацию Tool, Mouse.Button1Down, UIS.InputBegan и VirtualUser/VirtualInput для полуавтоматов и ViewModel.")
         addToggle(d, "AimSilentRapidDeep", "Глубокий поиск конфигов (GC / RS)", { "Aimbot", "SilentRapidDeepScan" },
-            "Ищет скрытые таблицы статов оружия в ReplicatedStorage, ViewModel и памяти игры (getgc/upvalues).")
+            "Ищет таблицы статов оружия (включая замороженные и метатаблицы) в Tool, ViewModel, ReplicatedStorage, Backpack, PlayerScripts и getgc.")
         addToggle(d, "AimSilentRapidAnim", "Ускорять анимации оружия", { "Aimbot", "SilentRapidAnim" },
             "Ускоряет анимации выстрела/удара, чтобы обойти задержки на анимациях.")
         addToggle(d, "AimSilentRapidWait", "Сброс кулдауна (Debounce Bypass)", { "Aimbot", "SilentRapidWaitBypass" },
             "Безопасно сбрасывает Tool.Enabled, Debounce, CanFire и таймеры выстрела в оружии при зажатии ЛКМ (без крашей).")
     end)
 
-    CUR_GROUP = "Боеприпасы (Infinite Ammo)"
-    local wia = Tabs.Weapon:AddRightGroupbox("Боеприпасы (Infinite Ammo)")
+    CUR_GROUP = "Боеприпасы и Перезарядка"
+    local wia = Tabs.Weapon:AddRightGroupbox("Боеприпасы и Перезарядка")
     addToggle(wia, "WepInfAmmo", "Бесконечные патроны (Inf Ammo)", { "Weapon", "InfAmmo" },
-        "Универсальные бесконечные патроны: восполняет текущий магазин и резерв в Tool, ViewModel, Character, LocalPlayer, скриптах и памяти игры с учётом MaxAmmo.",
+        "Универсальные бесконечные патроны: восполняет текущий магазин и резерв в Tool, ViewModel, Character, Backpack, скриптах/модулях и памяти игры с учётом MaxAmmo.",
         function(v)
             if not v then Aimbot.resetWeaponMods() end
         end)
@@ -24919,18 +25772,80 @@ do
         addToggle(d, "WepInfAmmoNoReload", "Без перезарядки (No Reload)", { "Weapon", "InfAmmoNoReload" },
             "Сбрасывает флаги перезарядки/пустого магазина (Reloading, Empty) и обнуляет ReloadTime.")
         addToggle(d, "WepInfAmmoDeep", "Глубокий поиск патронов (GC / RS)", { "Weapon", "InfAmmoDeep" },
-            "Ищет скрытые переменные и таблицы патронов в скриптах (getsenv / getupvalues), ViewModel, ReplicatedStorage и памяти (getgc).")
+            "Ищет скрытые переменные и таблицы патронов в скриптах и модулях (getsenv / getupvalues), ViewModel, ReplicatedStorage и памяти (getgc).")
+    end)
+    addToggle(wia, "WepFastReload", "Быстрая перезарядка (Fast Reload)", { "Weapon", "FastReload" },
+        "Ускоряет время и анимацию перезарядки (работает независимо от Inf Ammo).",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+    withDep(wia, "WepFastReload", true, function(d)
+        addSlider(d, "WepReloadMult", "Ускорение перезарядки (x)", { "Weapon", "ReloadMult" }, 1.5, 12.0, 1,
+            "Во сколько раз ускорить ReloadTime и анимацию перезарядки.")
+    end)
+    addToggle(wia, "WepInstantReload", "Мгновенная перезарядка (Instant)", { "Weapon", "InstantReload" },
+        "Обнуляет ReloadTime и моментально сбрасывает состояние перезарядки.",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+    addToggle(wia, "WepNoEquipDelay", "Мгновенное доставание / Прицел", { "Weapon", "NoEquipDelay" },
+        "Убирает задержку доставания оружия (Equip/Deploy) и ускоряет вход в прицел (ADS/Scope).",
+        function(v)
+            if not v then Aimbot.resetWeaponMods() end
+        end)
+
+    CUR_GROUP = "HvH Механики (Auto-Peek и Fake Lag)"
+    local whvh = Tabs.Weapon:AddRightGroupbox("HvH Механики (Auto-Peek и Fake Lag)")
+    addToggle(whvh, "CmbAutoPeek", "Auto-Peek (Возврат после выстрела)", { "Combat", "AutoPeek" },
+        "Запоминает безопасную позицию за стеной и автоматически возвращает вас назад сразу после выстрела.")
+    whvh:AddLabel("Клавиша Auto-Peek"):AddKeyPicker("KeyCmbAutoPeek", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto-Peek",
+    })
+    regSearch("Клавиша Auto-Peek (KeyCmbAutoPeek)", "Вкл/выкл автоматического отката после выстрела")
+    withDep(whvh, "CmbAutoPeek", true, function(d)
+        addSlider(d, "CmbAutoPeekDelay", "Задержка возврата (сек)", { "Combat", "AutoPeekDelay" }, 0.02, 0.45, 2,
+            "Пауза после выстрела перед откатом на стартовую точку.")
+        addToggle(d, "CmbAutoPeekVis", "Показывать круг точки возврата", { "Combat", "AutoPeekVis" },
+            "Рисует цветное кольцо на полу в точке, куда вернёт Auto-Peek.")
+        withDep(d, "CmbAutoPeekVis", true, function(vd)
+            addColorPicker(vd, "CmbAutoPeekCol", "Цвет кольца Auto-Peek", { "Combat", "AutoPeekColor" })
+        end)
+        d:AddButton({
+            Text = "Обновить точку Auto-Peek здесь",
+            Tooltip = "Переносит точку возврата Auto-Peek на вашу текущую позицию.",
+            Func = function()
+                Combat.resetAutoPeek()
+                Library:Notify({ Title = "Оружие и HvH", Description = "Точка Auto-Peek обновлена на текущую позицию", Time = 1.8 })
+            end,
+        })
+    end)
+    addToggle(whvh, "CmbFakeLag", "Fake Lag (Удержание пакета позиции)", { "Combat", "FakeLag" },
+        "Имитирует сетевые лаги на сервере: ваша камера двигается плавно, а серверный хитбокс обновляется рывками.")
+    whvh:AddLabel("Клавиша Fake Lag"):AddKeyPicker("KeyCmbFakeLag", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Fake Lag",
+    })
+    regSearch("Клавиша Fake Lag (KeyCmbFakeLag)", "Быстрое переключение Fake Lag")
+    withDep(whvh, "CmbFakeLag", true, function(d)
+        addSlider(d, "CmbFakeLagMs", "Задержка пакета (мс)", { "Combat", "FakeLagMs" }, 40, 500, 0,
+            "Интервал заморозки серверной позиции в миллисекундах (120-250 мс оптимально для HvH).")
+        addToggle(d, "CmbFakeLagMove", "Только при движении", { "Combat", "FakeLagOnlyMoving" },
+            "Применяет лаг-импульсы только пока персонаж бежит или прыгает.")
+        addToggle(d, "CmbFakeLagVis", "Призрак серверной позиции", { "Combat", "FakeLagVis" },
+            "Показывает неоновый силуэт там, где вас в последний раз видел сервер.")
+        withDep(d, "CmbFakeLagVis", true, function(vd)
+            addColorPicker(vd, "CmbFakeLagCol", "Цвет призрака Fake Lag", { "Combat", "FakeLagColor" })
+        end)
     end)
 
     CUR_GROUP = "Управление оружием"
     local wu = Tabs.Weapon:AddRightGroupbox("Управление оружием")
-    wu:AddLabel("Все модификации оружия (No Recoil, No Spread, Inf Ammo, Rapid Fire, Auto Fire) работают с любым экипированным Tool или ViewModel и автоматически возвращают исходные значения при выключении.", true)
+    wu:AddLabel("Модификации работают с Tool, ViewModel в Camera/Workspace, моделями на персонаже, скриптами/модулями (ACS/Carbon/FE и др.), Spring-пружинами и замороженными таблицами; автоматически пересканируют при смене оружия и откатывают значения при выключении.", true)
     wu:AddButton({
         Text = "Пересканировать и сбросить оружие",
         Tooltip = "Откатывает текущие патчи оружия к оригиналу и заново сканирует активный ствол в следующем кадре.",
         Func = function()
             Aimbot.resetWeaponMods()
-            Library:Notify({ Title = "Оружие", Description = "Кэш оружия сброшен — повторное сканирование выполнено", Time = 2.5 })
+            Library:Notify({ Title = "Оружие и HvH", Description = "Кэш оружия сброшен — повторное сканирование выполнено", Time = 2.5 })
         end,
     })
 end
@@ -26124,8 +27039,9 @@ end
 do
     local HELP_ORDER = {
         "Общее и быстрый старт",
-        "Аим и PvP (Aimbot, Silent, Magic Bullet)",
-        "Оружие (No Recoil / No Spread / Rapid / Ammo)",
+        "Аимбот (Легит, TriggerBot, Предикт, Плавность)",
+        "Silent и PvP (Magic Bullet, Hitbox, Anti-Aim)",
+        "Оружие и HvH (Перезарядка / Баллистика / Peek / Lag)",
         "Мувмент, BunnyHop и Транспорт",
         "ВХ, Объекты, Радар и Угрозы",
         "Персонаж FX (Sandevistan / Стекло / Аниме)",
@@ -26137,7 +27053,7 @@ do
 
     local HELP_TOPICS = {
         ["Общее и быстрый старт"] = table.concat({
-            "glupost hub — универсальный клиентский хаб с логичной сортировкой по 9 вкладкам.",
+            "glupost hub — универсальный клиентский хаб с логичной сортировкой по 10 вкладкам.",
             "",
             "• При запуске все функции и горячие клавиши выключены по умолчанию (None) — ничего не мешает в игре и включается вручную.",
             "• Дополнительные настройки каждого модуля скрыты и раскрываются автоматически при его включении.",
@@ -26145,16 +27061,23 @@ do
             "• Скрыть или открыть меню: кнопка «×» и мини-кнопка на экране, либо назначьте клавишу меню в «Настройки UI».",
             "• Сбросить все включённые функции в 1 клик: кнопка «Выключить всё» в «Настройки UI».",
         }, "\n"),
-        ["Аим и PvP (Aimbot, Silent, Magic Bullet)"] = table.concat({
-            "• Основной Аимбот и TriggerBot: наведение мышью/камерой, FOV, TriggerBot автовыстрел по наведению, проверка стен и LockCenter.",
-            "• Улучшенный Magic Bullet и Hitbox Expander: безопасный отступ за пределами хитбокса, мульти-кость (Head/Torso/HRP), расширение реальных хитбоксов врагов и режим 360° по всей карте.",
-            "• Предикт и Гуманизация: Авто/Ручной предикт, скорость пули, Drop Comp, резолвер, плавность, джиттер, дрейф и микро-паузы.",
-            "• PvP и Anti-Aim: Target Lock, LookAt, Glue, Melee Back-TP, CFrame Desync, SpinBot / Jitter Yaw и Target Strafe.",
+        ["Аимбот (Легит, TriggerBot, Предикт, Плавность)"] = table.concat({
+            "• Основной Аимбот: наведение мышью (mousemoverel) или камерой (CFrame), радиус FOV, выбор части тела, проверка стен и LockCenter.",
+            "• TriggerBot: автоматический выстрел при наведении прицела/курсора на врага с задержкой реакции и фильтром зон.",
+            "• Предикт и Баллистика: Авто/Ручной предикт по пингу и скорости, скорость пули, Drop Comp и резолвер анти-десинка.",
+            "• Плавность и Визуалы: Smoothness, джиттер, кривая дуги, микро-паузы, стили кругов FOV, маркер цели и трейсер.",
         }, "\n"),
-        ["Оружие (No Recoil / No Spread / Rapid / Ammo)"] = table.concat({
-            "• Отдача и Разброс: комбинирует патч таблиц/конфигов с анти-отдачей камеры и выравниванием лучей NoSpread.",
-            "• Бесконечные патроны (Inf Ammo): восполняет магазин и резерв в Tool, ViewModel, скриптах и памяти игры, + режим без перезарядки.",
-            "• Rapid Fire и Авто-огонь: переводит полуавтомат в Auto, ускоряет темп (до x15), анимации, авто-клик при зажатии и отдельный AutoFire для Аимбота/Silent.",
+        ["Silent и PvP (Magic Bullet, Hitbox, Anti-Aim)"] = table.concat({
+            "• Silent Aim и Magic Bullet: приоритеты цели (FOV / 3D / HP / Видимые), центр или курсор, Wallbang, 360° по карте, мульти-кость и края больших хитбоксов.",
+            "• Hitbox Expander (Rage): расширение Head / HRP / Torso / Head+Torso / All с пропуском игроков под щитом (ForceField).",
+            "• Захват цели и PvP: Target Lock, LookAt, Glue, Melee Back-TP за спину врага и мгновенный ресет.",
+            "• Anti-Aim и Уклонение: Desync (Safe Jitter / Orbit / Sky Flick / Void / Spam Void / Chaos) с наклоном Pitch, Авто-Void при уроне или низком HP, Наклон тела (Lean/Tilt), Присед / Fake Duck (в т.ч. при стрельбе и аиме), Target Strafe, SpinBot и Jitter Yaw.",
+        }, "\n"),
+        ["Оружие и HvH (Перезарядка / Баллистика / Peek / Lag)"] = table.concat({
+            "• Отдача и Разброс: патч таблиц/конфигов, удержание камеры и перехват лучей NoSpread.",
+            "• Боеприпасы и Перезарядка: Inf Ammo, ускоренная или мгновенная перезарядка (Fast/Instant Reload) и мгновенное доставание/ADS.",
+            "• Баллистика и Темп: увеличение дальности (Range Boost), скорости пуль (Projectile Speed), отключение падения пули и Rapid Fire до x15.",
+            "• HvH Механики: Auto-Peek (возврат на сохранённую точку с кольцом на земле после выстрела) и Fake Lag с призраком серверной позиции.",
         }, "\n"),
         ["Мувмент, BunnyHop и Транспорт"] = table.concat({
             "• Полёт, NoClip и Защита персонажа: Anti-Fling, Anti-Ragdoll, Anti-Sit, Anti-AFK, Auto-Respawn + TP назад и No Fall Damage.",
@@ -26266,9 +27189,10 @@ do
         root.Aimbot.AutoFire = false
         root.Aimbot.TriggerEnabled = false
         if root.Weapon then
-            root.Weapon.NoRecoil = false
-            root.Weapon.NoSpread = false
-            root.Weapon.InfAmmo = false
+            local Wp = root.Weapon
+            Wp.NoRecoil, Wp.NoSpread, Wp.InfAmmo = false, false, false
+            Wp.FastReload, Wp.InstantReload, Wp.NoEquipDelay = false, false, false
+            Wp.RangeBoost, Wp.BulletSpeedBoost, Wp.NoBulletDrop = false, false, false
         end
         if root.Protection then
             local Pr = root.Protection
@@ -26283,8 +27207,8 @@ do
         M.DashEnabled, M.ClickTPEnabled, M.SpiderEnabled, M.AntiVoid, M.NoSlowdown = false, false, false, false, false
         local C = root.Combat
         C.AutoClosest, C.Tracer, C.LookAtTarget, C.TargetGlue, C.MeleeBackTP = false, false, false, false, false
-        C.DesyncEnabled, C.DesyncRig, C.AutoVoidOnHit, C.StrafeEnabled, C.StrafeVis = false, false, false, false, false
-        C.HitboxEnabled, C.SpinEnabled, C.JitterYaw = false, false, false
+        C.DesyncEnabled, C.DesyncRig, C.AutoVoidOnHit, C.AutoVoidLowHP, C.StrafeEnabled, C.StrafeVis = false, false, false, false, false, false
+        C.HitboxEnabled, C.SpinEnabled, C.JitterYaw, C.LeanEnabled, C.CrouchEnabled, C.AutoPeek, C.FakeLag = false, false, false, false, false, false, false
         Combat.setSpectate(nil)
         V.LowHP, V.KillFlash, root.Misc.JoinLeave = false, false, false
         for _, sec in ipairs(DISABLE_SECTIONS) do root[sec].Enabled = false end
@@ -26733,8 +27657,8 @@ do
                         SilentRapidFire = true, SilentRapidMult = 4.0, SilentAutoFire = true,
                         TriggerEnabled = true, TriggerKeyMode = "Всегда (Always)", TriggerDelayMs = 0, TriggerWallCheck = false,
                     },
-                    Weapon = { NoRecoil = true, RecoilReducePct = 100, NoSpread = true, SpreadReducePct = 100, InfAmmo = true, InfAmmoNoReload = true },
-                    Combat = { HitboxEnabled = true, HitboxPart = "Head", HitboxSize = 7, HitboxVisual = true, DesyncEnabled = true, DesyncMode = "Void", SpinEnabled = true, SpinSpeed = 24 },
+                    Weapon = { NoRecoil = true, RecoilReducePct = 100, NoSpread = true, SpreadReducePct = 100, InfAmmo = true, InfAmmoNoReload = true, FastReload = true, NoEquipDelay = true, RangeBoost = true, NoBulletDrop = true },
+                    Combat = { HitboxEnabled = true, HitboxPart = "Head", HitboxSize = 7, HitboxIgnoreFF = true, HitboxVisual = true, DesyncEnabled = true, DesyncMode = "Void", AutoVoidLowHP = true, SpinEnabled = true, SpinSpeed = 24, LeanEnabled = true, LeanMode = "Зигзаг (Jitter)", CrouchEnabled = true, CrouchMode = "Спам приседом (Fake Duck)" },
                     Protection = { AntiFling = true, AntiRagdoll = true, AntiSit = true },
                 })
             end,
@@ -26752,8 +27676,8 @@ do
                         SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentHitChance = 100,
                         TriggerEnabled = true, TriggerKeyMode = "Всегда (Always)", TriggerDelayMs = 15, TriggerWallCheck = true,
                     },
-                    Weapon = { NoRecoil = true, RecoilReducePct = 100, NoSpread = true, SpreadReducePct = 100, InfAmmo = true },
-                    Combat = { HitboxEnabled = true, HitboxPart = "HumanoidRootPart", HitboxSize = 5, HitboxVisual = true, SpinEnabled = false, JitterYaw = false, DesyncEnabled = false },
+                    Weapon = { NoRecoil = true, RecoilReducePct = 100, NoSpread = true, SpreadReducePct = 100, InfAmmo = true, FastReload = true, NoEquipDelay = true },
+                    Combat = { HitboxEnabled = true, HitboxPart = "HumanoidRootPart", HitboxSize = 5, HitboxIgnoreFF = true, HitboxVisual = true, SpinEnabled = false, JitterYaw = false, DesyncEnabled = false },
                 })
             end,
         })
@@ -26768,8 +27692,8 @@ do
                         WallCheck = true, PredictMode = "Авто (Auto)", SilentAim = false, SilentMagicBullet = false,
                         TriggerEnabled = true, TriggerKeyMode = "Зажатие (Hold)", TriggerDelayMs = 35, TriggerWallCheck = true,
                     },
-                    Weapon = { NoRecoil = true, RecoilReducePct = 50, NoSpread = true, SpreadReducePct = 50, InfAmmo = false },
-                    Combat = { HitboxEnabled = false, DesyncEnabled = false, SpinEnabled = false, JitterYaw = false, StrafeEnabled = false },
+                    Weapon = { NoRecoil = true, RecoilReducePct = 50, NoSpread = true, SpreadReducePct = 50, InfAmmo = false, FastReload = false, InstantReload = false, NoEquipDelay = false, RangeBoost = false, BulletSpeedBoost = false, NoBulletDrop = false },
+                    Combat = { HitboxEnabled = false, DesyncEnabled = false, AutoVoidLowHP = false, AutoPeek = false, FakeLag = false, SpinEnabled = false, JitterYaw = false, LeanEnabled = false, CrouchEnabled = false, StrafeEnabled = false },
                 })
             end,
         })
@@ -26977,6 +27901,8 @@ do
     if p.Aimbot.SilentMagicTightWalls == nil then p.Aimbot.SilentMagicTightWalls = true end
     if p.Aimbot.SilentLongRangeSnap == nil then p.Aimbot.SilentLongRangeSnap = true end
     if not p.Aimbot.SilentMethod or p.Aimbot.SilentMethod == "" then p.Aimbot.SilentMethod = "Авто (Все)" end
+    if not p.Aimbot.SilentPriority or p.Aimbot.SilentPriority == "" then p.Aimbot.SilentPriority = "Прицел (FOV)" end
+    if p.Aimbot.SilentFollowCursor == nil then p.Aimbot.SilentFollowCursor = true end
     if type(p.Aimbot.SilentHitChance) ~= "number" then p.Aimbot.SilentHitChance = 100 end
     if p.Aimbot.SilentAlways == nil then p.Aimbot.SilentAlways = true end
     if p.Aimbot.SilentAutoFire == nil then p.Aimbot.SilentAutoFire = false end
@@ -27017,11 +27943,6 @@ do
     if p.Aimbot.TargetInfo == nil then p.Aimbot.TargetInfo = true end
     if not p.Aimbot.TracerOrigin or p.Aimbot.TracerOrigin == "" then p.Aimbot.TracerOrigin = "Центр экрана (FOV)" end
     if type(p.Aimbot.TracerThickness) ~= "number" then p.Aimbot.TracerThickness = 1.5 end
-    if p.Aimbot.BulletTracers == nil then p.Aimbot.BulletTracers = true end
-    if typeof(p.Aimbot.BulletTracerColor) ~= "Color3" then p.Aimbot.BulletTracerColor = rgb(242, 66, 94) end
-    if type(p.Aimbot.BulletTracerLife) ~= "number" or p.Aimbot.BulletTracerLife < 0.1 then p.Aimbot.BulletTracerLife = 0.45 end
-    if type(p.Aimbot.BulletTracerWidth) ~= "number" or p.Aimbot.BulletTracerWidth < 0.5 then p.Aimbot.BulletTracerWidth = 2.0 end
-    if p.Aimbot.BulletImpactRing == nil then p.Aimbot.BulletImpactRing = true end
     if type(p.Weapon) ~= "table" then p.Weapon = {} end
     if p.Weapon.NoRecoil == nil then p.Weapon.NoRecoil = false end
     if type(p.Weapon.RecoilReducePct) ~= "number" then p.Weapon.RecoilReducePct = 100 end
@@ -27034,6 +27955,15 @@ do
     if p.Weapon.InfAmmo == nil then p.Weapon.InfAmmo = false end
     if p.Weapon.InfAmmoNoReload == nil then p.Weapon.InfAmmoNoReload = true end
     if p.Weapon.InfAmmoDeep == nil then p.Weapon.InfAmmoDeep = true end
+    if p.Weapon.FastReload == nil then p.Weapon.FastReload = false end
+    if type(p.Weapon.ReloadMult) ~= "number" then p.Weapon.ReloadMult = 4.0 end
+    if p.Weapon.InstantReload == nil then p.Weapon.InstantReload = false end
+    if p.Weapon.NoEquipDelay == nil then p.Weapon.NoEquipDelay = false end
+    if p.Weapon.RangeBoost == nil then p.Weapon.RangeBoost = false end
+    if type(p.Weapon.RangeMult) ~= "number" then p.Weapon.RangeMult = 5.0 end
+    if p.Weapon.BulletSpeedBoost == nil then p.Weapon.BulletSpeedBoost = false end
+    if type(p.Weapon.BulletSpeedMult) ~= "number" then p.Weapon.BulletSpeedMult = 3.0 end
+    if p.Weapon.NoBulletDrop == nil then p.Weapon.NoBulletDrop = false end
     if type(p.Crosshair) ~= "table" then p.Crosshair = {} end
     if p.Crosshair.TargetReact == nil then p.Crosshair.TargetReact = false end
     if typeof(p.Crosshair.TargetReactColor) ~= "Color3" then p.Crosshair.TargetReactColor = rgb(242, 66, 94) end
@@ -27126,6 +28056,8 @@ do
     if type(pc.MeleeMaxDist) ~= "number" then pc.MeleeMaxDist = 250 end
     if pc.DesyncEnabled == nil then pc.DesyncEnabled = false end
     if not pc.DesyncMode or pc.DesyncMode == "" then pc.DesyncMode = "Void" end
+    if type(pc.DesyncRange) ~= "number" then pc.DesyncRange = 28 end
+    if not pc.DesyncPitch or pc.DesyncPitch == "" then pc.DesyncPitch = "Нет" end
     if pc.DesyncToolCheck == nil then pc.DesyncToolCheck = false end
     if pc.DesyncRig == nil then pc.DesyncRig = false end
     if typeof(pc.DesyncRigColor) ~= "Color3" then pc.DesyncRigColor = rgb(90, 175, 255) end
@@ -27137,6 +28069,8 @@ do
     if type(pc.CustomZ) ~= "number" then pc.CustomZ = 0 end
     if pc.AutoVoidOnHit == nil then pc.AutoVoidOnHit = false end
     if type(pc.AutoVoidDuration) ~= "number" then pc.AutoVoidDuration = 2.0 end
+    if pc.AutoVoidLowHP == nil then pc.AutoVoidLowHP = false end
+    if type(pc.AutoVoidHPThresh) ~= "number" then pc.AutoVoidHPThresh = 35 end
     if pc.StrafeEnabled == nil then pc.StrafeEnabled = false end
     if not pc.StrafeMode or pc.StrafeMode == "" then pc.StrafeMode = "Orbit" end
     if pc.StrafeSpoof == nil then pc.StrafeSpoof = true end
@@ -27150,12 +28084,34 @@ do
     if type(pc.HitboxSize) ~= "number" or pc.HitboxSize < 1 then pc.HitboxSize = 6 end
     if type(pc.HitboxTransparency) ~= "number" then pc.HitboxTransparency = 0.65 end
     if pc.HitboxTeamCheck == nil then pc.HitboxTeamCheck = true end
+    if pc.HitboxIgnoreFF == nil then pc.HitboxIgnoreFF = true end
     if pc.HitboxVisual == nil then pc.HitboxVisual = true end
     if typeof(pc.HitboxColor) ~= "Color3" then pc.HitboxColor = rgb(255, 85, 110) end
     if pc.SpinEnabled == nil then pc.SpinEnabled = false end
     if type(pc.SpinSpeed) ~= "number" then pc.SpinSpeed = 24 end
     if pc.JitterYaw == nil then pc.JitterYaw = false end
     if type(pc.JitterRange) ~= "number" then pc.JitterRange = 75 end
+    if pc.LeanEnabled == nil then pc.LeanEnabled = false end
+    if not pc.LeanMode or pc.LeanMode == "" then pc.LeanMode = "Зигзаг (Jitter)" end
+    if type(pc.LeanAngle) ~= "number" then pc.LeanAngle = 45 end
+    if type(pc.LeanForward) ~= "number" then pc.LeanForward = 20 end
+    if type(pc.LeanSpeed) ~= "number" then pc.LeanSpeed = 12 end
+    if not pc.LeanWhen or pc.LeanWhen == "" then pc.LeanWhen = "Всегда (Always)" end
+    if pc.CrouchEnabled == nil then pc.CrouchEnabled = false end
+    if not pc.CrouchMode or pc.CrouchMode == "" then pc.CrouchMode = "Спам приседом (Fake Duck)" end
+    if type(pc.CrouchDepth) ~= "number" then pc.CrouchDepth = 1.35 end
+    if type(pc.CrouchSpeed) ~= "number" then pc.CrouchSpeed = 10 end
+    if not pc.CrouchWhen or pc.CrouchWhen == "" then pc.CrouchWhen = "Всегда (Always)" end
+    if pc.CrouchNoCamShake == nil then pc.CrouchNoCamShake = true end
+    if pc.AutoPeek == nil then pc.AutoPeek = false end
+    if type(pc.AutoPeekDelay) ~= "number" then pc.AutoPeekDelay = 0.08 end
+    if pc.AutoPeekVis == nil then pc.AutoPeekVis = true end
+    if typeof(pc.AutoPeekColor) ~= "Color3" then pc.AutoPeekColor = rgb(105, 235, 255) end
+    if pc.FakeLag == nil then pc.FakeLag = false end
+    if type(pc.FakeLagMs) ~= "number" then pc.FakeLagMs = 180 end
+    if pc.FakeLagOnlyMoving == nil then pc.FakeLagOnlyMoving = true end
+    if pc.FakeLagVis == nil then pc.FakeLagVis = true end
+    if typeof(pc.FakeLagColor) ~= "Color3" then pc.FakeLagColor = rgb(255, 165, 80) end
     if p.ESP.ShowFriendESP == nil then p.ESP.ShowFriendESP = true end
     if typeof(p.ESP.Colors.Friend) ~= "Color3" then p.ESP.Colors.Friend = rgb(95, 215, 255) end
     if p.Aimbot.TriggerEnabled == nil then p.Aimbot.TriggerEnabled = false end
@@ -27389,6 +28345,22 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local cm = cfg().Combat
         cm.MeleeBackTP = not cm.MeleeBackTP
         safeSet("CmbMeleeTP", cm.MeleeBackTP)
+    elseif matchesBind(input, "KeyCmbAutoPeek", "None") then
+        local cm = cfg().Combat
+        cm.AutoPeek = not cm.AutoPeek
+        safeSet("CmbAutoPeek", cm.AutoPeek)
+    elseif matchesBind(input, "KeyCmbFakeLag", "None") then
+        local cm = cfg().Combat
+        cm.FakeLag = not cm.FakeLag
+        safeSet("CmbFakeLag", cm.FakeLag)
+    elseif matchesBind(input, "KeyCmbLean", "None") then
+        local cm = cfg().Combat
+        cm.LeanEnabled = not cm.LeanEnabled
+        safeSet("CmbLeanOn", cm.LeanEnabled)
+    elseif matchesBind(input, "KeyCmbCrouch", "None") then
+        local cm = cfg().Combat
+        cm.CrouchEnabled = not cm.CrouchEnabled
+        safeSet("CmbCrouchOn", cm.CrouchEnabled)
     elseif cfg().Movement.ClickTPEnabled and (cfg().Movement.ClickTPMode == "По клавише" or cfg().Movement.ClickTPMode == "По клавише (T)") and matchesBind(input, "KeyClickTP", "None") then
         Movement.triggerClickTP()
     elseif input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "Ctrl + ЛКМ"
@@ -27488,10 +28460,17 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
             ticks.dot = tDot
             local p = cfg()
             if Tabs.Aimbot and Tabs.Aimbot.SetActiveDot then
-                local c = p.Combat
-                Tabs.Aimbot:SetActiveDot(p.Aimbot.Enabled or p.Aimbot.SilentAim or p.Aimbot.TriggerEnabled or c.HitboxEnabled or c.DesyncEnabled or c.AutoVoidOnHit or c.StrafeEnabled or c.MeleeBackTP or c.TargetGlue or c.LookAtTarget or c.AutoClosest or c.SpinEnabled or c.JitterYaw)
+                Tabs.Aimbot:SetActiveDot(p.Aimbot.Enabled or p.Aimbot.TriggerEnabled)
             end
-            if Tabs.Weapon and Tabs.Weapon.SetActiveDot then Tabs.Weapon:SetActiveDot((p.Weapon and (p.Weapon.NoRecoil or p.Weapon.NoSpread or p.Weapon.InfAmmo)) or p.Aimbot.SilentRapidFire or p.Aimbot.AutoFire or p.Aimbot.SilentAutoFire) end
+            if Tabs.RagePvP and Tabs.RagePvP.SetActiveDot then
+                local c = p.Combat
+                Tabs.RagePvP:SetActiveDot(p.Aimbot.SilentAim or c.HitboxEnabled or c.DesyncEnabled or c.AutoVoidOnHit or c.AutoVoidLowHP or c.StrafeEnabled or c.MeleeBackTP or c.TargetGlue or c.LookAtTarget or c.AutoClosest or c.SpinEnabled or c.JitterYaw or c.LeanEnabled or c.CrouchEnabled)
+            end
+            if Tabs.Weapon and Tabs.Weapon.SetActiveDot then
+                local w, c = p.Weapon, p.Combat
+                local wepOn = w and (w.NoRecoil or w.NoSpread or w.InfAmmo or w.FastReload or w.InstantReload or w.NoEquipDelay or w.RangeBoost or w.BulletSpeedBoost or w.NoBulletDrop)
+                Tabs.Weapon:SetActiveDot(wepOn or p.Aimbot.SilentRapidFire or p.Aimbot.AutoFire or p.Aimbot.SilentAutoFire or (c and (c.AutoPeek or c.FakeLag)))
+            end
             if Tabs.Movement and Tabs.Movement.SetActiveDot then
                 local m, pr = p.Movement, p.Protection
                 local prOn = pr and (pr.AntiFling or pr.AntiRagdoll or pr.AntiSit or pr.AntiAFK or pr.AutoRespawn or pr.RespawnTPBack or pr.NoFallDamage)
