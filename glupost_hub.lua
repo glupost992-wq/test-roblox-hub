@@ -302,8 +302,8 @@ local Profile = {
         ShowTracer = false, TracerThickness = 1, TracerOrigin = "Bottom",
         TracerOutline = true, TracerFade = true,
         OffscreenArrows = false, ArrowSize = 15,
-        Chams = false, ChamsTransparency = 0.45, ChamsOutlineTransparency = 0,
-        ShowFriendESP = true,
+        Chams = false, ChamsDepthMode = "Сквозь стены", ChamsTransparency = 0.45, ChamsOutlineTransparency = 0,
+        ShowFriendESP = true, ShowNPCs = false,
         Colors = {
             Enemy = Color3.fromRGB(255, 78, 98), Ally = Color3.fromRGB(78, 232, 165),
             Friend = Color3.fromRGB(95, 215, 255),
@@ -583,6 +583,8 @@ local Profile = {
         FlyBoost = true,
         FlyBoostMult = 1.8,
         FlySmooth = true,
+        FlyAutoHover = true,
+        AirFreeze = false,
         SpeedEnabled = false,
         SpeedMode = "Pulse (Обход интервалов)",
         SpeedValue = 32,
@@ -590,6 +592,7 @@ local Profile = {
         SpeedPulseOn = 0.11,
         SpeedPulseOff = 0.24,
         SpeedAntiRubberband = true,
+        SpeedStepAssist = true,
         TPSpeedEnabled = false,
         TPSpeedMode = "Плавный (Every Frame)",
         TPSpeedValue = 36,
@@ -602,6 +605,12 @@ local Profile = {
         JumpPower = 75,
         GravityEnabled = false,
         Gravity = 196.2,
+        AirControl = false,
+        AirControlForce = 1.0,
+        GlideEnabled = false,
+        GlideMode = "При зажатом Space",
+        GlideSpeed = 16,
+        WalkOnWater = false,
         BhopEnabled = false,
         BhopRequireSpace = true,
         BhopTiming = "Точный (Frame-Perfect)",
@@ -4354,10 +4363,12 @@ local function isTeammate(plr)
     if typeof(plr) ~= "Instance" or not plr:IsA("Player") then
         return Module.isEntryTeammate and Module.isEntryTeammate(plr, plr) or false
     end
-    if LP.Team and plr.Team then return LP.Team == plr.Team end
+    if LP.Team ~= nil or plr.Team ~= nil then
+        return LP.Team == plr.Team
+    end
     if not LP.Neutral and not plr.Neutral and LP.TeamColor == plr.TeamColor then
         local lpCol = LP.TeamColor and LP.TeamColor.Name or ""
-        if LP.Team ~= nil or plr.Team ~= nil or (lpCol ~= "Medium stone grey" and lpCol ~= "White") then
+        if lpCol ~= "Medium stone grey" and lpCol ~= "White" and lpCol ~= "" then
             return true
         end
     end
@@ -4388,6 +4399,10 @@ function Module.getHealth(char, hum)
         return hum.Health, max(hum.MaxHealth, 1), hum.Health > 0, true
     end
     if char and char.Parent then
+        local dynHum = char:IsA("Model") and char:FindFirstChildOfClass("Humanoid") or nil
+        if dynHum and dynHum.Parent then
+            return dynHum.Health, max(dynHum.MaxHealth, 1), dynHum.Health > 0, true
+        end
         local hpAttr = char:GetAttribute("Health") or char:GetAttribute("HP")
         if type(hpAttr) == "number" then
             local mh = char:GetAttribute("MaxHealth") or char:GetAttribute("MaxHP")
@@ -4668,11 +4683,12 @@ local function syncChams(plr, d, rd, allowCham)
             or ((rd and rd.priority) and e.Colors.Priority:Lerp(WHITE, 0.55) or fill:Lerp(WHITE, 0.48))
         local tr = e.ChamsTransparency
         local otr = e.ChamsOutlineTransparency or 0
+        local wantDepth = (e.ChamsDepthMode == "Только видимые") and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
         if not d.highlight or d.highlight.Parent ~= char then
             if d.highlight then safeDestroy(d.highlight) end
             local hl = Instance.new("Highlight")
             hl.Name = HttpSvc:GenerateGUID(false)
-            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hl.DepthMode = wantDepth
             hl.Adornee = char
             hl.FillColor, hl.OutlineColor = fill, outline
             hl.FillTransparency = tr
@@ -4681,6 +4697,7 @@ local function syncChams(plr, d, rd, allowCham)
             d.highlight = hl
         else
             if not d.highlight.Enabled then d.highlight.Enabled = true end
+            if d.highlight.DepthMode ~= wantDepth then d.highlight.DepthMode = wantDepth end
             if d.highlight.FillColor ~= fill then d.highlight.FillColor = fill end
             if d.highlight.OutlineColor ~= outline then d.highlight.OutlineColor = outline end
             if d.highlight.FillTransparency ~= tr then d.highlight.FillTransparency = tr end
@@ -4700,19 +4717,86 @@ local function setupPlayer(plr)
     connections[plr] = {}
     renderData[plr] = nil
 
-    connections[plr].added = plr.CharacterAdded:Connect(function(char)
-        task.spawn(function()
-            char:WaitForChild(Module.RootPartName or "HumanoidRootPart", 5)
-            char:WaitForChild("Head", 5)
+    local function attachChar(char)
+        local conns = connections[plr]
+        local d = playersData[plr]
+        if not conns or not d or isUnloaded then return end
+        if conns.charDesc then safeDestroy(conns.charDesc); conns.charDesc = nil end
+        if conns.charAnc then safeDestroy(conns.charAnc); conns.charAnc = nil end
+        if d.highlight and (not char or d.highlight.Parent ~= char) then
+            safeDestroy(d.highlight)
+            d.highlight = nil
+        end
+        if not char then return end
+        local function syncNow()
+            if isUnloaded then return end
+            local pd = playersData[plr]
+            if not pd then return end
+            local activeCh = (Module.CustomCharacter and getChar(plr)) or (char.Parent and char or nil)
+            if activeCh and activeCh.Parent then
+                cacheParts(plr, activeCh)
+                pd._allHidden = false
+                pd.lastVis = 0
+                ticks.val = 0
+                ticks.mod = 0
+            end
+        end
+        if char.Parent then
+            syncNow()
+        else
+            conns.charAnc = char.AncestryChanged:Connect(function(_, parent)
+                if parent then
+                    if conns.charAnc then safeDestroy(conns.charAnc); conns.charAnc = nil end
+                    syncNow()
+                end
+            end)
+        end
+        local queued = false
+        conns.charDesc = char.DescendantAdded:Connect(function(inst)
             if isUnloaded or not char.Parent then return end
-            local d = playersData[plr]
-            if not d then return end
-            if d.highlight then safeDestroy(d.highlight) d.highlight = nil end
-            cacheParts(plr, Module.CustomCharacter and getChar(plr) or char)
+            if inst:IsA("Humanoid") or inst:IsA("BasePart") then
+                if not queued then
+                    queued = true
+                    task.defer(function()
+                        queued = false
+                        if not isUnloaded and char.Parent and playersData[plr] then
+                            syncNow()
+                        end
+                    end)
+                end
+            end
         end)
+    end
+
+    connections[plr].added = plr.CharacterAdded:Connect(attachChar)
+    connections[plr].appLoaded = plr.CharacterAppearanceLoaded:Connect(function(char)
+        if isUnloaded or not char or not char.Parent then return end
+        local d = playersData[plr]
+        if d then
+            if d.highlight then safeDestroy(d.highlight); d.highlight = nil end
+            cacheParts(plr, Module.CustomCharacter and getChar(plr) or char)
+            d._allHidden = false
+            ticks.val = 0
+        end
+    end)
+    connections[plr].charProp = plr:GetPropertyChangedSignal("Character"):Connect(function()
+        if isUnloaded then return end
+        local ch = plr.Character
+        if ch then attachChar(ch) end
+    end)
+    connections[plr].teamProp = plr:GetPropertyChangedSignal("Team"):Connect(function()
+        ticks.val = 0
+    end)
+    connections[plr].neutralProp = plr:GetPropertyChangedSignal("Neutral"):Connect(function()
+        ticks.val = 0
     end)
 
     connections[plr].removing = plr.CharacterRemoving:Connect(function()
+        local conns = connections[plr]
+        if conns then
+            if conns.charDesc then safeDestroy(conns.charDesc); conns.charDesc = nil end
+            if conns.charAnc then safeDestroy(conns.charAnc); conns.charAnc = nil end
+        end
         local d = playersData[plr]
         if d then
             if d.highlight then safeDestroy(d.highlight) d.highlight = nil end
@@ -4723,17 +4807,20 @@ local function setupPlayer(plr)
     end)
 
     local ch0 = getChar(plr)
-    if ch0 then cacheParts(plr, ch0) end
+    if ch0 then attachChar(ch0) end
+    ticks.val = 0
 end
 
 local function refreshModuleChars()
     local now = clock()
-    if now - ticks.mod < 0.25 then return end
+    if ticks.mod ~= 0 and now - ticks.mod < 0.25 then return end
     ticks.mod = now
 
     local claimed, activeRigs = {}, {}
     local myCh = LP and getChar(LP)
     if myCh then claimed[myCh] = true end
+    if LP and LP.Character then claimed[LP.Character] = true end
+
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP then
             local d = playersData[plr]
@@ -4744,50 +4831,106 @@ local function refreshModuleChars()
             local ch = getChar(plr)
             if ch then
                 claimed[ch] = true
-                if not d.parts or d.parts.Character ~= ch or not isPartValid(d.parts.Head) or not isPartValid(d.parts.HumanoidRootPart) then
+                local pts = d and d.parts
+                local needBasic = (not pts or pts.Character ~= ch or not isPartValid(pts.Head) or not isPartValid(pts.HumanoidRootPart))
+                local needStream = (not needBasic) and ((now - (d._lastRecache or 0)) >= 0.30) and (
+                    not (pts.humanoid and pts.humanoid.Parent)
+                    or (pts.Head == pts.HumanoidRootPart and ch:FindFirstChild("Head") ~= nil)
+                    or (not isPartValid(pts.Torso) and (ch:FindFirstChild("Torso") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Chest")))
+                )
+                if needBasic or needStream then
+                    d._lastRecache = now
                     cacheParts(plr, ch)
+                    ticks.val = 0
                 end
             end
         end
     end
 
-    local function considerWorldRig(m)
+    local function considerWorldRig(m, isNpc)
         if not m:IsA("Model") or claimed[m] or m == (LP and LP.Character) then return false end
         local uid = m:GetAttribute("UserId")
         if uid and LP and uid == LP.UserId then return false end
+        if isNpc and Players:GetPlayerFromCharacter(m) then return false end
         local hd, rt = Module.findHead(m), getRootPart(m)
         if not (isPartValid(hd) and isPartValid(rt)) then return false end
-        if Module.isEntryTeammate(m, m) and (partPos(hd) - cameraPos).Magnitude < 2.2 and not cfg().ThirdPerson.Enabled then
+        if isNpc then
+            local _, _, aliveNpc, knownHp = Module.getHealth(m, nil)
+            if not knownHp or not aliveNpc then return false end
+        elseif Module.isEntryTeammate(m, m) and (partPos(hd) - cameraPos).Magnitude < 2.2 and not cfg().ThirdPerson.Enabled then
             return true
         end
         activeRigs[m] = true
         claimed[m] = true
         local d = playersData[m]
-        if not d or not d.parts or d.parts.Character ~= m or not isPartValid(d.parts.Head) or not isPartValid(d.parts.HumanoidRootPart) then
+        if not d or not d.parts or d.parts.Character ~= m or not isPartValid(d.parts.Head) or not isPartValid(d.parts.HumanoidRootPart)
+            or (not (d.parts.humanoid and d.parts.humanoid.Parent) and (now - (d._lastRecache or 0)) >= 0.35) then
             cacheParts(m, m)
+            d = playersData[m]
+            if d then
+                d._lastRecache = now
+                if isNpc then d._isNPC = true end
+            end
+            ticks.val = 0
+        elseif isNpc and d then
+            d._isNPC = true
         end
         return true
     end
 
-    local wsP = workspace:FindFirstChild("Players")
-    if wsP then
-        for _, child in ipairs(wsP:GetChildren()) do
-            local handled = child:IsA("Model") and considerWorldRig(child)
-            if (not handled) and (child:IsA("Folder") or child:IsA("Model")) then
-                local ln = string.lower(child.Name)
-                if ln ~= "ignore" and ln ~= "dead" and ln ~= "deadbody" and ln ~= "lobby" then
-                    for _, m in ipairs(child:GetChildren()) do
-                        if m:IsA("Model") then considerWorldRig(m) end
+    for _, folderName in ipairs({ "Players", "Characters", "Entities" }) do
+        local wsF = workspace:FindFirstChild(folderName)
+        if wsF then
+            for _, child in ipairs(wsF:GetChildren()) do
+                local handled = child:IsA("Model") and considerWorldRig(child, false)
+                if (not handled) and (child:IsA("Folder") or child:IsA("Model")) then
+                    local ln = string.lower(child.Name)
+                    if ln ~= "ignore" and ln ~= "dead" and ln ~= "deadbody" and ln ~= "lobby" then
+                        for _, m in ipairs(child:GetChildren()) do
+                            if m:IsA("Model") then considerWorldRig(m, false) end
+                        end
                     end
                 end
             end
         end
     end
 
-    local wsC = workspace:FindFirstChild("Characters")
-    if wsC then
-        for _, child in ipairs(wsC:GetChildren()) do
-            if child:IsA("Model") then considerWorldRig(child) end
+    local e = cfg().ESP
+    if e.Enabled and e.ShowNPCs then
+        if now - (ticks.npc or 0) >= 0.75 then
+            ticks.npc = now
+            local npcCount = 0
+            local function scanNpcChild(inst)
+                if npcCount >= 40 then return end
+                if inst:IsA("Model") and not claimed[inst] then
+                    if inst:FindFirstChildOfClass("Humanoid") and considerWorldRig(inst, true) then
+                        npcCount += 1
+                    end
+                end
+            end
+            for _, ch in ipairs(workspace:GetChildren()) do
+                if npcCount >= 40 then break end
+                if ch:IsA("Model") then
+                    scanNpcChild(ch)
+                elseif ch:IsA("Folder") then
+                    local ln = string.lower(ch.Name)
+                    if ln == "npcs" or ln == "npc" or ln == "bots" or ln == "enemies" or ln == "mobs" or ln == "zombies" or ln == "dummies" or ln == "targets" then
+                        for _, sub in ipairs(ch:GetChildren()) do
+                            scanNpcChild(sub)
+                        end
+                    end
+                end
+            end
+        else
+            for k, d in pairs(playersData) do
+                if d._isNPC and typeof(k) == "Instance" and k:IsA("Model") and k.Parent and not claimed[k] then
+                    local _, _, aliveNpc = Module.getHealth(k, d.parts and d.parts.humanoid)
+                    if aliveNpc then
+                        activeRigs[k] = true
+                        claimed[k] = true
+                    end
+                end
+            end
         end
     end
 
@@ -5798,7 +5941,11 @@ local function drawText(d, parts, rd, doText)
 
         if e.ShowHealth and hasHP ~= false then
             local p = clamp(hp / max(maxHp, 1), 0, 1)
-            rd._hpStr = healthText(e.HealthFormat, hp, maxHp)
+            local hpTxt = healthText(e.HealthFormat, hp, maxHp)
+            if parts.Character and parts.Character:FindFirstChildOfClass("ForceField") then
+                hpTxt = hpTxt .. " [FF]"
+            end
+            rd._hpStr = hpTxt
             rd._hpCol = healthColor(p)
         else
             rd._hpStr = nil
@@ -5807,8 +5954,38 @@ local function drawText(d, parts, rd, doText)
         rd._distStr = e.ShowDistance and string.format("%d st", floor(rd.distance)) or nil
 
         if e.ShowTool then
-            local tool = parts.Character and parts.Character:FindFirstChildOfClass("Tool")
-            local tStr = tool and ("[" .. tool.Name .. "]") or nil
+            local ch = parts.Character
+            local toolName = nil
+            if ch then
+                local tool = ch:FindFirstChildOfClass("Tool")
+                if tool then
+                    toolName = tool.Name
+                else
+                    local attr = ch:GetAttribute("EquippedWeapon") or ch:GetAttribute("Weapon") or ch:GetAttribute("Equipped") or ch:GetAttribute("Tool")
+                    if type(attr) == "string" and attr ~= "" then
+                        toolName = attr
+                    else
+                        for _, vn in ipairs({ "Weapon", "Equipped", "CurrentWeapon", "Tool" }) do
+                            local vo = ch:FindFirstChild(vn)
+                            if vo and vo:IsA("StringValue") and vo.Value ~= "" then
+                                toolName = vo.Value
+                                break
+                            end
+                        end
+                        if not toolName then
+                            for _, m in ipairs(ch:GetChildren()) do
+                                if m:IsA("Model") and m.Name ~= "Body" and m.Name ~= "Clothing" and m.Name ~= "Rig" and m.Name ~= "Appearance" then
+                                    if m:FindFirstChild("Handle") or m:FindFirstChild("Barrel") or m:FindFirstChild("Muzzle") or m:FindFirstChild("Grip") then
+                                        toolName = m.Name
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            local tStr = toolName and ("[" .. toolName .. "]") or nil
             if rd._toolStr ~= tStr then
                 rd._toolStr = tStr
                 rd._toolChars = tStr and utf8Count(tStr) or nil
@@ -7517,7 +7694,11 @@ local KB_DEFS = {
     { function() return cfg().Movement.VehFlyEnabled end, "Vehicle Fly", "KeyVehFly", "None" },
     { function() return cfg().Movement.VehNoClip end, "Vehicle NoClip", "KeyVehNoClip", "None" },
     { function() return cfg().Movement.NoClip end, "NoClip", "KeyNoClip", "None" },
+    { function() return cfg().Movement.AirFreeze end, "Air Freeze", "KeyAirFreeze", "None" },
     { function() return cfg().Movement.BhopEnabled end, "CS BunnyHop" },
+    { function() return cfg().Movement.AirControl end, "Air Control" },
+    { function() return cfg().Movement.GlideEnabled end, "Планирование" },
+    { function() return cfg().Movement.WalkOnWater end, "Ходьба по воде" },
     { function() return cfg().Movement.DashEnabled end, "Рывок (Dash)", "KeyDash", "None" },
     { function() return cfg().Movement.ClickTPEnabled end, "Click TP", "KeyClickTP", "None" },
     { function() return cfg().Movement.SpiderEnabled end, "Spider (Стены)" },
@@ -14296,10 +14477,21 @@ local Movement = (function()
         flyActive = false,
         flyUseCF = false,
         flyAnchor = nil,
+        flyAnchorY = nil,
         flyTargetVel = ZERO_VEC,
         flyLastWritten = ZERO_VEC,
         flyFailFrames = 0,
     }
+
+    local movExtra = {
+        frozen = false,
+        freezePos = nil,
+        gliding = false,
+        lastStepAt = 0,
+        waterRayParams = RaycastParams.new(),
+    }
+    movExtra.waterRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    movExtra.waterRayParams.IgnoreWater = false
 
     local spdState = {
         pulsePhase = false,
@@ -14751,6 +14943,12 @@ local Movement = (function()
         local _, hum, hrp, alive = resolveLocalRig(workspace.CurrentCamera)
         if not (alive and hrp and hrp.Parent) then return end
         local now = clock()
+        if movExtra.frozen and M.AirFreeze and not M.FlyEnabled and movExtra.freezePos then
+            hrp.AssemblyLinearVelocity = ZERO_VEC
+            hrp.AssemblyAngularVelocity = ZERO_VEC
+            hrp.CFrame = cfNew(movExtra.freezePos) * (hrp.CFrame - hrp.CFrame.Position)
+            return
+        end
         if M.FlyEnabled and ctrlState.flyActive then
             if (M.FlyMode == "CFrame (Обход)" or ctrlState.flyUseCF) and ctrlState.flyAnchor then
                 hrp.AssemblyLinearVelocity = ZERO_VEC
@@ -14763,6 +14961,13 @@ local Movement = (function()
         elseif spdState.velActive and M.SpeedEnabled and not M.FlyEnabled and now > spdState.rollbackUntil and now > dashUntil then
             local cv = hrp.AssemblyLinearVelocity
             hrp.AssemblyLinearVelocity = v3(spdState.velTarget.X, cv.Y, spdState.velTarget.Z)
+        end
+        if movExtra.gliding and M.GlideEnabled and not M.FlyEnabled then
+            local cv = hrp.AssemblyLinearVelocity
+            local maxFall = clamp(M.GlideSpeed or 16, 4, 55)
+            if cv.Y < -maxFall then
+                hrp.AssemblyLinearVelocity = v3(cv.X, -maxFall, cv.Z)
+            end
         end
         local inSeat = (hum and hum.Parent and hum.SeatPart ~= nil and hum.SeatPart.Parent ~= nil)
         if not inSeat then return end
@@ -14902,6 +15107,7 @@ local Movement = (function()
         ctrlState.flyActive = false
         ctrlState.flyUseCF = false
         ctrlState.flyAnchor = nil
+        ctrlState.flyAnchorY = nil
         ctrlState.flyTargetVel = ZERO_VEC
         ctrlState.flyLastWritten = ZERO_VEC
         ctrlState.flyFailFrames = 0
@@ -15331,15 +15537,16 @@ local Movement = (function()
         if not simSpaceIgnore and kc == Enum.KeyCode.Space then
             physSpace = true
             local M = cfg().Movement
-            if M and M.InfJump and not M.FlyEnabled then
+            if M and M.InfJump and not M.FlyEnabled and not M.AirFreeze then
                 local _, hum, hrp, alive = resolveLocalRig(workspace.CurrentCamera)
                 if alive and hrp then
                     if hum and hum.Parent then
                         pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
                     end
                     local v = hrp.AssemblyLinearVelocity
-                    local jv = max((hum and hum.UseJumpPower ~= false and hum.JumpPower) or 50, 50)
-                    if v.Y < jv * 0.7 then
+                    local baseJp = (hum and hum.UseJumpPower ~= false and hum.JumpPower) or 50
+                    local jv = M.JumpEnabled and max(clamp(M.JumpPower or 75, 20, 350), baseJp) or max(baseJp, 50)
+                    if v.Y < jv * 0.82 then
                         hrp.AssemblyLinearVelocity = v3(v.X, jv, v.Z)
                     end
                     if not hum or hum.PlatformStand then
@@ -15395,9 +15602,12 @@ local Movement = (function()
         local anyActive = M.FlyEnabled or M.SpeedEnabled or M.TPSpeedEnabled or M.VehSpeedEnabled
             or M.VehFlyEnabled or M.VehNoClip or M.NoClip
             or M.JumpEnabled or M.GravityEnabled or M.BhopEnabled
-            or M.SpiderEnabled or M.AntiVoid or M.NoSlowdown or (now <= dashUntil) or protActive
+            or M.SpiderEnabled or M.AntiVoid or M.NoSlowdown
+            or M.AirControl or M.GlideEnabled or M.WalkOnWater or M.AirFreeze
+            or (now <= dashUntil) or protActive
         local hasPending = (origGravity ~= nil) or (origWalkSpeed ~= nil) or (origJumpPower ~= nil)
             or (origJumpHeight ~= nil) or (flyHum ~= nil) or (noclipChar ~= nil) or ctrlState.flyActive
+            or movExtra.frozen or movExtra.gliding
             or (vehState.lastSeat ~= nil) or vehState.velActive or vehState.flyActive
             or (vehState.noclipRoot ~= nil) or (vehState.disabledJumpHum ~= nil)
             or (protState.idledConn ~= nil) or (protState.ragHum ~= nil) or (protState.sitHum ~= nil)
@@ -15429,6 +15639,9 @@ local Movement = (function()
 
         if not alive or not hrp then
             syncPhysConn(false)
+            movExtra.frozen = false
+            movExtra.freezePos = nil
+            movExtra.gliding = false
             spdState.velActive = false
             spdState.prevPos = nil
             spdState.cfFallback = false
@@ -15589,6 +15802,48 @@ local Movement = (function()
         local flyCoolOk = (now - rigState.lastFlyAt) > 0.25
         local grounded, isCustomHum, humSt = probeGrounded(char, hum, hrp, cam, curVel, now, flyCoolOk)
 
+        local seatedNow = (hum and hum.Parent) and hum.SeatPart or nil
+        if seatedNow and (not seatedNow.Parent or seatedNow == hrp) then seatedNow = nil end
+
+        -- Air Freeze (anchors position in mid-air without disabling camera turn)
+        if M.AirFreeze and not M.FlyEnabled and not seatedNow then
+            if not movExtra.frozen or not movExtra.freezePos then
+                movExtra.frozen = true
+                movExtra.freezePos = hrp.Position
+            end
+            hrp.AssemblyLinearVelocity = ZERO_VEC
+            hrp.AssemblyAngularVelocity = ZERO_VEC
+            hrp.CFrame = cfNew(movExtra.freezePos) * (hrp.CFrame - hrp.CFrame.Position)
+            curVel = ZERO_VEC
+        else
+            movExtra.frozen = false
+            movExtra.freezePos = nil
+        end
+
+        -- Walk on Water (Jesus)
+        if M.WalkOnWater and not M.FlyEnabled and not movExtra.frozen and not seatedNow then
+            fillRayIgnore(char, cam)
+            movExtra.waterRayParams.FilterDescendantsInstances = movRayIgnore
+            local wHit = rawRay(hrp.Position + v3(0, 7.5, 0), v3(0, -14.5, 0), movExtra.waterRayParams)
+            if wHit and wHit.Instance and wHit.Instance:IsA("Terrain") and wHit.Material == Enum.Material.Water then
+                local surfY = wHit.Position.Y + rigState.footDist + 0.12
+                if hrp.Position.Y <= surfY + 0.40 then
+                    if hrp.Position.Y < surfY - 0.04 then
+                        local stepUp = min(surfY - hrp.Position.Y, 1.8)
+                        hrp.CFrame = hrp.CFrame + v3(0, stepUp, 0)
+                    end
+                    if curVel.Y < 0 then
+                        hrp.AssemblyLinearVelocity = v3(curVel.X, 0, curVel.Z)
+                        curVel = hrp.AssemblyLinearVelocity
+                    end
+                    if hum and hum.Parent and hum:GetState() == Enum.HumanoidStateType.Swimming then
+                        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+                    end
+                    grounded = true
+                end
+            end
+        end
+
         -- Smart Anti-Void
         if M.AntiVoid then
             local voidLimit = (workspace.FallenPartsDestroyHeight or -500) + 35
@@ -15651,11 +15906,10 @@ local Movement = (function()
         spdState.prevDir = ZERO_VEC
         spdState.prevSpeedOut = 0
 
-        local seatedPart = (hum and hum.Parent) and hum.SeatPart or nil
-        if seatedPart and (not seatedPart.Parent or seatedPart == hrp) then seatedPart = nil end
+        local seatedPart = seatedNow
 
         local inRollback = (now < spdState.rollbackUntil)
-        if M.SpeedEnabled and not M.FlyEnabled and not seatedPart and not inRollback then
+        if M.SpeedEnabled and not M.FlyEnabled and not movExtra.frozen and not seatedPart and not inRollback then
             local mode = M.SpeedMode or "Pulse (Обход интервалов)"
             local rawSpd = clamp(M.SpeedValue or 32, 4, 250)
             local dir = resolveMoveXZ(hum, cam, typing, menuOpen)
@@ -15804,6 +16058,7 @@ local Movement = (function()
             if not ctrlState.flyActive then
                 ctrlState.flyActive = true
                 ctrlState.flyAnchor = hrp.Position
+                ctrlState.flyAnchorY = hrp.Position.Y
                 ctrlState.flyFailFrames = 0
                 ctrlState.flyUseCF = (M.FlyMode == "CFrame (Обход)") or isCustomHum
             end
@@ -15825,7 +16080,13 @@ local Movement = (function()
             if M.FlyBoost and not typing and not menuOpen and UIS:IsKeyDown(Enum.KeyCode.LeftShift) then
                 spd *= clamp(M.FlyBoostMult or 1.8, 1.1, 4.0)
             end
-            local hoverY = grav * stepDt * 0.55
+            local hoverY = grav * stepDt * 0.50
+            if dir.Magnitude > 0.01 then
+                ctrlState.flyAnchorY = hrp.Position.Y
+            elseif M.FlyAutoHover ~= false then
+                if not ctrlState.flyAnchorY then ctrlState.flyAnchorY = hrp.Position.Y end
+                hoverY = hoverY + clamp((ctrlState.flyAnchorY - hrp.Position.Y) * 6.5, -18, 18)
+            end
             local targetVel = dir.Magnitude > 0.01 and (dir * spd + v3(0, hoverY, 0)) or v3(0, hoverY, 0)
 
             -- Detect if game's custom controller overrode our velocity on previous frame
@@ -15868,6 +16129,8 @@ local Movement = (function()
                     local alpha = clamp(stepDt * 16, 0, 1)
                     flyCurVel = flyCurVel:Lerp(targetVel, alpha)
                     outVel = flyCurVel
+                else
+                    flyCurVel = outVel
                 end
                 ctrlState.flyTargetVel = outVel
                 ctrlState.flyLastWritten = outVel
@@ -16339,8 +16602,6 @@ local Movement = (function()
             vehState.model = nil
         end
 
-        syncPhysConn(spdState.velActive or M.FlyEnabled or vehState.velActive or vehState.flyActive or (vehState.groundHoldY ~= nil))
-
         -- Dash Motion
         if now <= dashUntil and not M.FlyEnabled and not seatedPart then
             local p = clamp(M.DashPower or 68, 20, 180)
@@ -16350,8 +16611,30 @@ local Movement = (function()
             end
         end
 
+        -- Speed Step Assist (smooth climb over curbs & steps while moving fast)
+        if (M.SpeedEnabled or M.TPSpeedEnabled or M.NoSlowdown) and M.SpeedStepAssist ~= false
+            and not M.FlyEnabled and not M.NoClip and not movExtra.frozen and not seatedPart and grounded then
+            local stepDir = resolveMoveXZ(hum, cam, typing, menuOpen)
+            if stepDir.Magnitude > 0.05 and (now - movExtra.lastStepAt) >= 0.04 then
+                fillRayIgnore(char, cam)
+                local footY = hrp.Position.Y - rigState.footDist
+                local lowHit = rawRay(v3(hrp.Position.X, footY + 0.75, hrp.Position.Z), stepDir * 2.3, movRayParams)
+                if lowHit and lowHit.Instance and lowHit.Instance.CanCollide and abs(lowHit.Normal.Y) < 0.35 then
+                    local highHit = rawRay(hrp.Position + v3(0, 1.45, 0), stepDir * 2.5, movRayParams)
+                    if not highHit or not highHit.Instance or not highHit.Instance.CanCollide then
+                        local downHit = rawRay(hrp.Position + stepDir * 1.45 + v3(0, 1.45, 0), v3(0, -3.2, 0), movRayParams)
+                        if downHit and downHit.Instance and downHit.Instance.CanCollide and downHit.Position.Y > footY + 0.15 then
+                            local lift = clamp((downHit.Position.Y - footY) + 0.15, 0.15, 1.65)
+                            hrp.CFrame = hrp.CFrame + v3(0, lift, 0) + stepDir * 0.25
+                            movExtra.lastStepAt = now
+                        end
+                    end
+                end
+            end
+        end
+
         -- TP SpeedHack (Continuous or Interval Pulse + Slope Climbing + Walk Subtract)
-        if M.TPSpeedEnabled and not M.FlyEnabled and not seatedPart and not typing and not inRollback then
+        if M.TPSpeedEnabled and not M.FlyEnabled and not movExtra.frozen and not seatedPart and not typing and not inRollback then
             local moveXZ = resolveMoveXZ(hum, cam, typing, menuOpen)
             if moveXZ.Magnitude > 0.05 then
                 local rawTP = clamp(M.TPSpeedValue or 36, 4, 250)
@@ -16389,7 +16672,7 @@ local Movement = (function()
         end
 
         -- Smart Multi-Direction Spider + Ledge Vault
-        if M.SpiderEnabled and not M.FlyEnabled and not seatedPart and not M.NoClip and not typing and not menuOpen then
+        if M.SpiderEnabled and not M.FlyEnabled and not movExtra.frozen and not seatedPart and not M.NoClip and not typing and not menuOpen then
             local probeDir = resolveMoveXZ(hum, cam, typing, menuOpen)
             if probeDir.Magnitude < 0.05 then
                 local lv = hrp.CFrame.LookVector
@@ -16398,24 +16681,26 @@ local Movement = (function()
             end
             if probeDir.Magnitude > 0.05 then
                 fillRayIgnore(char, cam)
-                local hitMid = rawRay(hrp.Position, probeDir * 2.6, movRayParams)
-                local hitLow = hitMid or rawRay(hrp.Position - v3(0, 1.5, 0), probeDir * 2.6, movRayParams)
-                if hitLow and hitLow.Instance and hitLow.Instance.CanCollide and abs(hitLow.Normal.Y) < 0.48 then
-                    local hitTop = rawRay(hrp.Position + v3(0, 2.2, 0), probeDir * 2.8, movRayParams)
+                local hitWall = rawRay(hrp.Position, probeDir * 2.75, movRayParams)
+                    or rawRay(hrp.Position - v3(0, 1.65, 0), probeDir * 2.75, movRayParams)
+                    or rawRay(hrp.Position + v3(0, 1.35, 0), probeDir * 2.75, movRayParams)
+                if hitWall and hitWall.Instance and hitWall.Instance.CanCollide and abs(hitWall.Normal.Y) < 0.52 then
+                    local hitTop = rawRay(hrp.Position + v3(0, 2.35, 0), probeDir * 2.95, movRayParams)
                     local vNow = hrp.AssemblyLinearVelocity
-                    local upSpd = clamp(M.SpiderSpeed or 32, 10, 80)
+                    local upSpd = clamp(M.SpiderSpeed or 32, 10, 85)
                     if not hitTop then
-                        hrp.AssemblyLinearVelocity = v3(probeDir.X * 22, max(upSpd * 0.85, 24), probeDir.Z * 22)
+                        hrp.AssemblyLinearVelocity = v3(probeDir.X * 24, max(upSpd * 0.85, 25), probeDir.Z * 24)
                     else
                         hrp.AssemblyLinearVelocity = v3(vNow.X, upSpd, vNow.Z)
                     end
+                    curVel = hrp.AssemblyLinearVelocity
                 end
             end
         end
 
         -- Pure CS-Clone BunnyHop (NO artificial WalkSpeed / horizontal velocity / CFrame boost)
         local spaceHeld = physSpace or ((not simSpaceIgnore) and not typing and UIS:IsKeyDown(Enum.KeyCode.Space))
-        local bhopActive = M.BhopEnabled and (not M.FlyEnabled) and (not seatedPart) and (not typing) and (not menuOpen)
+        local bhopActive = M.BhopEnabled and (not M.FlyEnabled) and (not movExtra.frozen) and (not seatedPart) and (not typing) and (not menuOpen)
             and ((not M.BhopRequireSpace) or spaceHeld)
 
         if bhopActive then
@@ -16508,6 +16793,43 @@ local Movement = (function()
             setBhopWReleased(false)
         end
 
+        -- Air Control (crisp WASD air steering when jumping/falling)
+        if M.AirControl and not grounded and not M.FlyEnabled and not M.BhopEnabled and not movExtra.frozen
+            and not seatedPart and humSt ~= Enum.HumanoidStateType.Climbing and humSt ~= Enum.HumanoidStateType.Swimming
+            and now > dashUntil and not typing and not menuOpen then
+            local acDir = camMoveDir(cam, false, false, true)
+            local acForce = clamp(M.AirControlForce or 1.0, 0.2, 2.5)
+            if acDir.Magnitude > 0.05 then
+                local wantSpd = max(realHorizSpd, (M.SpeedEnabled and M.SpeedValue) or spdState.baseWS or 16)
+                local curXZ = v3(curVel.X, 0, curVel.Z)
+                local outXZ = curXZ:Lerp(acDir * wantSpd, clamp(stepDt * 8.5 * acForce, 0, 1))
+                hrp.AssemblyLinearVelocity = v3(outXZ.X, curVel.Y, outXZ.Z)
+                curVel = hrp.AssemblyLinearVelocity
+            elseif acForce >= 1.15 then
+                local damp = clamp(1 - stepDt * 3.5 * acForce, 0.72, 0.98)
+                hrp.AssemblyLinearVelocity = v3(curVel.X * damp, curVel.Y, curVel.Z * damp)
+                curVel = hrp.AssemblyLinearVelocity
+            end
+        end
+
+        -- Glide / Slow Fall
+        movExtra.gliding = false
+        if M.GlideEnabled and not grounded and not M.FlyEnabled and not movExtra.frozen and not seatedPart
+            and humSt ~= Enum.HumanoidStateType.Climbing and humSt ~= Enum.HumanoidStateType.Swimming then
+            local wantGlide = (M.GlideMode == "Всегда в падении") or spaceHeld
+            if wantGlide and curVel.Y < -0.5 then
+                movExtra.gliding = true
+                local maxFall = clamp(M.GlideSpeed or 16, 4, 55)
+                if curVel.Y < -maxFall then
+                    hrp.AssemblyLinearVelocity = v3(curVel.X, -maxFall, curVel.Z)
+                    curVel = hrp.AssemblyLinearVelocity
+                end
+            end
+        end
+
+        syncPhysConn(spdState.velActive or M.FlyEnabled or vehState.velActive or vehState.flyActive
+            or (vehState.groundHoldY ~= nil) or movExtra.frozen or movExtra.gliding)
+
         rigState.prevVelY = curVel.Y
     end
 
@@ -16518,6 +16840,9 @@ local Movement = (function()
         simSpaceIgnore, simWIgnore = false, false
         pendingSynthSpaceUp = 0
         dashUntil = 0
+        movExtra.frozen = false
+        movExtra.freezePos = nil
+        movExtra.gliding = false
         tclear(safeRing.buf); safeRing.head = 0; safeRing.lastAt = 0
         spdState.velActive = false; spdState.prevPos = nil; spdState.rollbackUntil = 0
         spdState.tpAccum = 0; spdState.tpDistAccum = 0
@@ -25892,6 +26217,13 @@ do
                 "Автоматически применяет настройку «Скрывать союзников» к звуку приближения, тревоге взгляда и кольцам шагов.",
                 applyESPSync)
         end)
+        addToggle(g, "EspShowNPCs", "Показывать ботов / NPC", { "ESP", "ShowNPCs" },
+            "Дополнительно ищет и подсвечивает живых ботов, мобов и манекенов с Humanoid на карте (до 40 ближайших).",
+            function()
+                ticks.npc = 0
+                ticks.mod = 0
+                ticks.val = 0
+            end)
         addToggle(g, "VisCheck", "Проверка видимости", { "ESP", "VisibleCheck" },
             "Проверяет лучами, находится ли игрок в прямой видимости (цвет Visible) или за стеной (цвет Occluded).")
         withDep(g, "VisCheck", true, function(d)
@@ -26082,6 +26414,9 @@ do
             "Подсвечивает 3D-модель игроков через стены (Roblox Highlight). Лимит бюджета — до 48 ближайших игроков.",
             resyncChams)
         withDep(ln, "Chams", true, function(d)
+            addDropdown(d, "ChamsDepthMode", "Видимость чамсов", { "ESP", "ChamsDepthMode" }, { "Сквозь стены", "Только видимые" },
+                "Сквозь стены (AlwaysOnTop) или только когда часть тела в прямой видимости (Occluded).",
+                resyncChams)
             addSlider(d, "ChamsTr", "Прозр. заливки", { "ESP", "ChamsTransparency" }, 0, 1, 2,
                 "Прозрачность заливки силуэта: 0 — плотный, 1 — прозрачный (поставь 1 при контуре 0 для режима только обводки).",
                 function(x)
@@ -26801,6 +27136,8 @@ do
             "Скорость передвижения в полёте (стад/сек).")
         addToggle(d, "MovFlySmooth", "Плавный разгон полёта", { "Movement", "FlySmooth" },
             "Смягчает старт и торможение в физическом полёте.")
+        addToggle(d, "MovFlyAutoHover", "Точное удержание высоты", { "Movement", "FlyAutoHover" },
+            "Фиксирует высоту полёта в воздухе без медленного проседания в физическом и стелс-режимах.")
         addToggle(d, "MovFlyBoost", "Ускорение на Shift", { "Movement", "FlyBoost" },
             "При зажатом LeftShift в полёте временно ускоряет движение.")
         withDep(d, "MovFlyBoost", true, function(bd)
@@ -26816,6 +27153,12 @@ do
         Default = "None", Mode = "Toggle", NoUI = true, Text = "NoClip",
     })
     regSearch("Клавиша NoClip (KeyNoClip)", "Быстрое переключение NoClip")
+    addToggle(fl, "MovAirFreeze", "Зависание в воздухе (Air Freeze)", { "Movement", "AirFreeze" },
+        "Мгновенно замораживает позицию персонажа на месте и в воздухе (позволяя осматриваться камерой).")
+    fl:AddLabel("Клавиша Air Freeze"):AddKeyPicker("KeyAirFreeze", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Air Freeze",
+    })
+    regSearch("Клавиша Air Freeze (KeyAirFreeze)", "Зависание персонажа в воздухе по клавише")
 
     CUR_GROUP = "Скорость (SpeedHack)"
     local sp = Tabs.Movement:AddLeftGroupbox("Скорость (SpeedHack)")
@@ -26840,6 +27183,10 @@ do
     end)
     addToggle(sp, "MovAntiRub", "Анти-откат (Anti-Rubberband)", { "Movement", "SpeedAntiRubberband" },
         "Если сервер откинул вас назад, автоматически ставит паузу ускорению на 0.35с, чтобы не застревать и не словить кик.")
+    addToggle(sp, "MovStepAssist", "Авто-ступеньки (Step Assist)", { "Movement", "SpeedStepAssist" },
+        "Автоматически закидывает персонажа на невысокие бордюры и ступеньки при быстром беге.")
+    addToggle(sp, "MovWalkWater", "Ходьба по воде (Jesus)", { "Movement", "WalkOnWater" },
+        "Позволяет бегать и прыгать по поверхности воды Terrain вместо медленного плавания.")
     addToggle(sp, "MovTPSpeedOn", "TP SpeedHack (CFrame)", { "Movement", "TPSpeedEnabled" },
         "Ускоряет движение шагами CFrame по направлению бега (с плавным подъёмом по ступенькам).")
     withDep(sp, "MovTPSpeedOn", true, function(d)
@@ -26971,6 +27318,21 @@ do
     withDep(jp, "MovGravOn", true, function(d)
         addSlider(d, "MovGravVal", "Гравитация (Gravity)", { "Movement", "Gravity" }, 5, 450, 1,
             "Уровень гравитации мира (стандарт в Roblox — 196.2).")
+    end)
+    addToggle(jp, "MovAirControl", "Контроль в воздухе (Air Control)", { "Movement", "AirControl" },
+        "Убирает инерцию в полёте после прыжка — персонаж мгновенно поворачивает и тормозит по WASD в воздухе.")
+    withDep(jp, "MovAirControl", true, function(d)
+        addSlider(d, "MovAirCtrlForce", "Резкость контроля", { "Movement", "AirControlForce" }, 0.2, 2.5, 2,
+            "Насколько резко WASD меняют траекторию в воздухе (1.0 — стандарт, 2.0+ — мгновенный разворот).")
+    end)
+    addToggle(jp, "MovGlideOn", "Планирование (Slow Fall)", { "Movement", "GlideEnabled" },
+        "Замедляет скорость падения в воздухе (удобно для перелётов и защиты от падения).")
+    withDep(jp, "MovGlideOn", true, function(d)
+        addDropdown(d, "MovGlideMode", "Режим планирования", { "Movement", "GlideMode" },
+            { "При зажатом Space", "Всегда в падении" },
+            "При зажатом Space — замедляет падение только пока держите Пробел; Всегда — постоянный парашют.")
+        addSlider(d, "MovGlideSpd", "Макс. скорость спуска", { "Movement", "GlideSpeed" }, 4, 55, 0,
+            "Максимальная вертикальная скорость падения при планировании (стад/сек).")
     end)
 
     CUR_GROUP = "Транспорт (Обход АЧ)"
@@ -27175,7 +27537,7 @@ do
         local root = cfg()
         local E, H, O, W, V = root.ESP, root.Hitmarker, root.Overlay, root.World, root.Vignette
         E.Enabled, E.Skeleton, E.ShowTracer, E.OffscreenArrows, E.Chams, E.VisibleCheck = false, false, false, false, false, false
-        E.PriorityTarget, E.BoxFill, E.HeadDot, E.LookLine, E.DamageNumbers, E.HideDefaultTags = false, false, false, false, false, false
+        E.PriorityTarget, E.BoxFill, E.HeadDot, E.LookLine, E.DamageNumbers, E.HideDefaultTags, E.ShowNPCs = false, false, false, false, false, false, false
         H.Enabled, H.KillEffect = false, false
         O.Watermark, O.Keybinds, O.TargetHUD, O.Speedometer, O.SpeedLines, O.DragHUD = false, false, false, false, false, false
         W.Preset, W.SkyPreset, W.Weather = "None", "Auto", "None"
@@ -27204,7 +27566,7 @@ do
         end
         local M = root.Movement
         M.FlyEnabled, M.SpeedEnabled, M.TPSpeedEnabled, M.VehSpeedEnabled, M.VehFlyEnabled, M.VehNoClip, M.NoClip, M.InfJump, M.JumpEnabled, M.GravityEnabled, M.BhopEnabled = false, false, false, false, false, false, false, false, false, false, false
-        M.DashEnabled, M.ClickTPEnabled, M.SpiderEnabled, M.AntiVoid, M.NoSlowdown = false, false, false, false, false
+        M.DashEnabled, M.ClickTPEnabled, M.SpiderEnabled, M.AntiVoid, M.NoSlowdown, M.AirControl, M.GlideEnabled, M.WalkOnWater, M.AirFreeze = false, false, false, false, false, false, false, false, false
         local C = root.Combat
         C.AutoClosest, C.Tracer, C.LookAtTarget, C.TargetGlue, C.MeleeBackTP = false, false, false, false, false
         C.DesyncEnabled, C.DesyncRig, C.AutoVoidOnHit, C.AutoVoidLowHP, C.StrafeEnabled, C.StrafeVis = false, false, false, false, false, false
@@ -28200,8 +28562,16 @@ end
 
 for _, p in ipairs(Players:GetPlayers()) do setupPlayer(p) end
 
+if LP then
+    Conns.lpTeam = LP:GetPropertyChangedSignal("Team"):Connect(function() ticks.val = 0 end)
+    Conns.lpTeamCol = LP:GetPropertyChangedSignal("TeamColor"):Connect(function() ticks.val = 0 end)
+    Conns.lpNeut = LP:GetPropertyChangedSignal("Neutral"):Connect(function() ticks.val = 0 end)
+end
+
 Conns.playerAdded = Players.PlayerAdded:Connect(function(plr)
     setupPlayer(plr)
+    ticks.mod = 0
+    ticks.val = 0
     if Options then
         if Options.CmbTargetPlayer and Options.CmbTargetPlayer.SetValues then
             local lst = { "Авто / По бинду" }
@@ -28329,6 +28699,10 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local m = cfg().Movement
         m.NoClip = not m.NoClip
         safeSet("MovNoClipOn", m.NoClip)
+    elseif matchesBind(input, "KeyAirFreeze", "None") then
+        local m = cfg().Movement
+        m.AirFreeze = not m.AirFreeze
+        safeSet("MovAirFreeze", m.AirFreeze)
     elseif matchesBind(input, "KeyDash", "None") then
         Movement.triggerDash()
     elseif matchesBind(input, "KeyCmbLock", "None") then
@@ -28474,7 +28848,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
             if Tabs.Movement and Tabs.Movement.SetActiveDot then
                 local m, pr = p.Movement, p.Protection
                 local prOn = pr and (pr.AntiFling or pr.AntiRagdoll or pr.AntiSit or pr.AntiAFK or pr.AutoRespawn or pr.RespawnTPBack or pr.NoFallDamage)
-                Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.VehSpeedEnabled or m.VehFlyEnabled or m.VehNoClip or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown or prOn)
+                Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.VehSpeedEnabled or m.VehFlyEnabled or m.VehNoClip or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown or m.AirControl or m.GlideEnabled or m.WalkOnWater or m.AirFreeze or prOn)
             end
             if Tabs.ESP and Tabs.ESP.SetActiveDot then
                 Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or p.Radar.Enabled or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
