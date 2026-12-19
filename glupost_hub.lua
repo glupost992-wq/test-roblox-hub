@@ -1,5 +1,4 @@
 local getgenv_ = getgenv or function() return shared end
-local gethui_ = gethui
 
 if getgenv_()._GlupostUnload then pcall(getgenv_()._GlupostUnload) end
 if getgenv_()._GlupostScreenGui then
@@ -53,7 +52,7 @@ local tclear, tinsert, tremove = table.clear, table.insert, table.remove
 
 local C = {
     VIS_INTERVAL      = 0.2,
-    VALIDATE_INTERVAL = 1 / 30,
+    VALIDATE_INTERVAL = 0.08,
     TEXT_INTERVAL     = 0.05,
     POOL_STAT         = 0.5,
     WATERMARK_TICK    = 0.25,
@@ -63,27 +62,27 @@ local C = {
     STEP_SEGMENTS     = 16,
     MAX_JUMP_RINGS    = 6,
     MAX_DMG_POPUPS    = 24,
+    GETHUI            = gethui,
+    GRAY              = Color3.fromRGB(205, 205, 205),
+    TOOL_COLOR        = Color3.fromRGB(150, 200, 255),
+    HP_RED            = Color3.fromRGB(255, 65, 75),
+    HP_GREEN          = Color3.fromRGB(70, 255, 130),
+    FONTS             = { UI = 0, System = 1, Plex = 2, Monospace = 3 },
+    SOUND_PRESETS     = {
+        ["Ping (Classic)"] = "rbxassetid://12221990",
+        ["Notification"]   = "rbxassetid://4590657391",
+        ["UI Beep"]        = "rbxassetid://12221967",
+        ["Bass Thump"]     = "rbxassetid://12221831",
+        ["Snap"]           = "rbxassetid://12222140",
+        ["Hit"]            = "rbxassetid://12222046",
+    },
+    HAS_RCF           = false,
 }
 
 local BLACK      = Color3.new(0, 0, 0)
 local WHITE      = Color3.new(1, 1, 1)
-local GRAY       = Color3.fromRGB(205, 205, 205)
-local TOOL_COLOR = Color3.fromRGB(150, 200, 255)
-local HP_RED     = Color3.fromRGB(255, 65, 75)
-local HP_GREEN   = Color3.fromRGB(70, 255, 130)
 
-local FONTS = { UI = 0, System = 1, Plex = 2, Monospace = 3 }
-
-local SOUND_PRESETS = {
-    ["Ping (Classic)"] = "rbxassetid://12221990",
-    ["Notification"]   = "rbxassetid://4590657391",
-    ["UI Beep"]        = "rbxassetid://12221967",
-    ["Bass Thump"]     = "rbxassetid://12221831",
-    ["Snap"]           = "rbxassetid://12222140",
-    ["Hit"]            = "rbxassetid://12222046",
-}
-
-local WORLD_PRESETS = {
+C.WORLD_PRESETS = {
     ["Clean Night"] = {
         TimeEnabled = true, Time = 23.5, Brightness = 1.55, Exposure = 0.08,
         ColorShiftTop = Color3.fromRGB(45, 65, 115),
@@ -191,7 +190,7 @@ end
 
 local function clamp(v, a, b) return math.clamp(v, a, b) end
 
-local function healthColor(p) return HP_RED:Lerp(HP_GREEN, clamp(p, 0, 1)) end
+local function healthColor(p) return C.HP_RED:Lerp(C.HP_GREEN, clamp(p, 0, 1)) end
 
 local function healthText(fmt, hp, max)
     hp, max = math.floor(hp), math.max(math.floor(max), 1)
@@ -214,18 +213,17 @@ local function utf8Trunc(str, maxChars)
     return string.sub(str, 1, maxChars)
 end
 
-local HAS_RCF = pcall(function()
+C.HAS_RCF = pcall(function()
     local p = Instance.new("Part")
     local _ = p:GetRenderCFrame()
     p:Destroy()
 end)
-local useRCF = false
 local function partCF(p)
-    if useRCF then return p:GetRenderCFrame() end
+    if C.useRCF then return p:GetRenderCFrame() end
     return p.CFrame
 end
 local function partPos(p)
-    if useRCF then return p:GetRenderCFrame().Position end
+    if C.useRCF then return p:GetRenderCFrame().Position end
     return p.Position
 end
 
@@ -718,7 +716,9 @@ local Profile = {
         CrouchNoCamShake = true,
 
         AutoPeek = false,
-        AutoPeekDelay = 0.08,
+        AutoPeekDelay = 0.35,
+        AutoPeekDist = 10,
+        AutoPeekReturnOnKill = true,
         AutoPeekVis = true,
         AutoPeekColor = Color3.fromRGB(105, 235, 255),
         FakeLag = false,
@@ -768,6 +768,7 @@ local Profile = {
         ChibiId = "eris:chibi",
         ChibiSize = 84,
         ChibiSpeed = 1.0,
+        ChibiClearMode = "Авто",
         ShowPreview = true,
         UiAccent = Color3.fromRGB(242, 66, 94),
     },
@@ -778,12 +779,11 @@ local function cfg() return Profile end
 
 local playersData, connections, renderData = {}, {}, {}
 local isUnloaded, cleaned = false, false
-local ticks = { val = 0, txt = 0, pool = 0, wm = 0, mod = 0, tags = 0, dot = 0, esp = Profile.ESP.Enabled }
+local ticks = { val = 0, txt = 0, pool = 0, wm = 0, mod = 0, tags = 0, dot = 0, esp = Profile.ESP.Enabled, poolUsed = 0, prioRd = nil, rawRayDepth = 0 }
 
 local cameraCF, cameraPos = cfNew(), v3()
-local fps, poolUsed = 60, 0
+local fps = 60
 local rainbow = Color3.new(1, 0, 0)
-local currentPriorityRd = nil
 
 local Conns = {}
 local hudState = { kbHeight = 0, rects = {}, drag = nil, offX = 0, offY = 0 }
@@ -875,7 +875,7 @@ local function poolCreated()
     return n
 end
 
-local KEYCLS = {
+C.KEYCLS = {
     fill = "Square", fillgrad = "Square", fillbar = "Line", fill3d = hasTriangle and "Triangle" or "Line",
     outline = "Line", linesglow = "Line",
     hpbdr = "Square", hpbg = "Square", hptrail = "Square", hpfill = "Square", hpgloss = "Line", hpticks = "Line",
@@ -892,7 +892,7 @@ local KEYCLS = {
     toolbg = "Square", toolbar = "Line",
     texts = "Text",
 }
-local ZI = {
+C.ZI = {
     fill = 1, fillgrad = 1, fill3d = 1, outline = 2, lines3dbg = 2, linesglow = 2, fillbar = 2,
     hpbdr = 3, hpbg = 3, hp3dbdr = 3, hp3dbg = 3, tracerbg = 3, tracerglow = 3, skeletonbg = 3, skeletonglow = 3, lookglow = 3, arrowbg = 3, priomarkbg = 3,
     hptrail = 4, hp3dtrail = 4, lines = 4, corners = 4, lines3d = 4, skeleton = 4, look = 4, tracer = 4, arrows = 4, arrowtri = 4, headdotring = 4, priomark = 4, radarbg = 4,
@@ -902,8 +902,8 @@ local ZI = {
 }
 
 local function newObj(key)
-    local o = poolGet(KEYCLS[key])
-    local z = ZI[key]
+    local o = poolGet(C.KEYCLS[key])
+    local z = C.ZI[key]
     if z then pcall(function() o.ZIndex = z end) end
     return o
 end
@@ -912,6 +912,8 @@ local GuiOcclude = (function()
     local provider = nil
     local rects = {}
     local nRects = 0
+    local tbCache = setmetatable({}, { __mode = "k" })
+    local function readTB(o) return o.TextBounds end
 
     local function clipLineRect(x1, y1, x2, y2, l, t, r, b)
         local dx, dy = x2 - x1, y2 - y1
@@ -1072,16 +1074,30 @@ local GuiOcclude = (function()
     end
     function M.setText(o, pos, text, sz, font, col, alpha, outline, center)
         local isCenter = (center ~= false)
-        o.Size, o.Font, o.Center, o.Outline = sz, font, isCenter, (outline ~= false)
+        if o.Size ~= sz then o.Size = sz end
+        if o.Font ~= font then o.Font = font end
+        if o.Center ~= isCenter then o.Center = isCenter end
+        local wantOut = (outline ~= false)
+        if o.Outline ~= wantOut then o.Outline = wantOut end
         if o.Text ~= text then o.Text = text end
         if nRects > 0 then
-            local okB, tb = pcall(function() return o.TextBounds end)
+            local rec = tbCache[o]
             local bw, bh
-            if okB and tb and tb.X > 0 and tb.Y > 0 then
-                bw, bh = tb.X, tb.Y
+            if rec and rec.t == text and rec.s == sz and rec.f == font and rec.bw > 0 then
+                bw, bh = rec.bw, rec.bh
             else
-                local nChars = select(2, text:gsub("[^\128-\191]", ""))
-                bw, bh = max(14, nChars * sz * 0.56), sz + 4
+                local okB, tb = pcall(readTB, o)
+                if okB and tb and tb.X > 0 and tb.Y > 0 then
+                    bw, bh = tb.X, tb.Y
+                    if not rec then
+                        rec = {}
+                        tbCache[o] = rec
+                    end
+                    rec.t, rec.s, rec.f, rec.bw, rec.bh = text, sz, font, bw, bh
+                else
+                    local nChars = select(2, text:gsub("[^\128-\191]", ""))
+                    bw, bh = max(14, nChars * sz * 0.56), sz + 4
+                end
             end
             local l = isCenter and (pos.X - bw * 0.5) or pos.X
             if rectHit(l - 2, pos.Y - 3, l + bw + 2, pos.Y + bh + 3) then
@@ -1106,12 +1122,11 @@ do
 end
 local visIgnore = {}
 
-local rawRayDepth = 0
 local origWsRaycast = workspace and workspace.Raycast
 local function rawRay(origin, dir, params)
-    rawRayDepth += 1
+    ticks.rawRayDepth += 1
     local ok, res = pcall(origWsRaycast or workspace.Raycast, workspace, origin, dir, params)
-    rawRayDepth -= 1
+    ticks.rawRayDepth -= 1
     return ok and res or nil
 end
 
@@ -4581,7 +4596,7 @@ local function hideAll(pd)
     if not pd then return end
     local dr = pd.drawings
     if dr then
-        for k in pairs(KEYCLS) do
+        for k in pairs(C.KEYCLS) do
             local t = dr[k]
             if t then for _, o in pairs(t) do o.Visible = false end end
         end
@@ -4593,7 +4608,7 @@ local function hideESP(pd)
     if not pd then return end
     local dr = pd.drawings
     if dr then
-        for k in pairs(KEYCLS) do
+        for k in pairs(C.KEYCLS) do
             if k ~= "radar" and k ~= "radarbg" and k ~= "radarlook" and k ~= "radarprio" then
                 local t = dr[k]
                 if t then for _, o in pairs(t) do o.Visible = false end end
@@ -4607,7 +4622,7 @@ local function destroyAll(pd)
     if not pd then return end
     local dr = pd.drawings
     if dr then
-        for k, cls in pairs(KEYCLS) do
+        for k, cls in pairs(C.KEYCLS) do
             local t = dr[k]
             if t then
                 for _, o in pairs(t) do poolPut(cls, o) end
@@ -4785,6 +4800,9 @@ local function setupPlayer(plr)
         if ch then attachChar(ch) end
     end)
     connections[plr].teamProp = plr:GetPropertyChangedSignal("Team"):Connect(function()
+        ticks.val = 0
+    end)
+    connections[plr].teamColProp = plr:GetPropertyChangedSignal("TeamColor"):Connect(function()
         ticks.val = 0
     end)
     connections[plr].neutralProp = plr:GetPropertyChangedSignal("Neutral"):Connect(function()
@@ -5303,20 +5321,19 @@ local function drawBox(d, parts, rd)
                 if isPartValid(p) then
                     local rel = cf:ToObjectSpace(partCF(p))
                     local ps = p.Size
-                    local px, py, pz = ps.X / 2, ps.Y / 2, ps.Z / 2
-                    for sx = -1, 1, 2 do
-                        for sy = -1, 1, 2 do
-                            for sz = -1, 1, 2 do
-                                local lp = rel:PointToWorldSpace(v3(px * sx, py * sy, pz * sz))
-                                if lp.X < minX then minX = lp.X end
-                                if lp.X > maxX then maxX = lp.X end
-                                if lp.Y < minY then minY = lp.Y end
-                                if lp.Y > maxY then maxY = lp.Y end
-                                if lp.Z < minZ then minZ = lp.Z end
-                                if lp.Z > maxZ then maxZ = lp.Z end
-                            end
-                        end
-                    end
+                    local rx = rel.RightVector * (ps.X * 0.5)
+                    local ry = rel.UpVector * (ps.Y * 0.5)
+                    local rz = rel.LookVector * (ps.Z * 0.5)
+                    local c = rel.Position
+                    local ex = abs(rx.X) + abs(ry.X) + abs(rz.X)
+                    local ey = abs(rx.Y) + abs(ry.Y) + abs(rz.Y)
+                    local ez = abs(rx.Z) + abs(ry.Z) + abs(rz.Z)
+                    if c.X - ex < minX then minX = c.X - ex end
+                    if c.X + ex > maxX then maxX = c.X + ex end
+                    if c.Y - ey < minY then minY = c.Y - ey end
+                    if c.Y + ey > maxY then maxY = c.Y + ey end
+                    if c.Z - ez < minZ then minZ = c.Z - ez end
+                    if c.Z + ez > maxZ then maxZ = c.Z + ez end
                 end
             end
         end
@@ -5691,7 +5708,7 @@ local function drawLook(d, parts, rd)
 
     local toMe = cameraPos - p1
     local lookingAtMe = toMe.Magnitude > 0.5 and lookVec:Dot(toMe.Unit) >= 0.94
-    local col = lookingAtMe and (e.Colors.LookAlert or HP_RED) or e.Colors.Look
+    local col = lookingAtMe and (e.Colors.LookAlert or C.HP_RED) or e.Colors.Look
 
     if e.BoxGlow and (not e.AdaptiveLOD or (rd.bH or 0) >= 24) then
         local LG = ensure(d, "lookglow", 1)[1]
@@ -5814,7 +5831,6 @@ local function drawSkeleton(d, parts, rd)
         for i = 1, #SKEL_R15_KEYS do
             local k = SKEL_R15_KEYS[i]
             skelPtsW[k] = worldSkel(parts[k])
-            skelPts[k] = projSkel(cam, parts[k])
         end
         for i = 1, n do
             local pair = set[i]
@@ -5824,7 +5840,7 @@ local function drawSkeleton(d, parts, rd)
             for i = 1, #SKEL_R15_JOINTS do
                 local k = SKEL_R15_JOINTS[i]
                 if not (k == "Head" and e.HeadDot) then
-                    local pt = skelPts[k]
+                    local pt = projSkel(cam, parts[k])
                     if pt then
                         jn += 1
                         skelJointPts[jn] = pt
@@ -5914,7 +5930,7 @@ local function drawText(d, parts, rd, doText)
         if h < 18 then size = max(12, size - 1) end
     end
     local subSize = max(12, size - 1)
-    local font = FONTS[e.FontName] or 0
+    local font = C.FONTS[e.FontName] or 0
     local alpha = rd.alpha
 
     if doText or not rd._txtReady then
@@ -6075,7 +6091,7 @@ local function drawText(d, parts, rd, doText)
     elseif T.hp then T.hp.Visible = false end
 
     if showDist then
-        showEspText(T, "dist", subSize, rd._distStr, GRAY, yb, font, alpha, outline, cx)
+        showEspText(T, "dist", subSize, rd._distStr, C.GRAY, yb, font, alpha, outline, cx)
         yb += subSize + 2
     elseif T.dist then T.dist.Visible = false end
 
@@ -6095,10 +6111,10 @@ local function drawText(d, parts, rd, doText)
             local TBG = ensure(d, "toolbg", 1)[1]
             local toolPlateVis = GuiOcclude.setSquare(TBG, tx, ty, tw, subSize + 3, rgb(12, 15, 22), alpha * 0.72, true)
             if toolPlateVis then
-                local toolShown = showEspText(T, "tool", subSize, rd._toolStr, TOOL_COLOR, yb, font, alpha, outline, cx)
+                local toolShown = showEspText(T, "tool", subSize, rd._toolStr, C.TOOL_COLOR, yb, font, alpha, outline, cx)
                 if toolShown then
                     local TBAR = ensure(d, "toolbar", 1)[1]
-                    GuiOcclude.setLineXY(TBAR, tx + 1, ty + subSize + 3, tx + tw - 1, ty + subSize + 3, TOOL_COLOR, 1.2, alpha * 0.85)
+                    GuiOcclude.setLineXY(TBAR, tx + 1, ty + subSize + 3, tx + tw - 1, ty + subSize + 3, C.TOOL_COLOR, 1.2, alpha * 0.85)
                 else
                     TBG.Visible = false
                     hideKey(d, "toolbar")
@@ -6108,7 +6124,7 @@ local function drawText(d, parts, rd, doText)
                 hideKey(d, "toolbar")
             end
         else
-            showEspText(T, "tool", subSize, rd._toolStr, TOOL_COLOR, yb, font, alpha, outline, cx)
+            showEspText(T, "tool", subSize, rd._toolStr, C.TOOL_COLOR, yb, font, alpha, outline, cx)
             hideKey(d, "toolbg") hideKey(d, "toolbar")
         end
     else
@@ -6332,7 +6348,7 @@ local function trackDamagePopup(plr, d, parts)
             local t = poolGet("Text")
             pcall(function() t.ZIndex = 7 end)
             t.Center, t.Outline, t.OutlineColor = true, true, BLACK
-            t.Font = FONTS[cfg().ESP.FontName] or 0
+            t.Font = C.FONTS[cfg().ESP.FontName] or 0
             local baseSz = cfg().ESP.TextSize + (isCrit and 5 or 2)
             t.Size = baseSz
             local jx = (math.random() - 0.5) * 1.4
@@ -6460,7 +6476,7 @@ local function updateDamagePopups()
             if sp.Z > 0.1 then
                 local t = p.text
                 t.Outline, t.OutlineColor = true, BLACK
-                GuiOcclude.setText(t, v2(floor(sp.X + 0.5), floor(sp.Y + 0.5)), p.str, p.baseSize, FONTS[cfg().ESP.FontName] or 0, p.isCrit and rgb(255, 215, 70):Lerp(col, 0.35) or col, 1 - prog * prog, true, true)
+                GuiOcclude.setText(t, v2(floor(sp.X + 0.5), floor(sp.Y + 0.5)), p.str, p.baseSize, C.FONTS[cfg().ESP.FontName] or 0, p.isCrit and rgb(255, 215, 70):Lerp(col, 0.35) or col, 1 - prog * prog, true, true)
             else
                 p.text.Visible = false
             end
@@ -6547,11 +6563,11 @@ local function updateRadarFrame()
 
     local midRing = ov("rdMid", "Circle", 2)
     midRing.Position, midRing.Radius, midRing.NumSides, midRing.Filled, midRing.Thickness = center, half * 0.66, 40, false, 1
-    midRing.Color, midRing.Transparency, midRing.Visible = GRAY, 0.14, true
+    midRing.Color, midRing.Transparency, midRing.Visible = C.GRAY, 0.14, true
 
     local innerRing = ov("rdIn", "Circle", 2)
     innerRing.Position, innerRing.Radius, innerRing.NumSides, innerRing.Filled, innerRing.Thickness = center, half * 0.33, 36, false, 1
-    innerRing.Color, innerRing.Transparency, innerRing.Visible = GRAY, 0.12, true
+    innerRing.Color, innerRing.Transparency, innerRing.Visible = C.GRAY, 0.12, true
 
     local bd = ov("rdBd", "Circle", 2)
     bd.Position, bd.Radius, bd.NumSides, bd.Filled, bd.Thickness = center, half, 48, false, O.DragHUD and 2 or 1.5
@@ -6559,10 +6575,10 @@ local function updateRadarFrame()
 
     local lh = ov("rdH", "Line", 2)
     lh.From, lh.To = center - v2(half - 2, 0), center + v2(half - 2, 0)
-    lh.Color, lh.Thickness, lh.Transparency, lh.Visible = GRAY, 1, 0.16, true
+    lh.Color, lh.Thickness, lh.Transparency, lh.Visible = C.GRAY, 1, 0.16, true
     local lv = ov("rdV", "Line", 2)
     lv.From, lv.To = center - v2(0, half - 2), center + v2(0, half - 2)
-    lv.Color, lv.Thickness, lv.Transparency, lv.Visible = GRAY, 1, 0.16, true
+    lv.Color, lv.Thickness, lv.Transparency, lv.Visible = C.GRAY, 1, 0.16, true
 
     local s, c = sin(math.rad(38)) * half, cos(math.rad(38)) * half
     local c1 = ov("rdC1", "Line", 3)
@@ -6697,7 +6713,7 @@ end
 
 local function playProximitySound(targetRoot)
     local e = cfg().Proximity
-    local raw = SOUND_PRESETS[e.SoundPreset] or e.SoundId
+    local raw = C.SOUND_PRESETS[e.SoundPreset] or e.SoundId
     local soundId = normalizeSoundId(raw)
     if not soundId then return end
     if e.SpatialSound and isPartValid(targetRoot) then
@@ -6902,7 +6918,7 @@ local function updateLookingAlert()
         and string.format("СМОТРИТ: %s (%d ст)", utf8Trunc(nearest.name or "", 14), math.floor(nearest.dist or 0))
         or string.format("НА ВАС СМОТРЯТ: %d (ближ. %s)", count, utf8Trunc(nearest.name or "", 12))
     badge.OutlineColor = BLACK
-    GuiOcclude.setText(badge, Vector2.new(center.X, center.Y - radius - 24), badgeTxt, 14, FONTS[cfg().ESP.FontName] or 0, L.Color, pulse, true, true)
+    GuiOcclude.setText(badge, Vector2.new(center.X, center.Y - radius - 24), badgeTxt, 14, C.FONTS[cfg().ESP.FontName] or 0, L.Color, pulse, true, true)
 end
 
 local stepState = {}
@@ -7053,6 +7069,8 @@ local XH_VDIRS = { v2(-1, 0), v2(1, 0), v2(0, -1), v2(0, 1) }
 local HM_UDIRS = { v2(-1, -1).Unit, v2(1, -1).Unit, v2(-1, 1).Unit, v2(1, 1).Unit }
 local xhDynGap = 0
 local xhSpinAng = 0
+local function readHudTB(o) return o.TextBounds end
+local hudTbCache = {}
 
 local function rotV(vx, vy, cosA, sinA)
     return v2(vx * cosA - vy * sinA, vx * sinA + vy * cosA)
@@ -7422,7 +7440,7 @@ local function updateSpeedometer()
             ln.Color = sandeActive and cyanCol:Lerp(WHITE, segT * 0.25) or O.Accent:Lerp(cyanCol, segT * 0.85)
             ln.Thickness, ln.Transparency, ln.Visible = 2.4, 0.96, true
         else
-            ln.Color, ln.Thickness, ln.Transparency, ln.Visible = GRAY, 1.5, 0.22, true
+            ln.Color, ln.Thickness, ln.Transparency, ln.Visible = C.GRAY, 1.5, 0.22, true
         end
     end
 
@@ -7447,7 +7465,7 @@ local function updateSpeedometer()
 
     local lbl = ov("spTxt", "Text", 4)
     lbl.Text = string.format("%d st/s", floor(spd + 0.5))
-    lbl.Size, lbl.Font, lbl.Center, lbl.Outline = 13, (FONTS[cfg().ESP.FontName] or 0), true, true
+    lbl.Size, lbl.Font, lbl.Center, lbl.Outline = 13, (C.FONTS[cfg().ESP.FontName] or 0), true, true
     lbl.Color, lbl.OutlineColor = sandeActive and cyanCol or WHITE, BLACK
     lbl.Position, lbl.Transparency, lbl.Visible = v2(c.X, c.Y + radius + 6), 0.95, true
 end
@@ -7508,7 +7526,7 @@ local function updateWatermark()
     ticks.wm, ovState.wm = now, true
 
     if now - ticks.pool > C.POOL_STAT then
-        poolUsed, ticks.pool = poolCreated(), now
+        ticks.poolUsed, ticks.pool = poolCreated(), now
     end
     if now - lastPingPoll > 0.5 then
         lastPingPoll = now
@@ -7520,15 +7538,24 @@ local function updateWatermark()
 
     local pingPart = cachedPing > 0 and string.format("  |  %d ms", cachedPing) or ""
     local txt = string.format("glupost %s  |  %d fps%s  |  %d players  |  draw: %d  |  %s",
-        VERSION, floor(fps + 0.5), pingPart, #Players:GetPlayers(), poolUsed, os.date("%H:%M:%S"))
+        VERSION, floor(fps + 0.5), pingPart, #Players:GetPlayers(), ticks.poolUsed, os.date("%H:%M:%S"))
 
-    local hudFont = FONTS[cfg().ESP.FontName] or 0
+    local hudFont = C.FONTS[cfg().ESP.FontName] or 0
     local bg, bd, line, t = ov("wmBg", "Square", 1), ov("wmBd", "Square", 2), ov("wmLine", "Line", 3), ov("wmT", "Text", 4)
     t.Text, t.Size, t.Font, t.Outline, t.OutlineColor = txt, 14, hudFont, true, BLACK
     t.Color, t.Position, t.Transparency, t.Visible = WHITE, v2(18, 14), 1, true
 
-    local okb, bounds = pcall(function() return t.TextBounds end)
-    local boxW, boxH = ((okb and bounds and bounds.X > 0) and bounds.X or (#txt * 7.6)) + 18, 28
+    local wmW = hudTbCache.wmTxt == txt and hudTbCache.wmFont == hudFont and hudTbCache.wmW or nil
+    if not wmW then
+        local okb, bounds = pcall(readHudTB, t)
+        if okb and bounds and bounds.X > 0 then
+            wmW = bounds.X
+            hudTbCache.wmTxt, hudTbCache.wmFont, hudTbCache.wmW = txt, hudFont, wmW
+        else
+            wmW = #txt * 7.6
+        end
+    end
+    local boxW, boxH = wmW + 18, 28
 
     bg.Position, bg.Size, bg.Filled = v2(10, 8), v2(boxW, boxH), true
     bg.Color, bg.Transparency, bg.Visible = rgb(13, 14, 20), 0.82, true
@@ -7544,7 +7571,7 @@ local targetHudSmoothHP, targetHudTrailHP, targetHudLastPlr = 1, 1, nil
 
 local function updateTargetHUD(dt)
     local O, e = cfg().Overlay, cfg().ESP
-    local rd, cam = currentPriorityRd, workspace.CurrentCamera
+    local rd, cam = ticks.prioRd, workspace.CurrentCamera
     local hasRealTarget, hum, plr = false, nil, nil
     local hpCur, hpMax, alive, hasHP = 100, 100, false, false
     if cam and O.TargetHUD and rd and rd.parts then
@@ -7561,7 +7588,7 @@ local function updateTargetHUD(dt)
     end
     ovState.th = true
 
-    local hudFont = FONTS[e.FontName] or 0
+    local hudFont = C.FONTS[e.FontName] or 0
     local vp = cam.ViewportSize
     local w, h, x, y = 264, 84
     if O.TargetHUDX and O.TargetHUDX >= 0 and O.TargetHUDY and O.TargetHUDY >= 0 then
@@ -7622,15 +7649,25 @@ local function updateTargetHUD(dt)
 
     local visTxt = isVis and "ВИДЕН" or "ЗА СТЕНОЙ"
     local visLbl = ov("thVis", "Text", 4)
-    visLbl.Text, visLbl.Size, visLbl.Font, visLbl.Center, visLbl.Outline = visTxt, 12, hudFont, false, true
+    if visLbl.Text ~= visTxt then visLbl.Text = visTxt end
+    visLbl.Size, visLbl.Font, visLbl.Center, visLbl.Outline = 12, hudFont, false, true
     visLbl.Color = isVis and e.Colors.Visible or e.Colors.Occluded
-    local okVb, vBounds = pcall(function() return visLbl.TextBounds end)
-    local visW = (okVb and vBounds and vBounds.X > 0) and vBounds.X or (isVis and 42 or 68)
+    local visKey = tostring(hudFont) .. ":" .. visTxt
+    local visW = hudTbCache[visKey]
+    if not visW then
+        local okVb, vBounds = pcall(readHudTB, visLbl)
+        if okVb and vBounds and vBounds.X > 0 then
+            visW = vBounds.X
+            hudTbCache[visKey] = visW
+        else
+            visW = isVis and 42 or 68
+        end
+    end
     visLbl.Position, visLbl.Transparency, visLbl.Visible = v2(x + w - visW - 10, y + 9), 1, true
 
     local infoLbl = ov("thInfo", "Text", 4)
     infoLbl.Text, infoLbl.Size, infoLbl.Font, infoLbl.Center, infoLbl.Outline = string.format("%d ст%s  |  %s", distVal, hTag, toolName), 12, hudFont, false, true
-    infoLbl.Color, infoLbl.Position, infoLbl.Transparency, infoLbl.Visible = GRAY, v2(x + 10, y + 27), 0.9, true
+    infoLbl.Color, infoLbl.Position, infoLbl.Transparency, infoLbl.Visible = C.GRAY, v2(x + 10, y + 27), 0.9, true
 
     local barX, barY, barW, barH = x + 10, y + 50, w - 20, 9
     local hpBg = ov("thHpBg", "Square", 2)
@@ -7736,7 +7773,7 @@ local function updateKeybindsHUD()
         end
     end
 
-    local hudFont = FONTS[cfg().ESP.FontName] or 0
+    local hudFont = C.FONTS[cfg().ESP.FontName] or 0
     local cam = workspace.CurrentCamera
     local vp = cam and cam.ViewportSize or v2(1920, 1080)
     local w, h = 210, 26 + n * 18 + (n > 0 and 4 or 0)
@@ -7769,14 +7806,14 @@ local function updateKeybindsHUD()
         local ry = y + 25 + (i - 1) * 18
         local l = ov(KB_L[i], "Text", 4)
         l.Text, l.Size, l.Font, l.Center, l.Outline = kbLabels[i], 13, hudFont, false, true
-        l.Color, l.Position, l.Transparency, l.Visible = GRAY, v2(x + 8, ry), 1, true
+        l.Color, l.Position, l.Transparency, l.Visible = C.GRAY, v2(x + 8, ry), 1, true
 
         local v, tag = ov(KB_R[i], "Text", 4), kbTags[i]
         v.Text, v.Size, v.Font, v.Center, v.Outline = tag, 12, hudFont, false, true
         local cKey = tostring(hudFont) .. ":" .. tag
         local tw = kbWidthCache[cKey]
         if not tw then
-            local okb, bounds = pcall(function() return v.TextBounds end)
+            local okb, bounds = pcall(readHudTB, v)
             tw = (okb and bounds and bounds.X > 0) and floor(bounds.X + 0.5) or floor(#tag * 7.2 + 0.5)
             if okb and bounds and bounds.X > 0 then kbWidthCache[cKey] = tw end
         end
@@ -7905,13 +7942,13 @@ local function validatePlayers()
 
     local wantPriority = (espOn and e.PriorityTarget) or cfg().Overlay.TargetHUD or cfg().Hitmarker.Enabled or cfg().Hitmarker.KillEffect or cfg().Vignette.KillFlash
     if not wantPriority then
-        currentPriorityRd = nil
+        ticks.prioRd = nil
         for _, rd in pairs(renderData) do rd.priority = false end
         return
     end
 
     local cam = workspace.CurrentCamera
-    if not cam then currentPriorityRd = nil return end
+    if not cam then ticks.prioRd = nil return end
     local vp = cam.ViewportSize
     local center = vp / 2
     local best, bestScore = nil, -math.huge
@@ -7932,22 +7969,36 @@ local function validatePlayers()
             end
         end
     end
-    currentPriorityRd = best and renderData[best] or nil
+    ticks.prioRd = best and renderData[best] or nil
     for plr, rd in pairs(renderData) do rd.priority = (espOn and e.PriorityTarget and plr == best and rd.inEsp) end
 end
 
-local function dynamicBounds(cam, parts)
+local function dynamicBounds(cam, parts, dist)
     local xMin, yMin, xMax, yMax = math.huge, math.huge, -math.huge, -math.huge
     local validCorners = 0
-    for i = 1, #DYN_NAMES do
+    local nParts = (dist and dist > 260) and 6 or #DYN_NAMES
+    for i = 1, nParts do
         local p = parts[DYN_NAMES[i]]
         if isPartValid(p) then
             local cf, s = partCF(p), p.Size
-            local hx, hy, hz = s.X / 2, s.Y / 2, s.Z / 2
+            local pos = cf.Position
+            local rx = cf.RightVector * (s.X * 0.5)
+            local ry = cf.UpVector * (s.Y * 0.5)
+            local rz = cf.LookVector * (s.Z * 0.5)
+            local px, py, pz = pos.X, pos.Y, pos.Z
+            local rxx, rxy, rxz = rx.X, rx.Y, rx.Z
+            local ryx, ryy, ryz = ry.X, ry.Y, ry.Z
+            local rzx, rzy, rzz = rz.X, rz.Y, rz.Z
             for sx = -1, 1, 2 do
+                local ax = px + rxx * sx
+                local ay = py + rxy * sx
+                local az = pz + rxz * sx
                 for sy = -1, 1, 2 do
+                    local bx = ax + ryx * sy
+                    local by = ay + ryy * sy
+                    local bz = az + ryz * sy
                     for sz = -1, 1, 2 do
-                        local v = cam:WorldToViewportPoint(cf:PointToWorldSpace(Vector3.new(hx * sx, hy * sy, hz * sz)))
+                        local v = cam:WorldToViewportPoint(v3(bx + rzx * sz, by + rzy * sz, bz + rzz * sz))
                         if v.Z > 0.25 then
                             validCorners += 1
                             if v.X < xMin then xMin = v.X end
@@ -8028,8 +8079,8 @@ local function projectPlayers()
                             rd.headDotR = clamp(abs(a.Y - b.Y) / 2, 2, 24)
                         end
                     end
-                    if dyn and rd.onScreen and rd.distance <= 1200 then
-                        rd.dynL, rd.dynR, rd.dynT, rd.dynB = dynamicBounds(cam, parts)
+                    if dyn and rd.onScreen and rd.distance <= 700 then
+                        rd.dynL, rd.dynR, rd.dynT, rd.dynB = dynamicBounds(cam, parts, rd.distance)
                     end
                 else
                     rd.onScreen, rd.headScreen, rd.legScreen, rd.hrpScreen = false, nil, nil, nil
@@ -8083,10 +8134,10 @@ local function updateESP(dt)
     local espOn = cfg().ESP.Enabled
     local radarOn = cfg().Radar.Enabled
     local needPlayers = espOn or radarOn or cfg().Overlay.TargetHUD or cfg().Hitmarker.Enabled or cfg().Hitmarker.KillEffect or cfg().Vignette.KillFlash or cfg().LookingAlert.Enabled or cfg().FootstepRings.Enabled
-    useRCF = HAS_RCF and cfg().ESP.SmoothCF
+    C.useRCF = C.HAS_RCF and cfg().ESP.SmoothCF
 
     if not needPlayers then
-        ticks.esp, currentPriorityRd = false, nil
+        ticks.esp, ticks.prioRd = false, nil
         for _, d in pairs(playersData) do
             if not d._allHidden then
                 hideAll(d)
@@ -8104,9 +8155,11 @@ local function updateESP(dt)
     end
 
     local now = clock()
+    local didVal = false
     if now - ticks.val >= C.VALIDATE_INTERVAL then
         ticks.val = now
         validatePlayers()
+        didVal = true
     end
 
     if not espOn then
@@ -8129,7 +8182,10 @@ local function updateESP(dt)
     end
 
     projectPlayers()
-    updateChamsBudget()
+    if didVal or (now - (ticks.chams or 0)) >= 0.15 then
+        ticks.chams = now
+        updateChamsBudget()
+    end
 
     local doText = (now - ticks.txt >= C.TEXT_INTERVAL)
     if doText then ticks.txt = now end
@@ -8296,7 +8352,7 @@ local function drawObject(idx, pos, text, color, dist)
 
     local t = D.text
     local objTxt = O.ShowDistance and string.format("%s [%d]", text, math.floor(dist)) or text
-    GuiOcclude.setText(t, Vector2.new(math.floor(sp.X + 0.5), math.floor(sp.Y - e.TextSize - 2 + 0.5)), objTxt, e.TextSize, FONTS[e.FontName] or 0, color, 1, e.TextOutline, true)
+    GuiOcclude.setText(t, Vector2.new(math.floor(sp.X + 0.5), math.floor(sp.Y - e.TextSize - 2 + 0.5)), objTxt, e.TextSize, C.FONTS[e.FontName] or 0, color, 1, e.TextOutline, true)
 
     local l = D.line
     if O.ShowTracer then
@@ -8421,6 +8477,7 @@ local lastShaderMode, lastShaderInten, lastShaderSurf = nil, -1, nil
 local fpsState = {
     active = false,
     key = "",
+    scanTok = 0,
     descConn = nil,
     parts = {},
     fx = {},
@@ -8429,6 +8486,7 @@ local fpsState = {
 }
 
 local function restoreFPSBoost()
+    fpsState.scanTok = (fpsState.scanTok or 0) + 1
     if fpsState.descConn then safeDestroy(fpsState.descConn); fpsState.descConn = nil end
     for p, rec in pairs(fpsState.parts) do
         if p and p.Parent then
@@ -8531,12 +8589,25 @@ local function updateFPSBoost(Opt, cam)
             Lighting.EnvironmentDiffuseScale = 0
             Lighting.EnvironmentSpecularScale = 0
         end
-        for _, inst in ipairs(workspace:GetDescendants()) do
-            applyFPSInst(inst, lvlIdx, Opt, cam)
-        end
+        fpsState.scanTok = (fpsState.scanTok or 0) + 1
+        local scanTok = fpsState.scanTok
+        local snapOpt = {
+            DisableParticles = Opt.DisableParticles,
+            DisableDecals = Opt.DisableDecals,
+            DisableShadows = Opt.DisableShadows,
+            SimplifyMaterials = Opt.SimplifyMaterials,
+        }
         fpsState.descConn = workspace.DescendantAdded:Connect(function(inst)
             if isUnloaded or not fpsState.active then return end
-            applyFPSInst(inst, lvlIdx, Opt, workspace.CurrentCamera)
+            applyFPSInst(inst, lvlIdx, cfg().Optimization or snapOpt, workspace.CurrentCamera)
+        end)
+        task.spawn(function()
+            local list = workspace:GetDescendants()
+            for i = 1, #list do
+                if isUnloaded or not fpsState.active or fpsState.scanTok ~= scanTok then return end
+                applyFPSInst(list[i], lvlIdx, snapOpt, workspace.CurrentCamera)
+                if i % 2500 == 0 then task.wait() end
+            end
         end)
     else
         if Opt.DisableShadows and Lighting.GlobalShadows then
@@ -9025,6 +9096,7 @@ local function applyShaderToPart(p, targetRefl, forceSmooth)
 end
 
 local function restoreShaderParts()
+    worldOrig.shaderScanTok = (worldOrig.shaderScanTok or 0) + 1
     if shaderDescConn then safeDestroy(shaderDescConn) shaderDescConn = nil end
     for p, orig in pairs(shaderParts) do
         if p and p.Parent then
@@ -9126,14 +9198,8 @@ local function updateShaders(W, cam)
         local targetRefl = clamp(def.reflBase + def.reflScale * inten, 0.04, 0.92)
         if not shaderScanned then
             shaderScanned = true
-            local count = 0
-            for _, inst in ipairs(workspace:GetDescendants()) do
-                if isShaderPartEligible(inst, cam) then
-                    applyShaderToPart(inst, targetRefl, def.forceSmooth)
-                    count += 1
-                    if count >= 4500 then break end
-                end
-            end
+            worldOrig.shaderScanTok = (worldOrig.shaderScanTok or 0) + 1
+            local scanTok = worldOrig.shaderScanTok
             shaderDescConn = workspace.DescendantAdded:Connect(function(inst)
                 if not inst:IsA("BasePart") or inst:IsA("Terrain") then return end
                 task.defer(function()
@@ -9145,6 +9211,25 @@ local function updateShaders(W, cam)
                         applyShaderToPart(inst, clamp(d.reflBase + d.reflScale * it, 0.04, 0.92), d.forceSmooth)
                     end
                 end)
+            end)
+            task.spawn(function()
+                local list = workspace:GetDescendants()
+                local count = 0
+                for i = 1, #list do
+                    if isUnloaded or not shaderScanned or worldOrig.shaderScanTok ~= scanTok then return end
+                    local inst = list[i]
+                    local curW = cfg().World
+                    if not (curW.Shaders and curW.ShaderSurfaces) then return end
+                    local curDef = SHADER_DEFS[curW.ShaderMode] or def
+                    local curInt = clamp(curW.ShaderIntensity or 0.72, 0.1, 1.0)
+                    local curRefl = clamp(curDef.reflBase + curDef.reflScale * curInt, 0.04, 0.92)
+                    if isShaderPartEligible(inst, workspace.CurrentCamera) then
+                        applyShaderToPart(inst, curRefl, curDef.forceSmooth)
+                        count += 1
+                        if count >= 4500 then break end
+                    end
+                    if i % 2500 == 0 then task.wait() end
+                end
             end)
             lastShaderMode, lastShaderInten, lastShaderSurf = W.ShaderMode, inten, true
         elseif lastShaderMode ~= W.ShaderMode or abs((lastShaderInten or -1) - inten) > 0.02 or lastShaderSurf ~= true then
@@ -9165,7 +9250,7 @@ end
 local function update(dt)
     local W = cfg().World
     local cam = workspace.CurrentCamera
-    local preset = WORLD_PRESETS[W.Preset]
+    local preset = C.WORLD_PRESETS[W.Preset]
     local fbOn = (W.Fullbright == true)
     local fbLvl = clamp(W.FullbrightLevel or 2.0, 1.0, 4.0)
 
@@ -9770,6 +9855,25 @@ local Aimbot = (function()
     local rapidLastMult = nil
 
     local rapidLastGcAt = 0
+    local rapidPerf = {
+        char = nil,
+        tool = nil,
+        hadQuickTool = false,
+        vmSig = "",
+        scanAt = 0,
+        foundChar = nil,
+        foundTool = nil,
+        hadFoundTool = false,
+        findAt = 0,
+        animAt = 0,
+        animChar = nil,
+        animTool = nil,
+        anims = nil,
+        animsChar = nil,
+        animsTool = nil,
+        animsSig = "",
+        animsAt = 0,
+    }
 
     local function getRapidApi()
         local g = getgenv_()
@@ -10793,64 +10897,81 @@ local Aimbot = (function()
         return false
     end
 
-    local function boostRapidAnims(char, tool, mult, rapidOn, fastRelMult, noEquipOn)
-        local animators = {}
-        local seenAnim = {}
-        local function addAnimator(a)
-            if a and not seenAnim[a] then
-                seenAnim[a] = true
-                animators[#animators + 1] = a
-            end
-        end
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum then addAnimator(hum:FindFirstChildOfClass("Animator") or hum) end
-        if tool then
-            for _, d in ipairs(tool:GetDescendants()) do
-                if d:IsA("Animator") or d:IsA("AnimationController") then addAnimator(d) end
-            end
-        end
+    local function getAnimTracksSafe(a) return a:GetPlayingAnimationTracks() end
+    local function adjAnimSpeedSafe(tr, spd) tr:AdjustSpeed(spd) end
+
+    local function boostRapidAnims(char, tool, mult, rapidOn, fastRelMult, noEquipOn, now, vmSig)
         local cam = workspace.CurrentCamera
-        if cam then
-            for _, ch in ipairs(cam:GetChildren()) do
-                if ch:IsA("Model") and (ch == tool or isWeaponModelCandidate(ch)) then
-                    for _, d in ipairs(ch:GetDescendants()) do
-                        if d:IsA("Animator") or d:IsA("AnimationController") then addAnimator(d) end
+        local animators = rapidPerf.anims
+        if (not animators) or rapidPerf.animsChar ~= char or rapidPerf.animsTool ~= tool or rapidPerf.animsSig ~= vmSig or (now - rapidPerf.animsAt) >= 0.45 then
+            animators = {}
+            local seenAnim = {}
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum then
+                local ha = hum:FindFirstChildOfClass("Animator") or hum
+                if ha and not seenAnim[ha] then seenAnim[ha] = true; animators[#animators + 1] = ha end
+            end
+            if tool then
+                for _, d in ipairs(tool:GetDescendants()) do
+                    if (d:IsA("Animator") or d:IsA("AnimationController")) and not seenAnim[d] then
+                        seenAnim[d] = true
+                        animators[#animators + 1] = d
                     end
                 end
             end
+            if cam then
+                for _, ch in ipairs(cam:GetChildren()) do
+                    if ch:IsA("Model") and (ch == tool or isWeaponModelCandidate(ch)) then
+                        for _, d in ipairs(ch:GetDescendants()) do
+                            if (d:IsA("Animator") or d:IsA("AnimationController")) and not seenAnim[d] then
+                                seenAnim[d] = true
+                                animators[#animators + 1] = d
+                            end
+                        end
+                    end
+                end
+            end
+            rapidPerf.anims = animators
+            rapidPerf.animsChar = char
+            rapidPerf.animsTool = tool
+            rapidPerf.animsSig = vmSig
+            rapidPerf.animsAt = now
         end
         for ai = 1, #animators do
-            local okT, tracks = pcall(function() return animators[ai]:GetPlayingAnimationTracks() end)
-            if okT and type(tracks) == "table" then
-                for i = 1, #tracks do
-                    local tr = tracks[i]
-                    local anim = tr and tr.Animation
-                    if anim then
-                        local ln = string.lower(anim.Name or "")
-                        if fastRelMult and fastRelMult > 1 and ln:find("reload", 1, true) then
-                            if tr.Speed < fastRelMult * 0.9 then
-                                pcall(function() tr:AdjustSpeed(fastRelMult) end)
-                            end
-                        elseif noEquipOn and (ln:find("equip", 1, true) or ln:find("draw", 1, true) or ln:find("deploy", 1, true) or ln:find("aim", 1, true)) then
-                            if tr.Speed < 5.5 then
-                                pcall(function() tr:AdjustSpeed(6) end)
-                            end
-                        elseif rapidOn then
-                            local isBlocked = ln:find("idle", 1, true) or ln:find("walk", 1, true)
-                                or ln:find("run", 1, true) or ln:find("jump", 1, true)
-                                or ln:find("fall", 1, true) or ln:find("reload", 1, true)
-                                or ln:find("equip", 1, true) or ln:find("holster", 1, true)
-                                or ln:find("inspect", 1, true) or ln:find("aim", 1, true)
-                            local isWeaponAnim = (not isBlocked) and (
-                                (tool and anim:IsDescendantOf(tool))
-                                or (cam and anim:IsDescendantOf(cam))
-                                or ln:find("fire", 1, true) or ln:find("shoot", 1, true) or ln:find("attack", 1, true)
-                                or ln:find("swing", 1, true) or ln:find("slash", 1, true) or ln:find("punch", 1, true)
-                                or ln:find("strike", 1, true) or ln:find("bolt", 1, true) or ln:find("pump", 1, true)
-                                or ln:find("cock", 1, true) or ln:find("shot", 1, true) or ln:find("recoil", 1, true)
-                            )
-                            if isWeaponAnim and tr.Speed < mult * 0.9 then
-                                pcall(function() tr:AdjustSpeed(mult) end)
+            local animObj = animators[ai]
+            if animObj and animObj.Parent then
+                local okT, tracks = pcall(getAnimTracksSafe, animObj)
+                if okT and type(tracks) == "table" then
+                    for i = 1, #tracks do
+                        local tr = tracks[i]
+                        local anim = tr and tr.Animation
+                        if anim then
+                            local ln = string.lower(anim.Name or "")
+                            if fastRelMult and fastRelMult > 1 and ln:find("reload", 1, true) then
+                                if tr.Speed < fastRelMult * 0.9 then
+                                    pcall(adjAnimSpeedSafe, tr, fastRelMult)
+                                end
+                            elseif noEquipOn and (ln:find("equip", 1, true) or ln:find("draw", 1, true) or ln:find("deploy", 1, true) or ln:find("aim", 1, true)) then
+                                if tr.Speed < 5.5 then
+                                    pcall(adjAnimSpeedSafe, tr, 6)
+                                end
+                            elseif rapidOn then
+                                local isBlocked = ln:find("idle", 1, true) or ln:find("walk", 1, true)
+                                    or ln:find("run", 1, true) or ln:find("jump", 1, true)
+                                    or ln:find("fall", 1, true) or ln:find("reload", 1, true)
+                                    or ln:find("equip", 1, true) or ln:find("holster", 1, true)
+                                    or ln:find("inspect", 1, true) or ln:find("aim", 1, true)
+                                local isWeaponAnim = (not isBlocked) and (
+                                    (tool and anim:IsDescendantOf(tool))
+                                    or (cam and anim:IsDescendantOf(cam))
+                                    or ln:find("fire", 1, true) or ln:find("shoot", 1, true) or ln:find("attack", 1, true)
+                                    or ln:find("swing", 1, true) or ln:find("slash", 1, true) or ln:find("punch", 1, true)
+                                    or ln:find("strike", 1, true) or ln:find("bolt", 1, true) or ln:find("pump", 1, true)
+                                    or ln:find("cock", 1, true) or ln:find("shot", 1, true) or ln:find("recoil", 1, true)
+                                )
+                                if isWeaponAnim and tr.Speed < mult * 0.9 then
+                                    pcall(adjAnimSpeedSafe, tr, mult)
+                                end
                             end
                         end
                     end
@@ -10862,38 +10983,57 @@ local Aimbot = (function()
     local function findEquippedWeaponKey(char)
         if char then
             local tool = char:FindFirstChildOfClass("Tool")
-            if tool then return tool end
+            if tool then
+                rapidPerf.foundChar, rapidPerf.foundTool, rapidPerf.hadFoundTool = char, tool, true
+                return tool
+            end
             for _, ch in ipairs(char:GetChildren()) do
                 if ch:IsA("Folder") then
                     local t = ch:FindFirstChildOfClass("Tool")
-                    if t then return t end
+                    if t then
+                        rapidPerf.foundChar, rapidPerf.foundTool, rapidPerf.hadFoundTool = char, t, true
+                        return t
+                    end
                 end
             end
         end
+        local nowF = clock()
+        if rapidPerf.foundChar == char and (not rapidPerf.hadFoundTool) and (nowF - rapidPerf.findAt) < 0.14
+            and (rapidPerf.foundTool == nil or rapidPerf.foundTool.Parent ~= nil) then
+            return rapidPerf.foundTool
+        end
+        rapidPerf.hadFoundTool = false
+        local found = nil
         local cam = workspace.CurrentCamera
         if cam then
             for _, ch in ipairs(cam:GetChildren()) do
                 if isWeaponModelCandidate(ch) then
-                    return ch
+                    found = ch
+                    break
                 end
             end
         end
-        for _, vmFolderName in ipairs({ "ViewModels", "Viewmodels", "FirstPerson" }) do
-            local vmFolder = workspace:FindFirstChild(vmFolderName)
-            if vmFolder then
-                for _, ch in ipairs(vmFolder:GetChildren()) do
-                    if isWeaponModelCandidate(ch) then return ch end
+        if not found then
+            for _, vmFolderName in ipairs({ "ViewModels", "Viewmodels", "FirstPerson" }) do
+                local vmFolder = workspace:FindFirstChild(vmFolderName)
+                if vmFolder then
+                    for _, ch in ipairs(vmFolder:GetChildren()) do
+                        if isWeaponModelCandidate(ch) then found = ch; break end
+                    end
                 end
+                if found then break end
             end
         end
-        if char then
+        if not found and char then
             for _, ch in ipairs(char:GetChildren()) do
                 if ch:IsA("Model") and not ch:IsA("Accessory") and isWeaponModelCandidate(ch) then
-                    return ch
+                    found = ch
+                    break
                 end
             end
         end
-        return nil
+        rapidPerf.foundChar, rapidPerf.foundTool, rapidPerf.findAt = char, found, nowF
+        return found
     end
 
     local function isWeaponControllerName(sn)
@@ -11000,6 +11140,16 @@ local Aimbot = (function()
     end
 
     local function restoreRapidTools()
+        rapidPerf.tool = nil
+        rapidPerf.hadQuickTool = false
+        rapidPerf.vmSig = ""
+        rapidPerf.scanAt = 0
+        rapidPerf.foundTool = nil
+        rapidPerf.hadFoundTool = false
+        rapidPerf.findAt = 0
+        rapidPerf.animAt = 0
+        rapidPerf.anims = nil
+        rapidPerf.animsAt = 0
         if next(rapidPatched) == nil then
             rapidLastMult = nil
             return
@@ -11044,6 +11194,7 @@ local Aimbot = (function()
         local bspeedMult = clamp((W and W.BulletSpeedMult) or 3.0, 1.5, 10.0)
         local bdropOn = (W and W.NoBulletDrop == true) or false
 
+        local cam = workspace.CurrentCamera
         local tool = findEquippedWeaponKey(char)
         local isFallbackChar = false
         if not tool then
@@ -11054,8 +11205,14 @@ local Aimbot = (function()
                 return
             end
         end
-        local cam = workspace.CurrentCamera
-        local vmSig = buildViewModelSig(char, cam)
+        local vmSig = rapidPerf.vmSig
+        if rapidPerf.char ~= char or rapidPerf.tool ~= tool or (now - rapidPerf.scanAt) >= 0.16 then
+            vmSig = buildViewModelSig(char, cam)
+            rapidPerf.char = char
+            rapidPerf.tool = tool
+            rapidPerf.vmSig = vmSig
+            rapidPerf.scanAt = now
+        end
         local entry = rapidPatched[tool]
         if entry and (isFallbackChar or (tool:IsA("Model") and not tool:IsA("Tool"))) and entry.vmSig ~= nil and entry.vmSig ~= vmSig then
             restoreRapidTools()
@@ -11066,8 +11223,11 @@ local Aimbot = (function()
         if not isFallbackChar then
             local wantRapidAnim = rapidOn and A.SilentRapidAnim ~= false
             local fastRelMult = fastReloadOn and (instantReload and 12 or reloadMult) or ((infAmmoOn and noReloadOn) and 10 or 0)
-            if wantRapidAnim or fastRelMult > 1 or noEquipOn then
-                boostRapidAnims(char, tool, mult, wantRapidAnim, fastRelMult, noEquipOn)
+            if (wantRapidAnim or fastRelMult > 1 or noEquipOn) and (rapidPerf.animTool ~= tool or rapidPerf.animChar ~= char or (now - rapidPerf.animAt) >= 0.06) then
+                rapidPerf.animAt = now
+                rapidPerf.animTool = tool
+                rapidPerf.animChar = char
+                boostRapidAnims(char, tool, mult, wantRapidAnim, fastRelMult, noEquipOn, now, vmSig)
             end
         end
         local deepOn = (rapidOn and A.SilentRapidDeepScan ~= false)
@@ -11075,12 +11235,11 @@ local Aimbot = (function()
             or (spreadOn and W.NoSpreadDeep ~= false)
             or (infAmmoOn and W.InfAmmoDeep ~= false)
             or fastReloadOn or noEquipOn or rangeOn or bspeedOn or bdropOn
-        local stateKey = table.concat({
-            tostring(rapidOn), tostring(mult), tostring(recoilKeep), tostring(spreadKeep),
-            tostring(infAmmoOn), tostring(noReloadOn), tostring(fastReloadOn), tostring(reloadMult),
-            tostring(instantReload), tostring(noEquipOn), tostring(rangeOn), tostring(rangeMult),
-            tostring(bspeedOn), tostring(bspeedMult), tostring(bdropOn)
-        }, ":")
+        local stateKey = string.format("%s:%.3f:%.3f:%.3f:%s:%s:%s:%.2f:%s:%s:%s:%.2f:%s:%.2f:%s",
+            rapidOn and "1" or "0", mult, recoilKeep, spreadKeep,
+            infAmmoOn and "1" or "0", noReloadOn and "1" or "0", fastReloadOn and "1" or "0", reloadMult,
+            instantReload and "1" or "0", noEquipOn and "1" or "0", rangeOn and "1" or "0", rangeMult,
+            bspeedOn and "1" or "0", bspeedMult, bdropOn and "1" or "0")
         local retryContainers = (entry ~= nil and infAmmoOn and (not entry.hasAmmo) and (now - (entry.lastAmmoRetry or 0)) >= 1.5)
         local emptyDeepRetry = (entry ~= nil and deepOn and entry.deepDone and (entry.deepTries or 1) < 3
             and next(entry.values) == nil and next(entry.attrs) == nil and next(entry.modules) == nil
@@ -11308,9 +11467,9 @@ local Aimbot = (function()
             rapidLastPoll = now
         else
             local isShootingNow = (visState.m1Down or visState.autoHeldM1 or (now - visState.lastShotAt) <= 0.28)
-            local pollRate = ((infAmmoOn or recoilOn or spreadOn) and isShootingNow) and 0
+            local pollRate = ((infAmmoOn or recoilOn or spreadOn) and isShootingNow) and 0.03
                 or (infAmmoOn and 0.12)
-                or (fastReloadOn and isShootingNow and 0.02)
+                or (fastReloadOn and isShootingNow and 0.03)
                 or 0.25
             if rapidLastMult ~= stateKey or (now - rapidLastPoll) >= pollRate then
                 applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn)
@@ -11782,9 +11941,9 @@ local Aimbot = (function()
                 end
             elseif origFindRayIgnore then
                 for _ = 1, 4 do
-                    rawRayDepth += 1
+                    ticks.rawRayDepth += 1
                     local okF, hitF = pcall(origFindRayIgnore, workspace, Ray.new(segOrigin, segDelta), visIgnore, false, true)
-                    rawRayDepth -= 1
+                    ticks.rawRayDepth -= 1
                     if not (okF and hitF) then break end
                     if hitF:IsDescendantOf(char) then return true end
                     if hitF:IsA("Terrain") then return false end
@@ -12047,18 +12206,20 @@ local Aimbot = (function()
         local pMode = A._priorityMode
         local best, bestDist, bestOffset = nil, math.huge, nil
 
-        local function evalScore(char, part, dist2D)
+        local function evalScore(char, part, dist2D, off)
             if not pMode or pMode == "Прицел (FOV)" then
                 return dist2D
             elseif pMode == "Дистанция (3D)" then
-                return (partPos(part) - camPos).Magnitude
+                local aimPos = off and part.CFrame:PointToWorldSpace(off) or partPos(part)
+                return (aimPos - camPos).Magnitude
             elseif pMode == "Минимум HP" then
                 local hum = char:FindFirstChildOfClass("Humanoid")
                 local hp = Module.getHealth(char, hum)
                 return (hp or 100) + dist2D * 0.005
             elseif pMode == "Видимый + Близко" then
-                local d3 = (partPos(part) - camPos).Magnitude
-                local vis = isAimVisible(cam, char, part, A)
+                local aimPos = off and part.CFrame:PointToWorldSpace(off) or partPos(part)
+                local d3 = (aimPos - camPos).Magnitude
+                local vis = A.WallCheck and true or isSegmentVisibleToChar(camPos, aimPos, char, cfg().ESP.SmartVisCheck)
                 return vis and d3 or (50000 + d3)
             end
             return dist2D
@@ -12071,7 +12232,7 @@ local Aimbot = (function()
             if char then
                 local part, dist2D, _, off = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
                 if part then
-                    local sc = evalScore(char, part, dist2D)
+                    local sc = evalScore(char, part, dist2D, off)
                     if sc < bestDist then
                         best, bestDist, bestOffset = part, sc, off
                     end
@@ -12084,7 +12245,7 @@ local Aimbot = (function()
                 if char then
                     local part, dist2D, _, off = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
                     if part then
-                        local sc = evalScore(char, part, dist2D)
+                        local sc = evalScore(char, part, dist2D, off)
                         if sc < bestDist then
                             best, bestDist, bestOffset = part, sc, off
                         end
@@ -12774,7 +12935,7 @@ local Aimbot = (function()
                 local infoStr = string.format("[%s] %s | %d ст%s", tagMode, dispName, distSt, hpStr)
                 if not visState.tgtLbl then visState.tgtLbl = newDraw("Text", 11) end
                 GuiOcclude.setText(visState.tgtLbl, v2(floor(scr.X + 0.5), floor(scr.Y + rad + 7)),
-                    infoStr, 13, FONTS[cfg().ESP.FontName] or 0, tCol:Lerp(WHITE, 0.55), 0.95, true, true)
+                    infoStr, 13, C.FONTS[cfg().ESP.FontName] or 0, tCol:Lerp(WHITE, 0.55), 0.95, true, true)
             elseif visState.tgtLbl then
                 visState.tgtLbl.Visible = false
             end
@@ -13137,7 +13298,8 @@ local Aimbot = (function()
                 local rayLen = min(14990, max(dir.Magnitude, targetDist - startOff + 16))
                 if ncMethod and setNCM then setNCM(ncMethod) end
                 local res = (params ~= nil) and castFn(ws, castOrigin, u * rayLen, params) or castFn(ws, castOrigin, u * rayLen)
-                if res == nil and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
+                local hitTarget = res ~= nil and res.Instance ~= nil and (res.Instance == tPart or (targetChar ~= nil and res.Instance:IsDescendantOf(targetChar)))
+                if (not hitTarget) and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
                     local d2 = rawPos - origin
                     local dist2 = d2.Magnitude
                     local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
@@ -13146,7 +13308,10 @@ local Aimbot = (function()
                     local len2 = min(14990, max(dir.Magnitude, dist2 - off2 + 16))
                     if ncMethod and setNCM then setNCM(ncMethod) end
                     local res2 = (params ~= nil) and castFn(ws, orig2, u2 * len2, params) or castFn(ws, orig2, u2 * len2)
-                    if res2 ~= nil then res = res2 end
+                    local hitTarget2 = res2 ~= nil and res2.Instance ~= nil and (res2.Instance == tPart or (targetChar ~= nil and res2.Instance:IsDescendantOf(targetChar)))
+                    if hitTarget2 or (res == nil and res2 ~= nil) then
+                        res = res2
+                    end
                 end
                 return res, true
             end
@@ -13174,6 +13339,12 @@ local Aimbot = (function()
                 if typeof(params) == "RaycastParams" and origWsRaycast then
                     hit = origWsRaycast(ws, vpRay.Origin, refDir * traceDist, params)
                 elseif origWsRaycast then
+                    tclear(visIgnore)
+                    visIgnore[1] = cam
+                    if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
+                    local myCustom = LP and getChar(LP)
+                    if myCustom and myCustom ~= (LP and LP.Character) then visIgnore[#visIgnore + 1] = myCustom end
+                    visParams.FilterDescendantsInstances = visIgnore
                     hit = origWsRaycast(ws, vpRay.Origin, refDir * traceDist, visParams)
                 end
                 local aimPt = hit and hit.Position or (vpRay.Origin + refDir * traceDist)
@@ -13187,7 +13358,7 @@ local Aimbot = (function()
         end
 
         local wsRaycastProxy = newCC(function(ws, origin, dir, params, ...)
-            if not silentState.dead and not silentState.inHook and rawRayDepth == 0
+            if not silentState.dead and not silentState.inHook and ticks.rawRayDepth == 0
                 and rawequal(ws, workspace) and not (chkCaller and chkCaller()) then
                 if silentState.active then
                     local A = Profile and Profile.Aimbot
@@ -13207,7 +13378,7 @@ local Aimbot = (function()
 
         local function makeFindRayProxy(origFn)
             return newCC(function(ws, ray, a2, a3, a4, ...)
-                if not silentState.dead and not silentState.inHook and rawRayDepth == 0
+                if not silentState.dead and not silentState.inHook and ticks.rawRayDepth == 0
                     and rawequal(ws, workspace) and typeof(ray) == "Ray" and not (chkCaller and chkCaller()) then
                     if silentState.active then
                         local A = Profile and Profile.Aimbot
@@ -13248,14 +13419,16 @@ local Aimbot = (function()
                                     local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
                                     local newRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
                                     local hp, hpos, hn, hm = origFn(ws, newRay, a2, a3, a4, ...)
-                                    if not hp and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
+                                    local hitTarget = hp ~= nil and (hp == tPart or (targetChar ~= nil and hp:IsDescendantOf(targetChar)))
+                                    if (not hitTarget) and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
                                         local d2 = rawPos - ray.Origin
                                         local dist2 = d2.Magnitude
                                         local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
                                         local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
                                         local snapRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
                                         local hp2, hpos2, hn2, hm2 = origFn(ws, snapRay, a2, a3, a4, ...)
-                                        if hp2 then
+                                        local hitTarget2 = hp2 ~= nil and (hp2 == tPart or (targetChar ~= nil and hp2:IsDescendantOf(targetChar)))
+                                        if hitTarget2 or (hp == nil and hp2 ~= nil) then
                                             return hp2, hpos2, hn2, hm2
                                         end
                                     end
@@ -13280,7 +13453,7 @@ local Aimbot = (function()
         local function makeNamecallWrapper(getOld)
             return newCC(function(self, ...)
                 local oldNC = getOld()
-                if silentState.dead or silentState.inHook or rawRayDepth > 0 or visState.checkingPhysM1 or (chkCaller and chkCaller()) then
+                if silentState.dead or silentState.inHook or ticks.rawRayDepth > 0 or visState.checkingPhysM1 or (chkCaller and chkCaller()) then
                     return oldNC(self, ...)
                 end
                 local m = getNCM and getNCM() or ""
@@ -13397,7 +13570,8 @@ local Aimbot = (function()
                                 else
                                     hp, hpos, hn, hm = oldNC(self, newRay)
                                 end
-                                if not hp and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
+                                if not (hp ~= nil and (hp == tPart or (targetChar ~= nil and hp:IsDescendantOf(targetChar))))
+                                    and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
                                     local d2 = rawPos - ray.Origin
                                     local dist2 = d2.Magnitude
                                     local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
@@ -13414,7 +13588,8 @@ local Aimbot = (function()
                                     else
                                         hp2, hpos2, hn2, hm2 = oldNC(self, snapRay)
                                     end
-                                    if hp2 then
+                                    local hitTarget2 = hp2 ~= nil and (hp2 == tPart or (targetChar ~= nil and hp2:IsDescendantOf(targetChar)))
+                                    if hitTarget2 or (hp == nil and hp2 ~= nil) then
                                         return hp2, hpos2, hn2, hm2
                                     end
                                 end
@@ -13447,7 +13622,7 @@ local Aimbot = (function()
         local function makeIndexWrapper(getOld)
             return newCC(function(self, key)
                 local oldIdx = getOld()
-                if silentState.dead or silentState.inHook or ((not silentState.active) and (not silentState.spreadRays)) or rawRayDepth > 0 or (chkCaller and chkCaller()) then
+                if silentState.dead or silentState.inHook or ((not silentState.active) and (not silentState.spreadRays)) or ticks.rawRayDepth > 0 or (chkCaller and chkCaller()) then
                     return oldIdx(self, key)
                 end
                 if silentState.active and silentState.mouse ~= nil and rawequal(self, silentState.mouse) then
@@ -13794,7 +13969,7 @@ local Aimbot = (function()
                 RunService:BindToRenderStep("GlupostAntiRecoil", Enum.RenderPriority.Last.Value + 50, applyCamAntiRecoil)
             end)
             visState.recoilBindActive = ok
-            if not visState.recoilRsConn then
+            if not ok and not visState.recoilRsConn then
                 visState.recoilRsConn = RunService.RenderStepped:Connect(applyCamAntiRecoil)
             end
         elseif not wantBind and (visState.recoilBindActive or visState.recoilRsConn) then
@@ -14331,6 +14506,7 @@ local Aimbot = (function()
         silentState.spreadRays = false
         silentState.target = nil
         silentState.targetChar = nil
+        silentState.aimLocalOffset = nil
         releaseAutoM1(nil)
         visState.m1Down = false
         visState.pendingManualBurst = false
@@ -16893,7 +17069,7 @@ local Combat = (function()
     local spoofSavedCF, spoofRoot = nil, nil
     local savedNeck, savedNeckC0 = nil, nil
     local currentStrafeCF, desyncTargetCF = nil, nil
-    local strafeTime, voidTimer, voidPhase = 0, 0, false
+    local strafeTime, voidTimer, strafeVoidTimer, voidPhase = 0, 0, 0, false
     local autoVoidUntil, lastSelfHealth = 0, nil
     local lastMeleeAct = 0
     local ghostSlots = {}
@@ -16902,11 +17078,28 @@ local Combat = (function()
     local spinAngle = 0
     local savedAutoRotate, autoRotateHum = nil, nil
     local spectateTargetName = nil
+    local peekRayParams = RaycastParams.new()
+    local peekBackParams = RaycastParams.new()
+    local peekIgnore = {}
     local hvhState = {
         peekOrigin = nil,
+        peekOutCF = nil,
+        peekPhase = "idle",
         peekReturnAt = 0,
+        peekCooldownUntil = 0,
         peekLastShot = 0,
+        peekTargetChar = nil,
+        peekKillArmed = false,
         peekRing = {},
+        previewPeekCF = nil,
+        previewAt = 0,
+        previewPos = nil,
+        previewCamLook = nil,
+        lastHbScanAt = 0,
+        lastHbSig = "",
+        hbWantSet = {},
+        hbPartsList = {},
+        lastClosePickAt = 0,
         fakeLagCF = nil,
         fakeLagAt = 0,
         activeLagCF = nil,
@@ -17070,9 +17263,147 @@ local Combat = (function()
         table.clear(hvhState.peekRing)
     end
 
-    local function syncPeekRing(cam, C)
-        local originCF = hvhState.peekOrigin
-        if not (C.AutoPeek and (C.AutoPeekVis ~= false) and originCF and cam) then
+    local function raycastSolidWall(startPos, vec, char)
+        tclear(peekIgnore)
+        if char then peekIgnore[1] = char end
+        local cam = workspace.CurrentCamera
+        if cam then peekIgnore[#peekIgnore + 1] = cam end
+
+        local totalLen = vec.Magnitude
+        if totalLen < 0.05 then return nil end
+        local u = vec / totalLen
+        local curPos = startPos
+        local rem = totalLen
+
+        for _ = 1, 8 do
+            peekRayParams.FilterType = Enum.RaycastFilterType.Exclude
+            peekRayParams.FilterDescendantsInstances = peekIgnore
+            peekRayParams.IgnoreWater = true
+            local hit = workspace:Raycast(curPos, u * rem, peekRayParams)
+            if not hit then return nil end
+            local inst = hit.Instance
+            local isCharPart = false
+            if inst then
+                local mdl = inst:FindFirstAncestorOfClass("Model")
+                if mdl and mdl ~= workspace and mdl:FindFirstChildOfClass("Humanoid") then
+                    isCharPart = true
+                    peekIgnore[#peekIgnore + 1] = mdl
+                end
+            end
+            if (not isCharPart) and inst and inst.CanCollide then
+                return hit
+            end
+            if inst and not isCharPart then
+                peekIgnore[#peekIgnore + 1] = inst
+            end
+            local adv = (hit.Position - curPos).Magnitude + 0.05
+            rem -= adv
+            if rem <= 0.1 then return nil end
+            curPos = hit.Position + u * 0.05
+        end
+        return nil
+    end
+
+    local function findPartExit(inst, enterPos, dir, maxThick)
+        if not inst then return nil end
+        peekBackParams.FilterType = Enum.RaycastFilterType.Include
+        peekBackParams.FilterDescendantsInstances = { inst }
+        peekBackParams.IgnoreWater = true
+        return workspace:Raycast(enterPos + dir * maxThick, -dir * maxThick, peekBackParams)
+    end
+
+    local function computeWallPeekCF(char, root, cam, C)
+        if not root then return nil end
+        local dir = nil
+        if cam then
+            local lv = cam.CFrame.LookVector
+            local flat = v3(lv.X, 0, lv.Z)
+            if flat.Magnitude > 0.05 then dir = flat.Unit end
+        end
+        if not dir then
+            local rl = root.CFrame.LookVector
+            local flatR = v3(rl.X, 0, rl.Z)
+            dir = (flatR.Magnitude > 0.05) and flatR.Unit or v3(0, 0, -1)
+        end
+
+        local origin = root.Position
+        local stepDist = clamp(C.AutoPeekDist or 10, 4, 30)
+        local wallDetectDist = min(stepDist, 14)
+        local hitWall = raycastSolidWall(origin, dir * stepDist, char)
+        local outPos = nil
+
+        if hitWall and hitWall.Instance then
+            local dHit = (hitWall.Position - origin).Magnitude
+            if dHit <= wallDetectDist then
+                local backHit = findPartExit(hitWall.Instance, hitWall.Position, dir, 28)
+                if backHit then
+                    local farPos = backHit.Position
+                    for _ = 1, 2 do
+                        local nextWall = raycastSolidWall(farPos + dir * 0.12, dir * 2.2, char)
+                        if nextWall and nextWall.Instance and (nextWall.Position - farPos).Magnitude < 1.2 then
+                            local nb = findPartExit(nextWall.Instance, nextWall.Position, dir, 20)
+                            if nb then farPos = nb.Position else break end
+                        else
+                            break
+                        end
+                    end
+                    local clearHit = raycastSolidWall(farPos + dir * 0.15, dir * 4.5, char)
+                    if clearHit then
+                        local dClear = (clearHit.Position - farPos).Magnitude
+                        if dClear >= 2.2 then
+                            outPos = farPos + dir * max(1.6, dClear - 1.5)
+                        elseif dHit > 2.8 then
+                            outPos = hitWall.Position - dir * 2.2
+                        else
+                            return nil
+                        end
+                    else
+                        outPos = farPos + dir * 3.5
+                    end
+                elseif dHit > 2.8 then
+                    outPos = hitWall.Position - dir * 2.2
+                else
+                    return nil
+                end
+            else
+                outPos = origin + dir * max(2.0, min(stepDist, dHit - 2.5))
+            end
+        else
+            outPos = origin + dir * stepDist
+        end
+
+        local finalY = origin.Y
+        local floorHit = raycastSolidWall(v3(outPos.X, origin.Y + 4.0, outPos.Z), v3(0, -9.0, 0), char)
+        if floorHit and (floorHit.Position.Y + 3.0) > finalY then
+            finalY = floorHit.Position.Y + 3.0
+        end
+
+        local _, rYaw, _ = root.CFrame:ToOrientation()
+        return cfNew(outPos.X, finalY, outPos.Z) * cfAng(0, rYaw, 0)
+    end
+
+    local function syncPeekRing(cam, C, char, root)
+        local targetCF = nil
+        if hvhState.peekPhase == "out" and hvhState.peekOrigin then
+            targetCF = hvhState.peekOrigin
+        elseif C.AutoPeek and (C.AutoPeekVis ~= false) and char and root and cam then
+            local now = clock()
+            local rPos = root.Position
+            local cLook = cam.CFrame.LookVector
+            if (not hvhState.previewPeekCF)
+                or (now - (hvhState.previewAt or 0)) >= 0.08
+                or (not hvhState.previewPos) or (rPos - hvhState.previewPos).Magnitude > 0.35
+                or (not hvhState.previewCamLook) or hvhState.previewCamLook:Dot(cLook) < 0.996 then
+                hvhState.previewPeekCF = computeWallPeekCF(char, root, cam, C)
+                hvhState.previewAt = now
+                hvhState.previewPos = rPos
+                hvhState.previewCamLook = cLook
+            end
+            targetCF = hvhState.previewPeekCF
+        else
+            hvhState.previewPeekCF = nil
+        end
+        if not (C.AutoPeek and (C.AutoPeekVis ~= false) and targetCF and cam) then
             for _, ln in ipairs(hvhState.peekRing) do ln.Visible = false end
             return
         end
@@ -17086,8 +17417,8 @@ local Combat = (function()
                 hvhState.peekRing[i] = ln
             end
         end
-        local col = C.AutoPeekColor or rgb(105, 235, 255)
-        local centerPos = originCF.Position - v3(0, 2.7, 0)
+        local col = (hvhState.peekPhase == "out") and rgb(95, 255, 165) or (C.AutoPeekColor or rgb(105, 235, 255))
+        local centerPos = targetCF.Position - v3(0, 2.7, 0)
         local rad = 2.2
         local step = (math.pi * 2) / segs
         for i = 1, segs do
@@ -17180,7 +17511,7 @@ local Combat = (function()
             end)
         end
         spoofSavedCF, spoofRoot = nil, nil
-        if resetCam then
+        if resetCam and not spectateTargetName then
             local cam = workspace.CurrentCamera
             local char = LP and LP.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -17310,9 +17641,10 @@ local Combat = (function()
         end
     end
 
-    local function updateHitboxes(C)
+    local function updateHitboxes(C, now)
         if not C.HitboxEnabled then
             if next(origHitboxes) ~= nil then restoreHitboxes() end
+            hvhState.lastHbSig = ""
             return
         end
         local sz = clamp(C.HitboxSize or 6, 2, 30)
@@ -17321,7 +17653,31 @@ local Combat = (function()
         local mode = C.HitboxPart or "Head"
         local showVis = (C.HitboxVisual ~= false)
         local visCol = C.HitboxColor or rgb(255, 85, 110)
-        local wantSet = {}
+        local hbSig = string.format("%.2f|%.2f|%s|%s|%s|%s", sz, tr, mode, showVis and "1" or "0", C.HitboxTeamCheck and "1" or "0", (C.HitboxIgnoreFF ~= false) and "1" or "0")
+
+        if hvhState.lastHbSig == hbSig and (now - (hvhState.lastHbScanAt or 0)) < 0.10 then
+            for pt, rec in pairs(origHitboxes) do
+                if not pt.Parent then
+                    restoreHitboxPart(pt)
+                else
+                    if (pt.Size - targetSz).Magnitude > 0.05 then pt.Size = targetSz end
+                    if abs(pt.Transparency - tr) > 0.01 then pt.Transparency = tr end
+                    if pt.CanCollide ~= false then pt.CanCollide = false end
+                    if pt.Massless ~= true then pt.Massless = true end
+                    if rec.box and rec.box.Parent then
+                        if rec.box.Color3 ~= visCol then rec.box.Color3 = visCol end
+                        if rec.box.SurfaceColor3 ~= visCol then rec.box.SurfaceColor3 = visCol end
+                    end
+                end
+            end
+            return
+        end
+        hvhState.lastHbSig = hbSig
+        hvhState.lastHbScanAt = now
+
+        local wantSet = hvhState.hbWantSet
+        local partsList = hvhState.hbPartsList
+        tclear(wantSet)
 
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr ~= LP then
@@ -17332,7 +17688,7 @@ local Combat = (function()
                     or (C.HitboxIgnoreFF ~= false and ch:FindFirstChildOfClass("ForceField") ~= nil)
                     or (Module.isWhitelisted and Module.isWhitelisted(plr, ch))
                 if not skip then
-                    local partsList = {}
+                    tclear(partsList)
                     if mode == "All" then
                         local h = Module.findHead(ch)
                         local r = getRootPart(ch)
@@ -17359,7 +17715,8 @@ local Combat = (function()
                         if isPartValid(pt) then partsList[1] = pt end
                     end
 
-                    for _, pt in ipairs(partsList) do
+                    for i = 1, #partsList do
+                        local pt = partsList[i]
                         wantSet[pt] = true
                         local rec = origHitboxes[pt]
                         if not rec then
@@ -17544,6 +17901,7 @@ local Combat = (function()
 
     local function onHeartbeat(dt)
         if isUnloaded then return end
+        restoreSpoof(false)
         local C = cfg().Combat
         local char = LP and LP.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -17553,8 +17911,11 @@ local Combat = (function()
             restoreNeck()
             restorePosture()
             currentStrafeCF, desyncTargetCF = nil, nil
-            hvhState.peekOrigin, hvhState.peekReturnAt = nil, 0
+            hvhState.peekOrigin, hvhState.peekOutCF = nil, nil
+            hvhState.peekPhase, hvhState.peekReturnAt, hvhState.peekCooldownUntil = "idle", 0, 0
+            hvhState.peekTargetChar, hvhState.peekKillArmed = nil, false
             hvhState.fakeLagCF, hvhState.activeLagCF = nil, nil
+            autoVoidUntil = 0
             return
         end
 
@@ -17598,8 +17959,12 @@ local Combat = (function()
                     end
                     local dir = lpPos - head.Position
                     if dir.Magnitude > 1e-3 then
-                        local u = dir.Unit
-                        neck.C0 = cfNew(savedNeckC0.Position) * cfAng(-math.asin(clamp(u.Y, -1, 1)), math.atan2(-u.X, -u.Z), 0)
+                        local torso = neck.Part0
+                        local refDir = (torso and torso:IsA("BasePart")) and torso.CFrame:VectorToObjectSpace(dir) or dir
+                        local u = (refDir.Magnitude > 1e-4) and refDir.Unit or v3(0, 0, -1)
+                        local pitch = clamp(math.asin(clamp(u.Y, -1, 1)), -math.rad(75), math.rad(75))
+                        local yaw = clamp(math.atan2(-u.X, -u.Z), -math.rad(85), math.rad(85))
+                        neck.C0 = cfNew(savedNeckC0.Position) * cfAng(pitch, yaw, 0) * (savedNeckC0 - savedNeckC0.Position)
                     end
                 end
             end
@@ -17661,29 +18026,74 @@ local Combat = (function()
             restoreAutoRotate()
         end
 
-        -- Auto-Peek
+        -- Auto-Peek (Reverse Wall-Peek: stand at wall -> shoot -> TP past wall -> kill -> return)
         if C.AutoPeek then
-            if not hvhState.peekOrigin or (root.Position - hvhState.peekOrigin.Position).Magnitude > 250 then
-                hvhState.peekOrigin = root.CFrame
-                hvhState.peekReturnAt = 0
-            end
             local shotAt = (Aimbot and Aimbot.getLastShotAt) and Aimbot.getLastShotAt() or 0
-            if (not menuOpen) and shotAt > hvhState.peekLastShot and (now - shotAt) < 0.25 then
-                hvhState.peekLastShot = shotAt
-                hvhState.peekReturnAt = now + clamp(C.AutoPeekDelay or 0.08, 0.02, 0.45)
-            end
-            if hvhState.peekReturnAt > 0 and now >= hvhState.peekReturnAt then
-                hvhState.peekReturnAt = 0
-                if hvhState.peekOrigin and (root.Position - hvhState.peekOrigin.Position).Magnitude > 0.75
-                    and (root.Position - hvhState.peekOrigin.Position).Magnitude < 220 then
-                    local _, rYaw, _ = root.CFrame:ToOrientation()
-                    root.CFrame = cfNew(hvhState.peekOrigin.Position) * cfAng(0, rYaw, 0)
-                    root.AssemblyLinearVelocity = v3(0, root.AssemblyLinearVelocity.Y, 0)
+            if hvhState.peekPhase == "out" then
+                if (C.AutoPeekReturnOnKill ~= false) and not hvhState.peekKillArmed then
+                    local tc = hvhState.peekTargetChar
+                    if not (tc and isTargetAlive(nil, tc)) then
+                        local aimPt = (Aimbot and Aimbot.getTarget) and Aimbot.getTarget() or nil
+                        if aimPt and aimPt.Parent then
+                            local ac = aimPt:FindFirstAncestorOfClass("Model")
+                            if ac and isTargetAlive(nil, ac) then tc = ac end
+                        end
+                        if (not (tc and isTargetAlive(nil, tc))) and targetAlive and targetChar then
+                            tc = targetChar
+                        end
+                        hvhState.peekTargetChar = tc
+                    end
+                    if hvhState.peekTargetChar and not isTargetAlive(nil, hvhState.peekTargetChar) then
+                        hvhState.peekKillArmed = true
+                        hvhState.peekReturnAt = min(hvhState.peekReturnAt, now + 0.04)
+                    end
+                end
+                if hvhState.peekReturnAt > 0 and now >= hvhState.peekReturnAt then
+                    if hvhState.peekOrigin and (root.Position - hvhState.peekOrigin.Position).Magnitude < 220 then
+                        local _, rYaw, _ = root.CFrame:ToOrientation()
+                        root.CFrame = cfNew(hvhState.peekOrigin.Position) * cfAng(0, rYaw, 0)
+                        root.AssemblyLinearVelocity = v3(0, min(0, root.AssemblyLinearVelocity.Y), 0)
+                        hvhState.fakeLagCF = nil
+                    end
+                    hvhState.peekPhase = "idle"
+                    hvhState.peekOrigin, hvhState.peekOutCF = nil, nil
+                    hvhState.peekReturnAt = 0
+                    hvhState.peekTargetChar, hvhState.peekKillArmed = nil, false
+                    hvhState.peekLastShot = max(hvhState.peekLastShot, shotAt)
+                    hvhState.peekCooldownUntil = now + 0.25
+                end
+            else
+                if (not menuOpen) and now >= (hvhState.peekCooldownUntil or 0)
+                    and shotAt > hvhState.peekLastShot and (now - shotAt) < 0.25 then
+                    hvhState.peekLastShot = shotAt
+                    local cam = workspace.CurrentCamera
+                    local outCF = computeWallPeekCF(char, root, cam, C)
+                    if outCF then
+                        hvhState.peekOrigin = root.CFrame
+                        hvhState.peekOutCF = outCF
+                        hvhState.peekPhase = "out"
+                        hvhState.peekReturnAt = now + clamp(C.AutoPeekDelay or 0.35, 0.05, 1.50)
+                        hvhState.peekKillArmed = false
+                        local tc = nil
+                        local aimPt = (Aimbot and Aimbot.getTarget) and Aimbot.getTarget() or nil
+                        if aimPt and aimPt.Parent then
+                            local ac = aimPt:FindFirstAncestorOfClass("Model")
+                            if ac and isTargetAlive(nil, ac) then tc = ac end
+                        end
+                        if (not tc) and targetAlive and targetChar then
+                            tc = targetChar
+                        end
+                        hvhState.peekTargetChar = tc
+                        root.CFrame = outCF
+                        root.AssemblyLinearVelocity = v3(0, min(0, root.AssemblyLinearVelocity.Y), 0)
+                        hvhState.fakeLagCF = nil
+                    end
                 end
             end
         else
-            hvhState.peekOrigin = nil
-            hvhState.peekReturnAt = 0
+            hvhState.peekOrigin, hvhState.peekOutCF = nil, nil
+            hvhState.peekPhase, hvhState.peekReturnAt, hvhState.peekCooldownUntil = "idle", 0, 0
+            hvhState.peekTargetChar, hvhState.peekKillArmed = nil, false
         end
 
         -- Target Strafe
@@ -17717,10 +18127,11 @@ local Combat = (function()
                     local depth = cos(strafeTime * spd * 0.5) * (dst * 0.55)
                     strafeCF = CFrame.lookAt(tPos + v3(side, h, depth), tPos)
                 elseif mode == "Void Shoot" then
-                    voidTimer += dt
-                    local firing = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and char:FindFirstChildWhichIsA("Tool") ~= nil
+                    strafeVoidTimer += dt
+                    local lastSh = (Aimbot and Aimbot.getLastShotAt and Aimbot.getLastShotAt()) or 0
+                    local firing = (UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (now - lastSh) < 0.18) and char:FindFirstChildWhichIsA("Tool") ~= nil
                     if firing then
-                        if voidTimer >= 0.13 then voidPhase = not voidPhase; voidTimer = 0 end
+                        if strafeVoidTimer >= 0.13 then voidPhase = not voidPhase; strafeVoidTimer = 0 end
                         strafeCF = voidPhase and cfNew(tPos + v3(0, 1000, 0)) or CFrame.lookAt(tPos + v3(0, 3, 3), tPos)
                     else
                         strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * 10) * 10, C.StrafeHeight or 4, sin(strafeTime * 10) * 10), tPos)
@@ -17807,6 +18218,13 @@ local Combat = (function()
         end
     end
 
+    local function beginFrame()
+        if isUnloaded then return end
+        local C = cfg().Combat
+        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and C.StrafeSpoof) or (hvhState.activeLagCF ~= nil)
+        restoreSpoof(not keepCamSpoof)
+    end
+
     local function update(dt)
         if isUnloaded then return end
         local C = cfg().Combat
@@ -17834,9 +18252,11 @@ local Combat = (function()
                 lastSelfHealth = hp
             else
                 lastSelfHealth = nil
+                autoVoidUntil = 0
             end
         else
             lastSelfHealth = nil
+            autoVoidUntil = 0
         end
 
         -- Target validation & AutoClosest
@@ -17852,19 +18272,22 @@ local Combat = (function()
             end
         end
 
-        updateHitboxes(C)
+        updateHitboxes(C, now)
 
         local needTarget = C.AutoClosest or C.StrafeEnabled or C.LookAtTarget or C.Tracer or C.TargetGlue or C.MeleeBackTP
         if C.AutoClosest and not manualTargetName and needTarget and cam and not menuOpen then
-            local cl = pickClosestToCursor(C, cam, C.FOV or 220)
-            if cl then lockedTarget = cl end
+            if (not lockedTarget) or (now - (hvhState.lastClosePickAt or 0)) >= 0.08 then
+                hvhState.lastClosePickAt = now
+                local cl = pickClosestToCursor(C, cam, C.FOV or 220)
+                if cl then lockedTarget = cl end
+            end
         end
 
         -- Ghost Visualizers & Auto-Peek Ring
         syncGhost("desync", (C.DesyncEnabled or now < autoVoidUntil) and C.DesyncRig, char, root, desyncTargetCF, C.DesyncRigColor or rgb(90, 175, 255), C.DesyncRigTrans or 0.5)
         syncGhost("strafe", C.StrafeEnabled and C.StrafeVis, char, root, currentStrafeCF, C.StrafeVisColor or rgb(255, 90, 120), 0.35)
         syncGhost("fakelag", C.FakeLag and (C.FakeLagVis ~= false) and (hvhState.fakeLagCF ~= nil), char, root, hvhState.fakeLagCF, C.FakeLagColor or rgb(255, 165, 80), 0.45)
-        syncPeekRing(cam, C)
+        syncPeekRing(cam, C, char, root)
 
         local wantHb = (C.DesyncEnabled or ((C.AutoVoidOnHit or C.AutoVoidLowHP) and now < autoVoidUntil) or C.StrafeEnabled
             or C.LookAtTarget or C.TargetGlue or C.MeleeBackTP or C.SpinEnabled or C.JitterYaw
@@ -17874,7 +18297,9 @@ local Combat = (function()
         if not wantHb then
             currentStrafeCF, desyncTargetCF = nil, nil
             hvhState.fakeLagCF, hvhState.activeLagCF = nil, nil
-            hvhState.peekOrigin, hvhState.peekReturnAt = nil, 0
+            hvhState.peekOrigin, hvhState.peekOutCF = nil, nil
+            hvhState.peekPhase, hvhState.peekReturnAt, hvhState.peekCooldownUntil = "idle", 0, 0
+            hvhState.peekTargetChar, hvhState.peekKillArmed = nil, false
             restoreNeck()
             restorePosture()
             restoreAutoRotate()
@@ -18005,12 +18430,15 @@ local Combat = (function()
         if tracerOut then safeDestroy(tracerOut); tracerOut = nil end
         lockedTarget, manualTargetName = nil, nil
         currentStrafeCF, desyncTargetCF = nil, nil
-        hvhState.peekOrigin, hvhState.peekReturnAt, hvhState.peekLastShot = nil, 0, 0
+        hvhState.peekOrigin, hvhState.peekOutCF, hvhState.peekReturnAt, hvhState.peekLastShot = nil, nil, 0, 0
+        hvhState.peekPhase, hvhState.peekCooldownUntil = "idle", 0
+        hvhState.peekTargetChar, hvhState.peekKillArmed = nil, false
         hvhState.fakeLagCF, hvhState.fakeLagAt, hvhState.activeLagCF = nil, 0, nil
         autoVoidUntil, lastSelfHealth, lastMeleeAct = 0, nil, 0
     end
 
     return {
+        beginFrame = beginFrame,
         update = update,
         toggleLock = toggleLock,
         setTargetByName = setTargetByName,
@@ -18019,8 +18447,19 @@ local Combat = (function()
         getSpectate = function() return spectateTargetName end,
         forceReset = forceReset,
         resetAutoPeek = function()
-            hvhState.peekOrigin = nil
-            hvhState.peekReturnAt = 0
+            if hvhState.peekPhase == "out" and hvhState.peekOrigin then
+                local ch = LP and LP.Character
+                local rt = ch and ch:FindFirstChild("HumanoidRootPart")
+                if rt and (rt.Position - hvhState.peekOrigin.Position).Magnitude < 220 then
+                    local _, rYaw, _ = rt.CFrame:ToOrientation()
+                    rt.CFrame = cfNew(hvhState.peekOrigin.Position) * cfAng(0, rYaw, 0)
+                    rt.AssemblyLinearVelocity = v3(0, min(0, rt.AssemblyLinearVelocity.Y), 0)
+                end
+            end
+            hvhState.peekOrigin, hvhState.peekOutCF = nil, nil
+            hvhState.peekPhase, hvhState.peekReturnAt, hvhState.peekCooldownUntil = "idle", 0, 0
+            hvhState.peekTargetChar, hvhState.peekKillArmed = nil, false
+            hvhState.fakeLagCF = nil
         end,
         cleanup = cleanup,
         getTarget = function() return lockedTarget end,
@@ -18214,8 +18653,8 @@ Library, SaveManager = (function()
     end
 
     local function getGuiParent()
-        if gethui_ then
-            local ok, res = pcall(gethui_)
+        if C.GETHUI then
+            local ok, res = pcall(C.GETHUI)
             if ok and typeof(res) == "Instance" then return res end
         end
         local okC, cg = pcall(function() return game:GetService("CoreGui") end)
@@ -18834,7 +19273,7 @@ Library, SaveManager = (function()
             BorderSizePixel = 0,
             ZIndex = 10,
         }, main)
-        attachAccentGradient(mainTopAccent, 0)
+        local mainTopGrad = attachAccentGradient(mainTopAccent, 0)
 
         local prevGlow = mk("Frame", {
             Name = "PrevGlow",
@@ -18879,7 +19318,7 @@ Library, SaveManager = (function()
             BorderSizePixel = 0,
             ZIndex = 10,
         }, previewWin)
-        attachAccentGradient(prevTopAccent, 0)
+        local prevTopGrad = attachAccentGradient(prevTopAccent, 0)
 
         local function syncPreviewPos()
             local mx, my = main.Position.X.Offset, main.Position.Y.Offset
@@ -20113,7 +20552,7 @@ Library, SaveManager = (function()
                 "Держи темп, а не спи!",
             }
             local quoteToken, hopUntil, quoteIdx = 0, 0, 0
-            local chibiAnim = { frames = nil, delays = nil, idx = 1, acc = 0, hovered = false, loading = false, curRef = nil, fadeUntil = 0, sz = initChibiSz }
+            local chibiAnim = { frames = nil, delays = nil, idx = 1, acc = 0, hovered = false, loading = false, curRef = nil, fadeUntil = 0, fadeTw = nil, preloadGen = 0, sz = initChibiSz }
 
             local function clampMascotPos()
                 local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
@@ -20229,6 +20668,13 @@ Library, SaveManager = (function()
             function win:SetChibiLoading(v)
                 chibiAnim.loading = v and true or false
             end
+            local function stopChibiFadeTw()
+                local ft = chibiAnim.fadeTw
+                if ft then
+                    chibiAnim.fadeTw = nil
+                    pcall(function() ft:Cancel() end)
+                end
+            end
             function win:SetChibiImage(assetOrList, delays)
                 if type(assetOrList) == "table" then
                     local fr = assetOrList.frames or assetOrList
@@ -20240,27 +20686,43 @@ Library, SaveManager = (function()
                         chibiAnim.delays = dl
                         chibiAnim.loading = false
                         if changed then
+                            stopChibiFadeTw()
                             chibiAnim.idx = 1
                             chibiAnim.acc = 0
+                            chibiAnim.preloadGen = (chibiAnim.preloadGen or 0) + 1
+                            local pGen = chibiAnim.preloadGen
                             chibiAnim.fadeUntil = clock() + 0.22
                             hopUntil = max(hopUntil, clock() + 0.36)
+                            chibiImg.Image = ""
                             chibiImg.ImageTransparency = 0.45
-                            tw(chibiImg, 0.18, { ImageTransparency = 0 })
+                            chibiImg.Image = fr[1]
+                            chibiImg.Visible = true
+                            chibiPlaceholder.Visible = false
+                            local okTw, ft = pcall(function()
+                                local t = TweenSvc:Create(chibiImg, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 0 })
+                                t:Play()
+                                return t
+                            end)
+                            if okTw then chibiAnim.fadeTw = ft end
                             mascotScale.Scale = 0.88
                             twS(mascotScale, 0.22, Enum.EasingStyle.Back, { Scale = chibiAnim.hovered and 1.06 or 1 })
-                        end
-                        chibiImg.Image = fr[chibiAnim.idx] or fr[1]
-                        chibiImg.Visible = true
-                        chibiPlaceholder.Visible = false
-                        chibiPreload.Image = fr[2] or fr[1]
-                        chibiPreload2.Image = fr[3] or fr[2] or fr[1]
-                        if changed and #fr > 1 then
-                            task.spawn(function()
-                                pcall(function()
-                                    local cp = game:GetService("ContentProvider")
-                                    cp:PreloadAsync(fr)
+                            chibiPreload.Image = fr[2] or fr[1]
+                            chibiPreload2.Image = fr[3] or fr[2] or fr[1]
+                            if #fr > 1 then
+                                task.spawn(function()
+                                    if chibiAnim.preloadGen ~= pGen then return end
+                                    pcall(function()
+                                        local cp = game:GetService("ContentProvider")
+                                        cp:PreloadAsync(fr)
+                                    end)
                                 end)
-                            end)
+                            end
+                        else
+                            chibiImg.Image = fr[chibiAnim.idx] or fr[1]
+                            chibiImg.Visible = true
+                            chibiPlaceholder.Visible = false
+                            chibiPreload.Image = fr[2] or fr[1]
+                            chibiPreload2.Image = fr[3] or fr[2] or fr[1]
                         end
                         return
                     end
@@ -20273,23 +20735,39 @@ Library, SaveManager = (function()
                     chibiAnim.acc = 0
                     chibiAnim.loading = false
                     if changed then
+                        stopChibiFadeTw()
+                        chibiAnim.preloadGen = (chibiAnim.preloadGen or 0) + 1
                         chibiAnim.fadeUntil = clock() + 0.22
+                        chibiImg.Image = ""
                         chibiImg.ImageTransparency = 0.45
-                        tw(chibiImg, 0.18, { ImageTransparency = 0 })
+                        chibiImg.Image = assetOrList
+                        chibiImg.Visible = true
+                        chibiPlaceholder.Visible = false
+                        local okTw, ft = pcall(function()
+                            local t = TweenSvc:Create(chibiImg, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 0 })
+                            t:Play()
+                            return t
+                        end)
+                        if okTw then chibiAnim.fadeTw = ft end
+                    else
+                        chibiImg.Image = assetOrList
+                        chibiImg.Visible = true
+                        chibiPlaceholder.Visible = false
                     end
-                    chibiImg.Image = assetOrList
-                    chibiImg.Visible = true
-                    chibiPlaceholder.Visible = false
                     chibiPreload.Image = ""
                     chibiPreload2.Image = ""
                     return
                 end
+                stopChibiFadeTw()
+                chibiAnim.preloadGen = (chibiAnim.preloadGen or 0) + 1
                 chibiAnim.curRef = nil
                 chibiAnim.frames = nil
                 chibiAnim.delays = nil
                 chibiAnim.idx = 1
                 chibiAnim.acc = 0
+                chibiAnim.fadeUntil = 0
                 chibiImg.Image = ""
+                chibiImg.ImageTransparency = 0
                 chibiImg.Visible = false
                 chibiPlaceholder.Visible = true
                 chibiPreload.Image = ""
@@ -20305,10 +20783,8 @@ Library, SaveManager = (function()
             conn(RunService.RenderStepped, function(dt)
                 if win._visible then
                     local tUi = clock()
-                    local mGrad = mainTopAccent:FindFirstChildWhichIsA("UIGradient")
-                    if mGrad then mGrad.Offset = v2(sin(tUi * 1.1) * 0.35, 0) end
-                    local pGrad = prevTopAccent:FindFirstChildWhichIsA("UIGradient")
-                    if pGrad then pGrad.Offset = v2(sin(tUi * 1.1 + 1.2) * 0.35, 0) end
+                    if mainTopGrad then mainTopGrad.Offset = v2(sin(tUi * 1.1) * 0.35, 0) end
+                    if prevTopGrad then prevTopGrad.Offset = v2(sin(tUi * 1.1 + 1.2) * 0.35, 0) end
                     -- Animated GIF frame stepper & gentle float for Chibi Eris (only when enabled)
                     if mascotAnchor.Visible then
                         local spinSpd = chibiAnim.loading and -180 or (chibiAnim.hovered and -96 or -58)
@@ -20322,7 +20798,7 @@ Library, SaveManager = (function()
                             end
                         end
                         local fr = chibiAnim.frames
-                        if fr and #fr > 1 then
+                        if chibiImg.Visible and fr and #fr > 1 then
                             local dl = chibiAnim.delays
                             local spd = clamp(tonumber(cfg().UI.ChibiSpeed) or 1.0, 0.50, 2.00)
                             chibiAnim.acc += min(dt or 0.016, 0.1) * spd
@@ -20971,7 +21447,7 @@ Library, SaveManager = (function()
             local pvHpBg = mk("Frame", { Name = "NoPanelBg", BackgroundColor3 = rgb(18, 22, 30), Visible = false, ZIndex = 10 }, ov2d)
             corner(pvHpBg, 2)
             local pvHpTrail = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0, 1), Position = UDim2.fromScale(0, 1), BackgroundColor3 = rgb(255, 115, 130), BorderSizePixel = 0, ZIndex = 11 }, pvHpBg)
-            local pvHpFill = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0, 1), Position = UDim2.fromScale(0, 1), BackgroundColor3 = HP_GREEN, BorderSizePixel = 0, ZIndex = 12 }, pvHpBg)
+            local pvHpFill = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0, 1), Position = UDim2.fromScale(0, 1), BackgroundColor3 = C.HP_GREEN, BorderSizePixel = 0, ZIndex = 12 }, pvHpBg)
             local pvHeadDot = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0.5, 0.5), Size = UDim2.fromOffset(7, 7), Visible = false, ZIndex = 12 }, ov2d)
             corner(pvHeadDot, 99)
             local pvHeadSt = stroke(pvHeadDot, BLACK, 1.2, 0.2)
@@ -23763,14 +24239,21 @@ local UiBg = (function()
         return isfolder(BG_DIR)
     end
 
+    local function chibiModeTag()
+        local cm = cfg().UI and cfg().UI.ChibiClearMode
+        if cm == "Всегда очищать" then return "clr" end
+        if cm == "По стандарту GIF" then return "std" end
+        return "auto"
+    end
+
     local function diskKeyFor(key)
         if type(key) == "string" and key:match("^eris:chibi") then
             local idx = tonumber(key:match("^eris:chibi:(%d+)$"))
             local resolvedUrl = idx and (chibiUrls[idx] or CHIBI_PRESETS[idx])
             if resolvedUrl then
-                return "chibi_v4:" .. resolvedUrl
+                return "chibi_v5:" .. resolvedUrl
             end
-            return "chibi_v4:" .. key
+            return "chibi_v5:" .. key
         elseif type(key) == "string" and key:match("^eris:") then
             return "eris_v2:" .. key
         end
@@ -23783,6 +24266,10 @@ local UiBg = (function()
             h = ((h * 131) + string.byte(u, i)) % 4294967296
         end
         return string.format("%08x", floor(h))
+    end
+
+    local function chibiFrameHash(key)
+        return "v5_" .. chibiModeTag() .. "_" .. hashUrl(diskKeyFor(key))
     end
 
     local function parseImageDims(bytes)
@@ -24323,7 +24810,7 @@ local UiBg = (function()
             if gifDecoding[cacheKey] then return true end
             local assetFn = getCustomAssetFn()
             if type(assetFn) ~= "function" or type(writefile) ~= "function" then return false end
-            local frameDir = ensureFrameDir(hashUrl(diskKeyFor(cacheKey)))
+            local frameDir = ensureFrameDir(chibiFrameHash(cacheKey))
             if not frameDir then return false end
 
             gifDecoding[cacheKey] = true
@@ -24341,8 +24828,7 @@ local UiBg = (function()
                             if isfile(frameDir .. "/meta.txt") then delfile(frameDir .. "/meta.txt") end
                             for fi = 1, 80 do
                                 local oldF = frameDir .. string.format("/f_%03d.png", fi)
-                                if not isfile(oldF) then break end
-                                delfile(oldF)
+                                if isfile(oldF) then delfile(oldF) end
                             end
                         end)
                     end
@@ -24380,7 +24866,7 @@ local UiBg = (function()
                     local frames, delays, delayStrs = {}, {}, {}
                     local disposal, hasTrans, delayCs, transIdx = 0, false, 8, 0
                     local frameCount = 0
-                    local f1HasTrans = false
+                    local canvasHasTrans = false
 
                     while pos <= len and frameCount < 64 do
                         local blk = sbyte(gifBytes, pos)
@@ -24579,10 +25065,10 @@ local UiBg = (function()
                                 end
 
                                 frameCount += 1
-                                if frameCount == 1 and hasTrans then
+                                if frameCount == 1 then
                                     for pi = 1, nPix do
                                         if canA[pi] == 0 then
-                                            f1HasTrans = true
+                                            canvasHasTrans = true
                                             break
                                         end
                                     end
@@ -24601,18 +25087,39 @@ local UiBg = (function()
                                     break
                                 end
 
-                                if disposal == 2 or (disposal == 0 and f1HasTrans and ix == 0 and iy == 0 and iw == lsdW and ih == lsdH) then
-                                    local bgR, bgG, bgB, bgA = 0, 0, 0, 0
-                                    if disposal == 2 and (not hasTrans) and gctFlag and gctR[bgIdx + 1] then
-                                        bgR, bgG, bgB, bgA = gctR[bgIdx + 1] or 0, gctG[bgIdx + 1] or 0, gctB[bgIdx + 1] or 0, 255
+                                local clearMode = (cfg().UI and cfg().UI.ChibiClearMode) or "Авто"
+                                local doClear = false
+                                if clearMode == "Всегда очищать" then
+                                    doClear = true
+                                elseif clearMode == "По стандарту GIF" then
+                                    doClear = (disposal == 2)
+                                else
+                                    if disposal == 2 or (disposal == 0 and canvasHasTrans) then
+                                        doClear = true
+                                    elseif disposal == 1 and canvasHasTrans and hasTrans and ix == 0 and iy == 0 and iw == lsdW and ih == lsdH then
+                                        local frameAlpha = 0
+                                        local maxY = math.min(lsdH - 1, iy + ih - 1)
+                                        local maxX = math.min(lsdW - 1, ix + iw - 1)
+                                        for cy = iy, maxY do
+                                            local rowOff = cy * lsdW
+                                            for cx = ix, maxX do
+                                                if (canA[rowOff + cx + 1] or 0) > 0 then frameAlpha += 1 end
+                                            end
+                                        end
+                                        local ratio = frameAlpha / math.max(1, iw * ih)
+                                        if ratio >= 0.08 and ratio <= 0.92 then
+                                            doClear = true
+                                        end
                                     end
+                                end
+                                if doClear then
                                     local maxY = math.min(lsdH - 1, iy + ih - 1)
                                     local maxX = math.min(lsdW - 1, ix + iw - 1)
                                     for cy = iy, maxY do
                                         local rowOff = cy * lsdW
                                         for cx = ix, maxX do
                                             local cp = rowOff + cx + 1
-                                            canR[cp], canG[cp], canB[cp], canA[cp] = bgR, bgG, bgB, bgA
+                                            canR[cp], canG[cp], canB[cp], canA[cp] = 0, 0, 0, 0
                                         end
                                     end
                                 elseif disposal == 3 and prevR then
@@ -24674,7 +25181,7 @@ local UiBg = (function()
         local assetFn = getCustomAssetFn()
         if type(assetFn) == "function" and type(isfile) == "function" and type(readfile) == "function" then
             local h = hashUrl(diskKeyFor(key))
-            local frameDir = CHIBI_FRAMES_DIR .. "/" .. h
+            local frameDir = CHIBI_FRAMES_DIR .. "/" .. chibiFrameHash(key)
             local metaPath = frameDir .. "/meta.txt"
             if isfile(metaPath) then
                 local okM, metaRaw = pcall(readfile, metaPath)
@@ -24797,6 +25304,7 @@ local UiBg = (function()
         task.spawn(function()
             local body, ext = nil, nil
             local actualIdx, actualKey = chibiIdx, cacheKey
+            local usedFallback = false
             if isChibiPool then
                 populateChibiList(chibiIdx > #CHIBI_PRESETS)
                 local n = #chibiUrls
@@ -24824,7 +25332,7 @@ local UiBg = (function()
                         local b = fetchUrlBytes(fb)
                         local e = b and detectImageExt(b, fb)
                         if e then
-                            body, ext = b, e
+                            body, ext, usedFallback = b, e, true
                             break
                         end
                     end
@@ -24856,6 +25364,7 @@ local UiBg = (function()
                 local cur = cfg().UI
                 if isCurrentReq and cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
                     cur.ChibiId = actualKey
+                    chibiLastSourceKey = actualKey
                     UiBg._suppressChibiCb = true
                     safeSet("UiChibiId", actualKey)
                     UiBg._suppressChibiCb = false
@@ -24870,13 +25379,16 @@ local UiBg = (function()
             end
 
             ensureBgDir()
-            local path = BG_DIR .. "/" .. hashUrl(diskKeyFor(actualKey)) .. ext
+            local diskName = usedFallback and ("chibi_fb_" .. hashUrl(actualKey)) or hashUrl(diskKeyFor(actualKey))
+            local path = BG_DIR .. "/" .. diskName .. ext
             local okW = pcall(writefile, path, body)
             local okA, assetId = false, nil
             if okW then okA, assetId = pcall(assetFn, path) end
             if okA and type(assetId) == "string" and assetId ~= "" then
-                urlFailed[actualKey] = nil
-                urlFailed[cacheKey] = nil
+                if not usedFallback then
+                    urlFailed[actualKey] = nil
+                    urlFailed[cacheKey] = nil
+                end
                 if ext == ".gif" and decodeGifToFramesAsync(actualKey, body, assetId) then
                     return
                 end
@@ -25125,19 +25637,81 @@ local UiBg = (function()
             end)
         end
 
-        if not bgAnimConn then
-            bgAnimConn = RunService.RenderStepped:Connect(function()
-                if isUnloaded then return end
-                if not (bgLayer and bgLayer.Parent and bgLayer.Visible and mainFrameRef and mainFrameRef.Visible) then return end
-                if bgWashGrad and bgWashGrad.Parent then
-                    local tt = clock()
-                    bgWashGrad.Rotation = 16 + sin(tt * 0.45) * 14
-                    bgWashGrad.Offset = v2(sin(tt * 0.32) * 0.04, cos(tt * 0.28) * 0.03)
-                end
-            end)
-        end
         return clip, img
     end
+
+    function UiBg.stepBgWash()
+        if not (bgLayer and bgLayer.Parent and bgLayer.Visible and mainFrameRef and mainFrameRef.Visible) then return end
+        if bgWashGrad and bgWashGrad.Parent then
+            local tt = clock()
+            bgWashGrad.Rotation = 16 + sin(tt * 0.45) * 14
+            bgWashGrad.Offset = v2(sin(tt * 0.32) * 0.04, cos(tt * 0.28) * 0.03)
+        end
+    end
+
+    local function removePathRecursive(path)
+        if not path or path == "" then return end
+        if isfolder and listfiles and isfolder(path) then
+            local okL, entries = pcall(listfiles, path)
+            if okL and type(entries) == "table" then
+                for _, entry in ipairs(entries) do
+                    removePathRecursive(tostring(entry))
+                end
+            end
+            if delfolder then pcall(delfolder, path) end
+        elseif isfile and delfile and isfile(path) then
+            pcall(delfile, path)
+        end
+    end
+
+    function UiBg.pruneStaleChibiCache()
+        if not (isfolder and listfiles and isfolder(CHIBI_FRAMES_DIR)) then return end
+        local okL, entries = pcall(listfiles, CHIBI_FRAMES_DIR)
+        if not okL or type(entries) ~= "table" then return end
+        for _, entry in ipairs(entries) do
+            local eStr = tostring(entry)
+            local base = eStr:match("([^/\\]+)$") or eStr
+            if not base:match("^v5_") then
+                removePathRecursive(eStr)
+            end
+        end
+    end
+
+    function UiBg.clearDiskCache()
+        chibiReqGen += 1
+        table.clear(urlAssetCache)
+        table.clear(chibiFrameCache)
+        table.clear(gifDecoding)
+        table.clear(urlFailed)
+        table.clear(urlPending)
+        table.clear(keyDims)
+        chibiFetchFailedAt = 0
+        erisFetchFailedAt = 0
+        lastShownAsset, lastSourceKey, chibiLastShownAsset, chibiLastSourceKey = nil, nil, nil, nil
+        removePathRecursive(CHIBI_FRAMES_DIR)
+        removePathRecursive(BG_DIR)
+        pcall(function()
+            Library:Notify({
+                Title = "Кэш UI",
+                Description = "Кэш гифок и фонов очищен, загружаем заново",
+                Time = 2.5,
+            })
+        end)
+        pcall(UiBg.apply)
+        pcall(UiBg.applyChibi)
+    end
+
+    function UiBg.invalidateChibiFrames()
+        chibiReqGen += 1
+        table.clear(chibiFrameCache)
+        chibiLastShownAsset = nil
+        chibiLastSourceKey = nil
+        pcall(UiBg.applyChibi)
+    end
+
+    task.defer(function()
+        if not isUnloaded then pcall(UiBg.pruneStaleChibiCache) end
+    end)
 
     function UiBg.clearFailures()
         table.clear(urlFailed)
@@ -25181,9 +25755,11 @@ local UiBg = (function()
             if isUrl then
                 asset = findCachedChibiAsset(source)
                 if not asset then
-                    local chibiNum = tonumber(source:match("^eris:chibi:(%d+)$"))
                     if Window.SetChibiLoading then Window:SetChibiLoading(true) end
-                    downloadChibiAsync(source, chibiNum ~= nil, chibiNum or 1, reqGen)
+                    if not gifDecoding[source] then
+                        local chibiNum = tonumber(source:match("^eris:chibi:(%d+)$"))
+                        downloadChibiAsync(source, chibiNum ~= nil, chibiNum or 1, reqGen)
+                    end
                 end
             else
                 asset = source
@@ -25359,6 +25935,7 @@ local UiBg = (function()
         restorePanels()
         table.clear(origTransp)
         table.clear(keyDims)
+        table.clear(urlAssetCache)
         table.clear(urlPending)
         table.clear(urlFailed)
         table.clear(chibiFrameCache)
@@ -26121,26 +26698,30 @@ do
 
     CUR_GROUP = "HvH Механики (Auto-Peek и Fake Lag)"
     local whvh = Tabs.Weapon:AddRightGroupbox("HvH Механики (Auto-Peek и Fake Lag)")
-    addToggle(whvh, "CmbAutoPeek", "Auto-Peek (Возврат после выстрела)", { "Combat", "AutoPeek" },
-        "Запоминает безопасную позицию за стеной и автоматически возвращает вас назад сразу после выстрела.")
+    addToggle(whvh, "CmbAutoPeek", "Auto-Peek (Пик за стену)", { "Combat", "AutoPeek" },
+        "Подходишь к стене — после выстрела телепортирует за стену для убийства и автоматически возвращает обратно за укрытие.")
     whvh:AddLabel("Клавиша Auto-Peek"):AddKeyPicker("KeyCmbAutoPeek", {
         Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto-Peek",
     })
-    regSearch("Клавиша Auto-Peek (KeyCmbAutoPeek)", "Вкл/выкл автоматического отката после выстрела")
+    regSearch("Клавиша Auto-Peek (KeyCmbAutoPeek)", "Вкл/выкл автоматического пика за стену после выстрела")
     withDep(whvh, "CmbAutoPeek", true, function(d)
-        addSlider(d, "CmbAutoPeekDelay", "Задержка возврата (сек)", { "Combat", "AutoPeekDelay" }, 0.02, 0.45, 2,
-            "Пауза после выстрела перед откатом на стартовую точку.")
-        addToggle(d, "CmbAutoPeekVis", "Показывать круг точки возврата", { "Combat", "AutoPeekVis" },
-            "Рисует цветное кольцо на полу в точке, куда вернёт Auto-Peek.")
+        addSlider(d, "CmbAutoPeekDelay", "Время за стеной (сек)", { "Combat", "AutoPeekDelay" }, 0.05, 1.50, 2,
+            "Сколько секунд персонаж остаётся за стеной перед возвратом на исходную точку.")
+        addSlider(d, "CmbAutoPeekDist", "Дистанция пика (стады)", { "Combat", "AutoPeekDist" }, 4, 30, 0,
+            "Шаг при пике из-за угла; если впереди стена, точка выхода вычисляется сразу за ней.")
+        addToggle(d, "CmbAutoPeekKillRet", "Возврат сразу после убийства", { "Combat", "AutoPeekReturnOnKill" },
+            "Мгновенно возвращает назад за укрытие, как только цель умерла во время пика.")
+        addToggle(d, "CmbAutoPeekVis", "Показывать точку пика / возврата", { "Combat", "AutoPeekVis" },
+            "Рисует кольцо в точке выхода за стену (и зелёный круг возврата во время активного пика).")
         withDep(d, "CmbAutoPeekVis", true, function(vd)
             addColorPicker(vd, "CmbAutoPeekCol", "Цвет кольца Auto-Peek", { "Combat", "AutoPeekColor" })
         end)
         d:AddButton({
-            Text = "Обновить точку Auto-Peek здесь",
-            Tooltip = "Переносит точку возврата Auto-Peek на вашу текущую позицию.",
+            Text = "Вернуть / Сбросить Auto-Peek",
+            Tooltip = "Немедленно возвращает персонажа (если он за стеной) и сбрасывает цикл пика.",
             Func = function()
                 Combat.resetAutoPeek()
-                Library:Notify({ Title = "Оружие и HvH", Description = "Точка Auto-Peek обновлена на текущую позицию", Time = 1.8 })
+                Library:Notify({ Title = "Оружие и HvH", Description = "Цикл Auto-Peek сброшен", Time = 1.8 })
             end,
         })
     end)
@@ -26544,7 +27125,7 @@ do
                 { "Ping (Classic)", "Notification", "UI Beep", "Bass Thump", "Snap", "Hit", "Custom" },
                 "Готовые встроенные звуки Roblox или выбор своего ID в режиме Custom.",
                 function(v)
-                    local presetId = SOUND_PRESETS[v]
+                    local presetId = C.SOUND_PRESETS[v]
                     if presetId then
                         cfg().Proximity.SoundId = presetId
                         safeSet("ProxSoundId", presetId)
@@ -26554,7 +27135,7 @@ do
                 "Можно вставить числовой ID или rbxassetid://... любого звука из библиотеки Roblox.",
                 function(v)
                     local curPreset = cfg().Proximity.SoundPreset
-                    if curPreset ~= "Custom" and SOUND_PRESETS[curPreset] ~= v then
+                    if curPreset ~= "Custom" and C.SOUND_PRESETS[curPreset] ~= v then
                         cfg().Proximity.SoundPreset = "Custom"
                         safeSet("ProxPreset", "Custom")
                     end
@@ -26573,7 +27154,7 @@ do
                 Text = "Проверить звук",
                 Tooltip = "Воспроизводит выбранный звук сейчас, чтобы проверить громкость и пресет.",
                 Func = function()
-                    local raw = SOUND_PRESETS[cfg().Proximity.SoundPreset] or cfg().Proximity.SoundId
+                    local raw = C.SOUND_PRESETS[cfg().Proximity.SoundPreset] or cfg().Proximity.SoundId
                     if not Aware.normalizeSoundId(raw) then
                         pcall(function()
                             Library:Notify({ Title = "Proximity", Description = "Выбери Sound Preset или укажи Sound ID", Time = 3 })
@@ -26933,7 +27514,7 @@ do
         "Готовая тема освещения: автоматически выставляет время суток, цветокоррекцию, туман и неон.",
         function(v)
             if isSyncingUI or (Library and Library._loadingConfig) then return end
-            local p = WORLD_PRESETS[v]
+            local p = C.WORLD_PRESETS[v]
             if not p then
                 if v == "None" then
                     cfg().World.TimeEnabled = false
@@ -27643,6 +28224,20 @@ do
             end)
         addSlider(d, "UiChibiSpeed", "Скорость GIF Чиби", { "UI", "ChibiSpeed" }, 0.50, 2.00, 2,
             "Множитель скорости воспроизведения кадров гифки Чиби Эрис.")
+        addDropdown(d, "UiChibiClearMode", "Очистка кадров GIF", { "UI", "ChibiClearMode" },
+            { "Авто", "Всегда очищать", "По стандарту GIF" },
+            "Авто — исправляет наслоение прозрачных стикер-гифок (в т.ч. с disposal 0/1). Всегда очищать — принудительно стирает прошлый кадр.",
+            function()
+                if isSyncingUI then return end
+                if UiBg and UiBg.invalidateChibiFrames then UiBg.invalidateChibiFrames() end
+            end)
+        d:AddButton({
+            Text = "Очистить кэш гифок и фонов",
+            Tooltip = "Удаляет кэшированные кадры GIF и арты с диска и загружает их заново.",
+            Func = function()
+                if UiBg and UiBg.clearDiskCache then UiBg.clearDiskCache() end
+            end,
+        })
     end)
     addToggle(ui, "UiPreviewOn", "Окно превью ВХ", { "UI", "ShowPreview" },
         "Пристыкованное справа окно с живым предпросмотром рамок, HP, скелета и плашек ВХ.",
@@ -27772,7 +28367,7 @@ do
     regSearch("Пресет: Чистый минимум / Киберпанк / Ледяное стекло / Тактический / Токио Неон / Кровавая луна / Сакура / Годзё / Кицунэ", "Готовые стили оформления и аниме-пресеты")
     local function worldFromPreset(presetName, extra)
         local w = { Preset = presetName }
-        local wp, target = WORLD_PRESETS[presetName], cfg().World
+        local wp, target = C.WORLD_PRESETS[presetName], cfg().World
         if wp then
             for k, val in pairs(wp) do
                 if target[k] ~= nil then w[k] = val end
@@ -28239,6 +28834,7 @@ do
     if type(p.UI.ChibiId) ~= "string" or p.UI.ChibiId == "" then p.UI.ChibiId = "eris:chibi" end
     if type(p.UI.ChibiSize) ~= "number" or p.UI.ChibiSize < 64 or p.UI.ChibiSize > 128 then p.UI.ChibiSize = 84 end
     if type(p.UI.ChibiSpeed) ~= "number" or p.UI.ChibiSpeed < 0.5 or p.UI.ChibiSpeed > 2.0 then p.UI.ChibiSpeed = 1.0 end
+    if p.UI.ChibiClearMode ~= "Авто" and p.UI.ChibiClearMode ~= "Всегда очищать" and p.UI.ChibiClearMode ~= "По стандарту GIF" then p.UI.ChibiClearMode = "Авто" end
     if typeof(p.UI.UiAccent) ~= "Color3" then
         p.UI.UiAccent = (Library and Library._themes and Library._themes[p.UI.Theme] and Library._themes[p.UI.Theme].Accent) or rgb(242, 66, 94)
     end
@@ -28466,7 +29062,9 @@ do
     if not pc.CrouchWhen or pc.CrouchWhen == "" then pc.CrouchWhen = "Всегда (Always)" end
     if pc.CrouchNoCamShake == nil then pc.CrouchNoCamShake = true end
     if pc.AutoPeek == nil then pc.AutoPeek = false end
-    if type(pc.AutoPeekDelay) ~= "number" then pc.AutoPeekDelay = 0.08 end
+    if type(pc.AutoPeekDelay) ~= "number" then pc.AutoPeekDelay = 0.35 end
+    if type(pc.AutoPeekDist) ~= "number" then pc.AutoPeekDist = 10 end
+    if pc.AutoPeekReturnOnKill == nil then pc.AutoPeekReturnOnKill = true end
     if pc.AutoPeekVis == nil then pc.AutoPeekVis = true end
     if typeof(pc.AutoPeekColor) ~= "Color3" then pc.AutoPeekColor = rgb(105, 235, 255) end
     if pc.FakeLag == nil then pc.FakeLag = false end
@@ -28805,6 +29403,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     trackFPS(dt)
     GuiOcclude.beginFrame()
 
+    run("combat pre", Combat.beginFrame)
     run("world", WorldMod.update, dt)
     run("movement", Movement.update, dt)
     run("third person", ThirdPerson.update)
@@ -28829,6 +29428,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("watermark", HUD.updateWatermark)
 
     if Window and Window._visible and Tabs then
+        if UiBg and UiBg.stepBgWash then UiBg.stepBgWash() end
         local tDot = clock()
         if tDot - (ticks.dot or 0) >= 0.25 then
             ticks.dot = tDot
