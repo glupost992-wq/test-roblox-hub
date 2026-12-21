@@ -276,6 +276,10 @@ local function getRootPart(char)
         local bp = body.PrimaryPart or body:FindFirstChild("Chest") or body:FindFirstChild("Head")
         if bp and bp:IsA("BasePart") then return bp end
     end
+    if char:FindFirstChildOfClass("Humanoid") or (playersData and playersData[char] and playersData[char]._isNPC) then
+        local anyPart = char:FindFirstChildWhichIsA("BasePart", true)
+        if anyPart then return anyPart end
+    end
     return nil
 end
 
@@ -322,6 +326,7 @@ local Profile = {
         MaxDistance = 2500,
         TeamCheck = true,
         WallCheck = true,
+        TargetBots = false,
         SilentAim = false,
         SilentKeyMode = "Всегда (Always)",
         SilentFOV = 180,
@@ -333,6 +338,7 @@ local Profile = {
         SilentMaxDistance = 5000,
         SilentTeamCheck = true,
         SilentWallCheck = true,
+        SilentTargetBots = false,
         SilentWallbang = false,
         SilentMagicBullet = false,
         SilentMagicMode = "Умный (Сквозь стены)",
@@ -4431,7 +4437,8 @@ function Module.getHealth(char, hum)
         end
         local wsP = workspace:FindFirstChild("Players")
         local wsC = workspace:FindFirstChild("Characters")
-        if Module.NoHumanoid or (wsP and char:IsDescendantOf(wsP)) or (wsC and char:IsDescendantOf(wsC)) then
+        local pd = playersData[char]
+        if (pd and pd._dummyNoHp) or Module.NoHumanoid or (wsP and char:IsDescendantOf(wsP)) or (wsC and char:IsDescendantOf(wsC)) then
             return 100, 100, true, false
         end
     end
@@ -4829,6 +4836,60 @@ local function setupPlayer(plr)
     ticks.val = 0
 end
 
+local BOT_FOLDER_NAMES = {
+    npcs = true, npc = true, bots = true, bot = true,
+    enemies = true, enemy = true, mobs = true, mob = true,
+    zombies = true, zombie = true, dummies = true, dummy = true,
+    targets = true, target = true, ai = true, units = true,
+    guards = true, soldiers = true, bosses = true, monsters = true,
+    bandits = true, criminals = true, raiders = true, live = true, living = true,
+}
+local BAD_NPC_PARENTS = {
+    ignore = true, dead = true, deadbody = true, deadbodies = true,
+    corpses = true, ragdolls = true, debris = true, effects = true,
+    lobby = true, shop = true, viewmodels = true, rayignore = true,
+}
+local npcWatchSet = setmetatable({}, { __mode = "k" })
+local npcCands = {}
+local npcPoolSeeded = false
+
+local function isDummyRigModel(m)
+    if not m or not m.Parent then return false end
+    local pn = string.lower(m.Parent.Name)
+    if not BOT_FOLDER_NAMES[pn] then return false end
+    return (m:FindFirstChild("Head") or m:FindFirstChild("Torso") or m:FindFirstChild("UpperTorso") or m:FindFirstChild("HumanoidRootPart")) ~= nil
+end
+
+local function trackNpcDescendant(inst)
+    if not inst or not inst.Parent then return end
+    local p = inst.Parent
+    if inst:IsA("Humanoid") then
+        if p:IsA("Model") then npcWatchSet[p] = true end
+    elseif inst:IsA("Model") then
+        if BOT_FOLDER_NAMES[string.lower(p.Name)]
+            or type(inst:GetAttribute("Health")) == "number"
+            or type(inst:GetAttribute("HP")) == "number" then
+            npcWatchSet[inst] = true
+        end
+    elseif (inst:IsA("NumberValue") or inst:IsA("IntValue")) and (inst.Name == "Health" or inst.Name == "HP") then
+        if p:IsA("Model") then npcWatchSet[p] = true end
+    end
+end
+
+local function ensureNpcPool()
+    if not Conns.npcPool then
+        Conns.npcPool = workspace.DescendantAdded:Connect(trackNpcDescendant)
+    end
+    if not npcPoolSeeded then
+        npcPoolSeeded = true
+        for _, inst in ipairs(workspace:GetDescendants()) do
+            trackNpcDescendant(inst)
+        end
+    end
+end
+
+local function sortNpcByDist(a, b) return a.d < b.d end
+
 local function refreshModuleChars()
     local now = clock()
     if ticks.mod ~= 0 and now - ticks.mod < 0.25 then return end
@@ -4865,16 +4926,23 @@ local function refreshModuleChars()
         end
     end
 
-    local function considerWorldRig(m, isNpc)
+    local function considerWorldRig(m, isNpc, allowDummy)
         if not m:IsA("Model") or claimed[m] or m == (LP and LP.Character) then return false end
         local uid = m:GetAttribute("UserId")
         if uid and LP and uid == LP.UserId then return false end
         if isNpc and Players:GetPlayerFromCharacter(m) then return false end
         local hd, rt = Module.findHead(m), getRootPart(m)
         if not (isPartValid(hd) and isPartValid(rt)) then return false end
+        local dummyNoHp = false
         if isNpc then
             local _, _, aliveNpc, knownHp = Module.getHealth(m, nil)
-            if not knownHp or not aliveNpc then return false end
+            if knownHp then
+                if not aliveNpc then return false end
+            elseif allowDummy or isDummyRigModel(m) then
+                dummyNoHp = true
+            else
+                return false
+            end
         elseif Module.isEntryTeammate(m, m) and (partPos(hd) - cameraPos).Magnitude < 2.2 and not cfg().ThirdPerson.Enabled then
             return true
         end
@@ -4882,16 +4950,18 @@ local function refreshModuleChars()
         claimed[m] = true
         local d = playersData[m]
         if not d or not d.parts or d.parts.Character ~= m or not isPartValid(d.parts.Head) or not isPartValid(d.parts.HumanoidRootPart)
-            or (not (d.parts.humanoid and d.parts.humanoid.Parent) and (now - (d._lastRecache or 0)) >= 0.35) then
+            or ((not dummyNoHp) and not (d.parts.humanoid and d.parts.humanoid.Parent) and (now - (d._lastRecache or 0)) >= 0.35) then
             cacheParts(m, m)
             d = playersData[m]
             if d then
                 d._lastRecache = now
                 if isNpc then d._isNPC = true end
+                d._dummyNoHp = dummyNoHp or nil
             end
             ticks.val = 0
         elseif isNpc and d then
             d._isNPC = true
+            d._dummyNoHp = dummyNoHp or nil
         end
         return true
     end
@@ -4913,37 +4983,61 @@ local function refreshModuleChars()
         end
     end
 
-    local e = cfg().ESP
-    if e.Enabled and e.ShowNPCs then
-        if now - (ticks.npc or 0) >= 0.75 then
+    local rootCfg = cfg()
+    local e = rootCfg.ESP
+    local aimCfg = rootCfg.Aimbot
+    local radarCfg = rootCfg.Radar
+    local wantEspBots = (e and e.ShowNPCs == true and (e.Enabled or (radarCfg and radarCfg.Enabled))) == true
+    local wantAimBots = (aimCfg and aimCfg.Enabled == true and aimCfg.TargetBots == true) == true
+    local wantSilentBots = (aimCfg and aimCfg.SilentAim == true and aimCfg.SilentTargetBots == true) == true
+    local wantTrigBots = (aimCfg and aimCfg.TriggerEnabled == true) == true
+    local wantBots = wantEspBots or wantAimBots or wantSilentBots or wantTrigBots
+
+    if wantBots then
+        ensureNpcPool()
+        if now - (ticks.npc or 0) >= 0.45 then
             ticks.npc = now
-            local npcCount = 0
-            local function scanNpcChild(inst)
-                if npcCount >= 40 then return end
-                if inst:IsA("Model") and not claimed[inst] then
-                    if inst:FindFirstChildOfClass("Humanoid") and considerWorldRig(inst, true) then
-                        npcCount += 1
-                    end
-                end
-            end
-            for _, ch in ipairs(workspace:GetChildren()) do
-                if npcCount >= 40 then break end
-                if ch:IsA("Model") then
-                    scanNpcChild(ch)
-                elseif ch:IsA("Folder") then
-                    local ln = string.lower(ch.Name)
-                    if ln == "npcs" or ln == "npc" or ln == "bots" or ln == "enemies" or ln == "mobs" or ln == "zombies" or ln == "dummies" or ln == "targets" then
-                        for _, sub in ipairs(ch:GetChildren()) do
-                            scanNpcChild(sub)
+            tclear(npcCands)
+            local cam = workspace.CurrentCamera
+            for m in pairs(npcWatchSet) do
+                if (not m) or (not m.Parent) or (not m:IsDescendantOf(workspace))
+                    or (cam and (m == cam or m:IsDescendantOf(cam))) then
+                    npcWatchSet[m] = nil
+                elseif (not claimed[m]) and m ~= myCh and m ~= (LP and LP.Character)
+                    and not Players:GetPlayerFromCharacter(m)
+                    and not BAD_NPC_PARENTS[string.lower(m.Parent.Name)] then
+                    local ov = m:FindFirstChild("Player")
+                    local uid = m:GetAttribute("UserId")
+                    if not (ov and ov:IsA("ObjectValue") and ov.Value and ov.Value:IsA("Player"))
+                        and not (uid and LP and uid == LP.UserId) then
+                        local hum = m:FindFirstChildOfClass("Humanoid")
+                        local _, _, aliveNpc, knownHp = Module.getHealth(m, hum)
+                        local isDum = (not knownHp) and isDummyRigModel(m)
+                        if (knownHp and aliveNpc) or isDum then
+                            local rt = getRootPart(m) or Module.findHead(m)
+                            if isPartValid(rt) then
+                                npcCands[#npcCands + 1] = {
+                                    m = m,
+                                    d = (partPos(rt) - cameraPos).Magnitude,
+                                    dum = isDum,
+                                }
+                            end
                         end
                     end
                 end
+            end
+            if #npcCands > 40 then
+                table.sort(npcCands, sortNpcByDist)
+            end
+            local maxN = min(40, #npcCands)
+            for idx = 1, maxN do
+                considerWorldRig(npcCands[idx].m, true, npcCands[idx].dum)
             end
         else
             for k, d in pairs(playersData) do
                 if d._isNPC and typeof(k) == "Instance" and k:IsA("Model") and k.Parent and not claimed[k] then
                     local _, _, aliveNpc = Module.getHealth(k, d.parts and d.parts.humanoid)
-                    if aliveNpc then
+                    if aliveNpc or d._dummyNoHp then
                         activeRigs[k] = true
                         claimed[k] = true
                     end
@@ -7875,11 +7969,13 @@ local function validatePlayers()
         local hum = parts and parts.humanoid
         local char = parts and parts.Character
 
+        local isNpcEntry = (d._isNPC == true)
+        local allowNpcEsp = (not isNpcEntry) or (e.ShowNPCs == true)
         local team = Module.isEntryTeammate(plr, char)
         local hp, maxHp, alive, hasHP = Module.getHealth(char, hum)
         local active = Module.isEntryActive(plr, parts)
         local activePart = isPartValid(hrp) and hrp or (isPartValid(head) and head or nil)
-        local trackable = active and activePart ~= nil
+        local trackable = active and allowNpcEsp and activePart ~= nil
             and char and char.Parent
             and not (strictHideTeams and team)
 
@@ -12140,8 +12236,15 @@ local Aimbot = (function()
         return nil
     end
 
-    local function validTargetEntry(key, parts, A)
+    local function validTargetEntry(key, parts, A, isNpc)
         if key == LP then return nil end
+        if isNpc then
+            local allowBots = (A._targetBots ~= nil) and (A._targetBots == true) or (A.TargetBots == true)
+            if A._targetBots ~= nil then
+                allowBots = (A._targetBots == true)
+            end
+            if not allowBots then return nil end
+        end
         local char = (parts and parts.Character) or getChar(key)
         if not char or not char.Parent then return nil end
         if A.TeamCheck and Module.isEntryTeammate(key, char) then return nil end
@@ -12197,6 +12300,22 @@ local Aimbot = (function()
             if bestVis then return bestVis, bestVisD, true, bestVisOff end
             if not A.WallCheck and bestAny then return bestAny, bestAnyD, true, nil end
             if ignoreFov and (not A.WallCheck) and bestOff then return bestOff, bestOffD, true, nil end
+            local fbRt = getRootPart(char)
+            if isPartValid(fbRt) then
+                local pPos = partPos(fbRt)
+                local d3 = (pPos - camPos).Magnitude
+                if d3 <= maxDist then
+                    local scr, on = cam:WorldToViewportPoint(pPos)
+                    if on and scr.Z > 0 then
+                        local d = (v2(scr.X, scr.Y) - center).Magnitude
+                        if (ignoreFov or d <= fovRad) and isAimVisible(cam, char, fbRt, A) then
+                            return fbRt, d, true, nil
+                        end
+                    elseif ignoreFov and (not A.WallCheck) then
+                        return fbRt, 10000 + d3, true, nil
+                    end
+                end
+            end
             return nil, math.huge, false, nil
         else
             local p = findNamedPart(char, A.TargetPart)
@@ -12256,7 +12375,7 @@ local Aimbot = (function()
         local seenPlrs = {}
         for key, d in pairs(playersData) do
             seenPlrs[key] = true
-            local char = validTargetEntry(key, d.parts, A)
+            local char = validTargetEntry(key, d.parts, A, d._isNPC == true)
             if char then
                 local part, dist2D, _, off = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
                 if part then
@@ -12269,7 +12388,7 @@ local Aimbot = (function()
         end
         for _, plr in ipairs(Players:GetPlayers()) do
             if not seenPlrs[plr] then
-                local char = validTargetEntry(plr, nil, A)
+                local char = validTargetEntry(plr, nil, A, false)
                 if char then
                     local part, dist2D, _, off = pickPart(char, A, cam, center, fovRad, maxDist, camPos)
                     if part then
@@ -12291,6 +12410,7 @@ local Aimbot = (function()
         local sp = A.SilentTargetPart
         silentCfg.TargetPart = (sp and sp ~= "Как в Аимботе" and sp ~= "") and sp or A.TargetPart
         silentCfg.TeamCheck = (A.SilentTeamCheck ~= false)
+        silentCfg._targetBots = (A.SilentTargetBots == true)
         silentCfg.WallCheck = (A.SilentWallCheck ~= false) and (A.SilentWallbang ~= true) and (A.SilentMagicBullet ~= true)
         silentCfg._ignoreFov = (A.SilentMagicBullet == true) and ((A.SilentMagicIgnoreFOV == true) or (A.SilentMagicMode == "Агрессивный (360° Карта)"))
         silentCfg._allowBigHitboxPeek = (C ~= nil and C.HitboxEnabled == true)
@@ -14283,7 +14403,7 @@ local Aimbot = (function()
                     end
                 else
                     local hum = model:FindFirstChildOfClass("Humanoid")
-                    if hum and model ~= myChar and (not LP or model ~= LP.Character) then
+                    if (hum or playersData[model] ~= nil) and model ~= myChar and (not LP or model ~= LP.Character) then
                         targetChar, targetKey = model, model
                     end
                 end
@@ -26320,6 +26440,12 @@ do
             "Не наводится на игроков вашей команды.")
         addToggle(am, "AimWallCheck", "Проверка стен", { "Aimbot", "WallCheck" },
             "Игнорирует врагов за стенами (пробивает стекло/листву, если включено в ВХ).")
+        addToggle(am, "AimTargetBots", "Аимбот на ботов / NPC", { "Aimbot", "TargetBots" },
+            "Позволяет обычному аимботу наводиться на живых ботов, мобов и манекенов (работает даже при выключенном ESP).",
+            function()
+                ticks.npc = 0
+                ticks.mod = 0
+            end)
         addToggle(am, "AimAutoFP", "Авто-лок в 1-м лице", { "Aimbot", "AutoFPLock" },
             "В виде от 1-го лица наводится моментально без задержки сглаживания.")
         addToggle(am, "AimCursorLock", "Фиксация курсора (LockCenter)", { "Aimbot", "CursorLock" },
@@ -26531,6 +26657,12 @@ do
             "Не перенаправляет пули в союзников.")
         addToggle(sa, "AimSilentWall", "Проверка стен (Silent)", { "Aimbot", "SilentWallCheck" },
             "Не стреляет через стены (автоматически игнорируется при включении Wallbang или Magic Bullet).")
+        addToggle(sa, "AimSilentBots", "Silent Aim на ботов / NPC", { "Aimbot", "SilentTargetBots" },
+            "Позволяет Silent Aim, Wallbang и Magic Bullet перенаправлять пули в ботов, мобов и манекенов.",
+            function()
+                ticks.npc = 0
+                ticks.mod = 0
+            end)
         addToggle(sa, "AimSilentWallbang", "Wallbang (Прострел стен)", { "Aimbot", "SilentWallbang" },
             "Игнорирует препятствия и стены для лучей Raycast / FindPartOnRay — пули проходят прямо к выбранной цели.")
         addToggle(sa, "AimSilentMagic", "Magic Bullet (Улучшенный)", { "Aimbot", "SilentMagicBullet" },
@@ -29059,8 +29191,10 @@ do
     if typeof(p.Aimbot.SilentFOVColor) ~= "Color3" then p.Aimbot.SilentFOVColor = rgb(105, 235, 255) end
     if not p.Aimbot.SilentTargetPart or p.Aimbot.SilentTargetPart == "" then p.Aimbot.SilentTargetPart = "Как в Аимботе" end
     if type(p.Aimbot.SilentMaxDistance) ~= "number" or p.Aimbot.SilentMaxDistance < 50 then p.Aimbot.SilentMaxDistance = 5000 end
+    if p.Aimbot.TargetBots == nil then p.Aimbot.TargetBots = false end
     if p.Aimbot.SilentTeamCheck == nil then p.Aimbot.SilentTeamCheck = true end
     if p.Aimbot.SilentWallCheck == nil then p.Aimbot.SilentWallCheck = true end
+    if p.Aimbot.SilentTargetBots == nil then p.Aimbot.SilentTargetBots = false end
     if p.Aimbot.SilentWallbang == nil then p.Aimbot.SilentWallbang = false end
     if p.Aimbot.SilentMagicBullet == nil then p.Aimbot.SilentMagicBullet = false end
     if not p.Aimbot.SilentMagicMode or p.Aimbot.SilentMagicMode == "" then p.Aimbot.SilentMagicMode = "Умный (Сквозь стены)" end
