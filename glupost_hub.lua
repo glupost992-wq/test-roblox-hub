@@ -9838,6 +9838,7 @@ local Aimbot = (function()
         oldIndex = nil,
         useRawMt = false,
         lastRollAt = 0,
+        lastRollShotAt = 0,
         lastRollOk = true,
         inHook = false,
         spreadRays = false,
@@ -11491,6 +11492,7 @@ local Aimbot = (function()
     local function newPredTracker()
         return {
             part = nil,
+            char = nil,
             lastPos = nil,
             lastTime = 0,
             smoothVel = v3(0, 0, 0),
@@ -12139,28 +12141,30 @@ local Aimbot = (function()
                     local pPos = partPos(p)
                     local d3 = (pPos - camPos).Magnitude
                     local halfDiag = (allowPeek and 0.5 * p.Size.Magnitude) or 0
+                    local qPen = (p.CanQuery == false) and 400 or 0
                     if d3 <= maxDist + halfDiag then
                         local scr, on = cam:WorldToViewportPoint(pPos)
                         local centerMatched = false
                         if on and scr.Z > 0 and d3 <= maxDist then
                             local d = (v2(scr.X, scr.Y) - center).Magnitude
                             if ignoreFov or d <= fovRad then
-                                if d < bestAnyD then bestAny, bestAnyD = p, d end
+                                local dq = d + qPen
+                                if dq < bestAnyD then bestAny, bestAnyD = p, dq end
                                 if isAimVisible(cam, char, p, A) then
                                     centerMatched = true
-                                    if d < bestVisD then
-                                        bestVis, bestVisD, bestVisOff = p, d, nil
+                                    if dq < bestVisD then
+                                        bestVis, bestVisD, bestVisOff = p, dq, nil
                                     end
                                 end
                             end
                         elseif ignoreFov and (not A.WallCheck) and d3 <= maxDist then
-                            local offScore = 10000 + d3
+                            local offScore = 10000 + d3 + qPen
                             if offScore < bestOffD then bestOff, bestOffD = p, offScore end
                         end
                         if (not centerMatched) and allowPeek then
                             local peekOff, peekD = findBigHitboxPeekPoint(cam, char, p, A, center, fovRad, ignoreFov)
-                            if peekOff and peekD and peekD < bestVisD then
-                                bestVis, bestVisD, bestVisOff = p, peekD, peekOff
+                            if peekOff and peekD and (peekD + qPen) < bestVisD then
+                                bestVis, bestVisD, bestVisOff = p, peekD + qPen, peekOff
                             end
                         end
                     end
@@ -12204,7 +12208,7 @@ local Aimbot = (function()
         local fovRad = clamp(A.FOV or 200, 10, 2000)
         local maxDist = clamp(A.MaxDistance or 2500, 10, 25000)
         local pMode = A._priorityMode
-        local best, bestDist, bestOffset = nil, math.huge, nil
+        local best, bestDist, bestOffset, bestChar = nil, math.huge, nil, nil
 
         local function evalScore(char, part, dist2D, off)
             if not pMode or pMode == "Прицел (FOV)" then
@@ -12234,7 +12238,7 @@ local Aimbot = (function()
                 if part then
                     local sc = evalScore(char, part, dist2D, off)
                     if sc < bestDist then
-                        best, bestDist, bestOffset = part, sc, off
+                        best, bestDist, bestOffset, bestChar = part, sc, off, char
                     end
                 end
             end
@@ -12247,13 +12251,13 @@ local Aimbot = (function()
                     if part then
                         local sc = evalScore(char, part, dist2D, off)
                         if sc < bestDist then
-                            best, bestDist, bestOffset = part, sc, off
+                            best, bestDist, bestOffset, bestChar = part, sc, off, char
                         end
                     end
                 end
             end
         end
-        return best, bestOffset
+        return best, bestOffset, bestChar
     end
 
     local function pickSilentTarget(cam, A)
@@ -12338,19 +12342,22 @@ local Aimbot = (function()
 
     local function resetPredTracker(tr)
         tr.part = nil
+        tr.char = nil
         tr.lastPos = nil
         tr.smoothVel = v3(0, 0, 0)
         tr.prevVel = v3(0, 0, 0)
         tr.accel = v3(0, 0, 0)
     end
 
-    local function updatePredTrack(tr, target, curPos, now, A)
+    local function updatePredTrack(tr, target, curPos, now, A, targetChar)
         if not target or not curPos then
             resetPredTracker(tr)
             return
         end
-        if tr.part ~= target or not tr.lastPos then
+        local sameCharSwap = (tr.part ~= target and targetChar ~= nil and tr.char == targetChar and tr.lastPos ~= nil)
+        if (tr.part ~= target and not sameCharSwap) or not tr.lastPos then
             tr.part = target
+            tr.char = targetChar
             tr.lastPos = curPos
             tr.lastTime = now
             local initVel = target.AssemblyLinearVelocity or target.Velocity or v3(0, 0, 0)
@@ -12358,6 +12365,12 @@ local Aimbot = (function()
             tr.smoothVel = initVel
             tr.prevVel = initVel
             tr.accel = v3(0, 0, 0)
+            return
+        end
+        if sameCharSwap then
+            tr.part = target
+            tr.lastPos = curPos
+            tr.lastTime = now
             return
         end
         local el = now - tr.lastTime
@@ -12379,12 +12392,14 @@ local Aimbot = (function()
         end
         local chosenVel
         if A and A.PredictResolver ~= false then
-            if rawVel.Magnitude > 140
-                or (rawVel.Magnitude > 16 and derivedVel.Magnitude < 2.5)
-                or (rawVel.Magnitude > 28 and (rawVel - derivedVel).Magnitude > max(35, derivedVel.Magnitude * 1.4)) then
+            local rawMag, drvMag = rawVel.Magnitude, derivedVel.Magnitude
+            if rawMag > 140
+                or (rawMag < 1.5 and drvMag > 3.5)
+                or (rawMag > 10 and drvMag < 2.2)
+                or (rawMag > 22 and (rawVel - derivedVel).Magnitude > max(24, drvMag * 1.15)) then
                 chosenVel = derivedVel
             else
-                chosenVel = rawVel * 0.72 + derivedVel * 0.28
+                chosenVel = rawVel * 0.65 + derivedVel * 0.35
             end
         else
             chosenVel = rawVel
@@ -12423,12 +12438,15 @@ local Aimbot = (function()
         end
 
         local dist = (basePos - originPos).Magnitude
+        local gravMult = (A and A.PredictGravity) or 0
+        local grav = silentState.gravity or 196.2
         local tProj = 0
         if bSpeed > 10 then
             tProj = dist / bSpeed
             for _ = 1, 3 do
                 local tAcc = min(tProj, 0.8)
-                local estPos = basePos + vel * tProj + accel * (0.35 * tAcc * tAcc)
+                local dropEst = (gravMult > 0) and (0.5 * grav * (tProj * tProj) * clamp(gravMult, 0, 2.0)) or 0
+                local estPos = basePos + vel * tProj + accel * (0.35 * tAcc * tAcc) + v3(0, dropEst, 0)
                 tProj = (estPos - originPos).Magnitude / bSpeed
             end
         end
@@ -13032,6 +13050,9 @@ local Aimbot = (function()
         local origWsRaycast = workspace and workspace.Raycast
         local origFindRay = workspace and workspace.FindPartOnRay
         local origFindRayWhite = workspace and workspace.FindPartOnRayWithWhitelist
+        local initCam = workspace and workspace.CurrentCamera
+        local origCamVpr = initCam and initCam.ViewportPointToRay
+        local origCamSpr = initCam and initCam.ScreenPointToRay
 
         local function refreshMouse()
             if silentState.mouse == nil and LP then
@@ -13045,8 +13066,10 @@ local Aimbot = (function()
             if hc >= 100 then return true end
             if hc <= 0 then return false end
             local now = clock()
-            if now - silentState.lastRollAt > 0.06 then
+            local shotAt = visState.lastShotAt or 0
+            if (now - silentState.lastRollAt > 0.035) or (shotAt ~= silentState.lastRollShotAt) then
                 silentState.lastRollAt = now
+                silentState.lastRollShotAt = shotAt
                 silentState.lastRollOk = (math.random() * 100) <= hc
             end
             return silentState.lastRollOk
@@ -13085,13 +13108,25 @@ local Aimbot = (function()
 
         local function isAimRayValid(origin, dir)
             if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return false end
+            if origin ~= origin or dir ~= dir then return false end
             local mag = dir.Magnitude
             if mag < 0.05 then return false end
             local uDir = dir / mag
             local look = silentState.camLook
             local dotLook = uDir.X * look.X + uDir.Y * look.Y + uDir.Z * look.Z
-            if uDir.Y < -0.92 and look.Y > -0.60 and mag <= 20 then return false end
-            if dotLook < -0.55 and mag <= 35 and (origin - silentState.camPos).Magnitude <= 35 then return false end
+            if uDir.Y < -0.94 and look.Y > -0.55 and mag <= 40 then
+                local t = silentState.target
+                local shootDownAtTarget = false
+                if isPartValid(t) then
+                    local td = t.Position - origin
+                    local tm = td.Magnitude
+                    if tm > 0.05 and (td.Y / tm) < -0.78 then
+                        shootDownAtTarget = true
+                    end
+                end
+                if not shootDownAtTarget then return false end
+            end
+            if dotLook < -0.55 and mag <= 48 and (origin - silentState.camPos).Magnitude <= 55 then return false end
             if (origin - silentState.camPos).Magnitude <= 260 then return true end
             local rp = silentState.myRootPos
             if rp and (origin - rp).Magnitude <= 200 then return true end
@@ -13112,11 +13147,15 @@ local Aimbot = (function()
             wbRayParams.FilterDescendantsInstances = wbFilter
             if typeof(params) == "RaycastParams" then
                 wbRayParams.IgnoreWater = params.IgnoreWater
-                if params.CollisionGroup ~= nil then
-                    wbRayParams.CollisionGroup = params.CollisionGroup
+                local cg = (params.CollisionGroup and params.CollisionGroup ~= "") and params.CollisionGroup or "Default"
+                if wbRayParams.CollisionGroup ~= cg then
+                    pcall(function() wbRayParams.CollisionGroup = cg end)
                 end
             else
                 wbRayParams.IgnoreWater = true
+                if wbRayParams.CollisionGroup ~= "Default" then
+                    pcall(function() wbRayParams.CollisionGroup = "Default" end)
+                end
             end
             return wbRayParams
         end
@@ -13203,8 +13242,8 @@ local Aimbot = (function()
             return nil
         end
 
-        local function findMagicClearOrigin(camOrigin, tPart, targetChar, A)
-            local rawPos = tPart.Position
+        local function findMagicClearOrigin(camOrigin, tPart, targetChar, A, basePos)
+            local rawPos = basePos or tPart.Position
             local u = safeUnit(rawPos - camOrigin, silentState.camLook)
             local sz = tPart.Size
             local dirPad = clamp((abs(u.X * sz.X) + abs(u.Y * sz.Y) + abs(u.Z * sz.Z)) * 0.52 + 0.30, 0.35, 7.5)
@@ -13219,12 +13258,11 @@ local Aimbot = (function()
             local right = safeUnit(u:Cross(UP_AXIS), FALLBACK_RIGHT)
             local sidePad = clamp(max(sz.X, sz.Z) * 0.55 + 0.40, 0.45, 5.5)
             local topPad = clamp(sz.Y * 0.55 + 0.45, 0.45, 5.5)
-            local probes = {
-                { rawPos - u * dirPad, u, dirPad + 5 },
-            }
+            local probes = {}
             if abs(prefOff - dirPad) > 0.15 then
-                probes[#probes + 1] = { rawPos - u * prefOff, u, prefOff + 5 }
+                probes[1] = { rawPos - u * prefOff, u, prefOff + 5 }
             end
+            probes[#probes + 1] = { rawPos - u * dirPad, u, dirPad + 5 }
             probes[#probes + 1] = { rawPos + v3(0, topPad, 0), v3(0, -1, 0), topPad + 5 }
             probes[#probes + 1] = { rawPos - v3(0, topPad, 0), v3(0, 1, 0), topPad + 5 }
             probes[#probes + 1] = { rawPos + u * dirPad, -u, dirPad + 5 }
@@ -13236,21 +13274,43 @@ local Aimbot = (function()
             tclear(visIgnore)
             if silentState.cam then visIgnore[#visIgnore + 1] = silentState.cam end
             if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
+            for _, ignName in ipairs({ "Effects", "Debris", "RayIgnore" }) do
+                local ign = workspace:FindFirstChild(ignName)
+                if ign then visIgnore[#visIgnore + 1] = ign end
+            end
             visParams.FilterDescendantsInstances = visIgnore
 
             for i = 1, #probes do
                 local pr = probes[i]
-                local okR, hit = pcall(origWsRaycast, workspace, pr[1], pr[2] * pr[3], visParams)
-                if okR and hit and hit.Instance then
-                    local inst = hit.Instance
-                    if inst == tPart or (targetChar and inst:IsDescendantOf(targetChar)) then
-                        silentState.inHook = prevInHook
-                        return pr[1], pr[2], hit.Position
+                local hit = nil
+                for _ = 1, 3 do
+                    local okR, hRes = pcall(origWsRaycast, workspace, pr[1], pr[2] * pr[3], visParams)
+                    if not (okR and hRes and hRes.Instance) then hit = nil; break end
+                    local hInst = hRes.Instance
+                    if hInst == tPart or (targetChar and hInst:IsDescendantOf(targetChar)) then
+                        hit = hRes
+                        break
                     end
+                    if hInst:IsA("Terrain") then hit = nil; break end
+                    if hInst.Transparency >= 0.85 or (hInst.Transparency >= 0.35 and (hInst.Material == Enum.Material.Glass or not hInst.CanCollide)) then
+                        visIgnore[#visIgnore + 1] = hInst
+                        visParams.FilterDescendantsInstances = visIgnore
+                    else
+                        hit = nil
+                        break
+                    end
+                end
+                if hit then
+                    silentState.inHook = prevInHook
+                    return pr[1], pr[2], hit.Position
                 end
             end
             silentState.inHook = prevInHook
             return rawPos - u * dirPad, u, rawPos
+        end
+
+        local function isHitOnTarget(inst, tPart, targetChar)
+            return inst ~= nil and (inst == tPart or (targetChar ~= nil and inst:IsDescendantOf(targetChar)))
         end
 
         local function runSilentRaycast(ws, origin, dir, params, A, castFn, ncMethod)
@@ -13259,7 +13319,8 @@ local Aimbot = (function()
 
             local isMB = (A.SilentMagicBullet == true)
             local isWB = (A.SilentWallbang == true) or isMB
-            local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
+            local isHitscan = ((A.BulletSpeed or 0) <= 10)
+            local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and isHitscan)
             local rawPos = basePos or tPart.Position
             local aimPos = isMB and tPart.Position or tPos
             local delta = aimPos - origin
@@ -13270,25 +13331,37 @@ local Aimbot = (function()
                 local res = castMagicInclude(ws, origin, tPart, targetChar, dir, params, A, castFn, ncMethod, false)
                 return res, true
             elseif isWB then
-                local startOff = (targetDist > 14500) and (targetDist - 14000) or 0
-                local castOrigin = (startOff > 0) and (origin + u * startOff) or origin
-                local rayLen = min(14990, max(dir.Magnitude, targetDist - startOff + 16))
+                local firstPos = isHitscan and rawPos or aimPos
+                local d1 = firstPos - origin
+                local dist1 = d1.Magnitude
+                local u1 = (dist1 > 1e-4) and (d1 / dist1) or u
+                local startOff = (dist1 > 14500) and (dist1 - 14000) or 0
+                local castOrigin = (startOff > 0) and (origin + u1 * startOff) or origin
+                local rayLen = min(14990, max(dir.Magnitude, dist1 - startOff + 16))
                 local p = buildWbParams(params, tPart)
                 if ncMethod and setNCM then setNCM(ncMethod) end
-                local res = castFn(ws, castOrigin, u * rayLen, p)
+                local res = castFn(ws, castOrigin, u1 * rayLen, p)
                 if res == nil and useSnap then
-                    local d2 = rawPos - origin
-                    local dist2 = d2.Magnitude
-                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
-                    local orig2 = (off2 > 0) and (origin + u2 * off2) or origin
-                    local len2 = min(14990, max(dir.Magnitude, dist2 - off2 + 16))
-                    if ncMethod and setNCM then setNCM(ncMethod) end
-                    res = castFn(ws, orig2, u2 * len2, p)
-                    if res == nil and targetChar and targetChar ~= tPart then
-                        p = buildWbParams(params, targetChar)
+                    if (firstPos - tPart.Position).Magnitude > 0.05 then
+                        local d2 = tPart.Position - origin
+                        local dist2 = d2.Magnitude
+                        local u2 = (dist2 > 1e-4) and (d2 / dist2) or u1
+                        local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                        local orig2 = (off2 > 0) and (origin + u2 * off2) or origin
+                        local len2 = min(14990, max(dir.Magnitude, dist2 - off2 + 16))
                         if ncMethod and setNCM then setNCM(ncMethod) end
                         res = castFn(ws, orig2, u2 * len2, p)
+                    end
+                    if res == nil and targetChar and targetChar ~= tPart then
+                        p = buildWbParams(params, targetChar)
+                        local d3 = tPart.Position - origin
+                        local dist3 = d3.Magnitude
+                        local u3 = (dist3 > 1e-4) and (d3 / dist3) or u1
+                        local off3 = (dist3 > 14500) and (dist3 - 14000) or 0
+                        local orig3 = (off3 > 0) and (origin + u3 * off3) or origin
+                        local len3 = min(14990, max(dir.Magnitude, dist3 - off3 + 16))
+                        if ncMethod and setNCM then setNCM(ncMethod) end
+                        res = castFn(ws, orig3, u3 * len3, p)
                     end
                 end
                 return res, true
@@ -13298,29 +13371,139 @@ local Aimbot = (function()
                 local rayLen = min(14990, max(dir.Magnitude, targetDist - startOff + 16))
                 if ncMethod and setNCM then setNCM(ncMethod) end
                 local res = (params ~= nil) and castFn(ws, castOrigin, u * rayLen, params) or castFn(ws, castOrigin, u * rayLen)
-                local hitTarget = res ~= nil and res.Instance ~= nil and (res.Instance == tPart or (targetChar ~= nil and res.Instance:IsDescendantOf(targetChar)))
-                if (not hitTarget) and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
-                    local d2 = rawPos - origin
-                    local dist2 = d2.Magnitude
-                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
-                    local orig2 = (off2 > 0) and (origin + u2 * off2) or origin
-                    local len2 = min(14990, max(dir.Magnitude, dist2 - off2 + 16))
-                    if ncMethod and setNCM then setNCM(ncMethod) end
-                    local res2 = (params ~= nil) and castFn(ws, orig2, u2 * len2, params) or castFn(ws, orig2, u2 * len2)
-                    local hitTarget2 = res2 ~= nil and res2.Instance ~= nil and (res2.Instance == tPart or (targetChar ~= nil and res2.Instance:IsDescendantOf(targetChar)))
-                    if hitTarget2 or (res == nil and res2 ~= nil) then
-                        res = res2
+                local hitTarget = res ~= nil and isHitOnTarget(res.Instance, tPart, targetChar)
+                if (not hitTarget) and useSnap then
+                    local function tryCastPos(pt)
+                        local d2 = pt - origin
+                        local dist2 = d2.Magnitude
+                        local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
+                        local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                        local orig2 = (off2 > 0) and (origin + u2 * off2) or origin
+                        local len2 = min(14990, max(dir.Magnitude, dist2 - off2 + 16))
+                        if ncMethod and setNCM then setNCM(ncMethod) end
+                        local r2 = (params ~= nil) and castFn(ws, orig2, u2 * len2, params) or castFn(ws, orig2, u2 * len2)
+                        local h2 = r2 ~= nil and isHitOnTarget(r2.Instance, tPart, targetChar)
+                        if h2 or (res == nil and r2 ~= nil) then
+                            res = r2
+                            hitTarget = h2
+                        end
+                        return h2
+                    end
+                    if (rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500 then
+                        tryCastPos(rawPos)
+                    end
+                    if (not hitTarget) and isPartValid(tPart) then
+                        local topPt = tPart.Position + v3(0, tPart.Size.Y * 0.30, 0)
+                        if (topPt - rawPos).Magnitude > 0.1 then
+                            tryCastPos(topPt)
+                        end
+                        if (not hitTarget) and (tPart.Position - rawPos).Magnitude > 0.1 then
+                            tryCastPos(tPart.Position)
+                        end
+                    end
+                    if (not hitTarget) and targetChar and (A.SilentMagicMultiPart ~= false) then
+                        for _, cname in ipairs({ "UpperTorso", "HumanoidRootPart", "Head", "Torso" }) do
+                            local cp = findNamedPart(targetChar, cname)
+                            if cp and cp ~= tPart and isPartValid(cp) then
+                                if tryCastPos(cp.Position) then break end
+                            end
+                        end
                     end
                 end
                 return res, true
             end
         end
 
+        local function runSilentFindRay(ws, ray, A, castFn, ncMethod, nArgs, a2, a3, a4)
+            local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, ray.Origin)
+            if not (tPos and tPart) then return false end
+
+            local isMB = (A.SilentMagicBullet == true)
+            local isWB = (A.SilentWallbang == true) or isMB
+            local isHitscan = ((A.BulletSpeed or 0) <= 10)
+            local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and isHitscan)
+            local rawPos = basePos or tPart.Position
+            local aimPos = isMB and tPart.Position or tPos
+            local d = aimPos - ray.Origin
+            local targetDist = d.Magnitude
+            local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
+
+            local function callLegacy(rObj)
+                if ncMethod and setNCM then setNCM(ncMethod) end
+                if nArgs >= 4 then return castFn(ws, rObj, a2, a3, a4)
+                elseif nArgs == 3 then return castFn(ws, rObj, a2, a3)
+                elseif nArgs == 2 then return castFn(ws, rObj, a2)
+                else return castFn(ws, rObj) end
+            end
+
+            if isWB and origFindRayWhite then
+                if isMB then
+                    local hp, hpos, hn, hm = castMagicInclude(ws, ray.Origin, tPart, targetChar, ray.Direction, nil, A, origFindRayWhite, nil, true)
+                    return true, hp, hpos, hn, hm
+                end
+                local firstPos = isHitscan and rawPos or aimPos
+                local d1 = firstPos - ray.Origin
+                local dist1 = d1.Magnitude
+                local u1 = (dist1 > 1e-4) and (d1 / dist1) or u
+                local off1 = (dist1 > 14500) and (dist1 - 14000) or 0
+                local wbRay = Ray.new(ray.Origin + u1 * off1, u1 * min(14990, max(ray.Direction.Magnitude, dist1 - off1 + 16)))
+                local hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { tPart })
+                if not hp and useSnap and (firstPos - tPart.Position).Magnitude > 0.05 then
+                    local d2 = tPart.Position - ray.Origin
+                    local dist2 = d2.Magnitude
+                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u1
+                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                    wbRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
+                    hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { tPart })
+                end
+                if not hp and targetChar and targetChar ~= tPart then
+                    hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { targetChar })
+                end
+                return true, hp, hpos, hn, hm
+            end
+
+            local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
+            local hp, hpos, hn, hm = callLegacy(Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16))))
+            local hitTarget = isHitOnTarget(hp, tPart, targetChar)
+            if (not hitTarget) and useSnap then
+                local function tryLegacyPos(pt)
+                    local d2 = pt - ray.Origin
+                    local dist2 = d2.Magnitude
+                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
+                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
+                    local hp2, hpos2, hn2, hm2 = callLegacy(Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16))))
+                    local h2 = isHitOnTarget(hp2, tPart, targetChar)
+                    if h2 or (hp == nil and hp2 ~= nil) then
+                        hp, hpos, hn, hm = hp2, hpos2, hn2, hm2
+                        hitTarget = h2
+                    end
+                    return h2
+                end
+                if (rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500 then
+                    tryLegacyPos(rawPos)
+                end
+                if (not hitTarget) and isPartValid(tPart) then
+                    local topPt = tPart.Position + v3(0, tPart.Size.Y * 0.30, 0)
+                    if (topPt - rawPos).Magnitude > 0.1 then tryLegacyPos(topPt) end
+                    if (not hitTarget) and (tPart.Position - rawPos).Magnitude > 0.1 then tryLegacyPos(tPart.Position) end
+                end
+                if (not hitTarget) and targetChar and (A.SilentMagicMultiPart ~= false) then
+                    for _, cname in ipairs({ "UpperTorso", "HumanoidRootPart", "Head", "Torso" }) do
+                        local cp = findNamedPart(targetChar, cname)
+                        if cp and cp ~= tPart and isPartValid(cp) then
+                            if tryLegacyPos(cp.Position) then break end
+                        end
+                    end
+                end
+            end
+            return true, hp, hpos, hn, hm
+        end
+
         local function straightenSpreadRay(ws, origin, dir, params)
             local W = Profile and Profile.Weapon
             if not (W and W.NoSpread and W.NoSpreadRays ~= false) then return nil end
-            if not (visState.m1Down or visState.autoHeldM1 or (clock() - visState.lastShotAt) <= 0.35) then return nil end
+            local lastTrig = max(visState.lastShotAt or 0, visState.lastFireInput or 0)
+            if not (visState.m1Down or visState.autoHeldM1 or (clock() - lastTrig) <= 0.40) then return nil end
             if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return nil end
             local dMag = dir.Magnitude
             if dMag < 4 or not isAimRayValid(origin, dir) then return nil end
@@ -13333,12 +13516,14 @@ local Aimbot = (function()
             local uDir = dir / dMag
             if uDir:Dot(refDir) < 0.80 then return nil end
             local baseDir = refDir
-            if (origin - vpRay.Origin).Magnitude > 0.45 then
+            if (origin - vpRay.Origin).Magnitude > 0.45 and origWsRaycast then
                 local traceDist = min(2000, max(dMag, 500))
+                local prevH = silentState.inHook
+                silentState.inHook = true
                 local hit = nil
-                if typeof(params) == "RaycastParams" and origWsRaycast then
+                if typeof(params) == "RaycastParams" then
                     hit = origWsRaycast(ws, vpRay.Origin, refDir * traceDist, params)
-                elseif origWsRaycast then
+                else
                     tclear(visIgnore)
                     visIgnore[1] = cam
                     if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
@@ -13347,6 +13532,7 @@ local Aimbot = (function()
                     visParams.FilterDescendantsInstances = visIgnore
                     hit = origWsRaycast(ws, vpRay.Origin, refDir * traceDist, visParams)
                 end
+                silentState.inHook = prevH
                 local aimPt = hit and hit.Position or (vpRay.Origin + refDir * traceDist)
                 baseDir = safeUnit(aimPt - origin, refDir)
             end
@@ -13383,58 +13569,9 @@ local Aimbot = (function()
                     if silentState.active then
                         local A = Profile and Profile.Aimbot
                         if A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
-                            local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, ray.Origin)
-                            if tPos and tPart then
-                                local isMB = (A.SilentMagicBullet == true)
-                                local isWB = (A.SilentWallbang == true) or isMB
-                                local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
-                                local rawPos = basePos or tPart.Position
-                                local aimPos = isMB and tPart.Position or tPos
-                                local d = aimPos - ray.Origin
-                                local targetDist = d.Magnitude
-                                local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
-
-                                if isWB and origFindRayWhite then
-                                    local hp, hpos, hn, hm
-                                    if isMB then
-                                        hp, hpos, hn, hm = castMagicInclude(ws, ray.Origin, tPart, targetChar, ray.Direction, nil, A, origFindRayWhite, nil, true)
-                                    else
-                                        local off1 = (targetDist > 14500) and (targetDist - 14000) or 0
-                                        local wbRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
-                                        hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { tPart })
-                                        if not hp and useSnap then
-                                            local d2 = rawPos - ray.Origin
-                                            local dist2 = d2.Magnitude
-                                            local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                                            local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
-                                            wbRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
-                                            hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { tPart })
-                                        end
-                                        if not hp and targetChar and targetChar ~= tPart then
-                                            hp, hpos, hn, hm = origFindRayWhite(ws, wbRay, { targetChar })
-                                        end
-                                    end
-                                    return hp, hpos, hn, hm
-                                else
-                                    local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
-                                    local newRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
-                                    local hp, hpos, hn, hm = origFn(ws, newRay, a2, a3, a4, ...)
-                                    local hitTarget = hp ~= nil and (hp == tPart or (targetChar ~= nil and hp:IsDescendantOf(targetChar)))
-                                    if (not hitTarget) and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
-                                        local d2 = rawPos - ray.Origin
-                                        local dist2 = d2.Magnitude
-                                        local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                                        local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
-                                        local snapRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
-                                        local hp2, hpos2, hn2, hm2 = origFn(ws, snapRay, a2, a3, a4, ...)
-                                        local hitTarget2 = hp2 ~= nil and (hp2 == tPart or (targetChar ~= nil and hp2:IsDescendantOf(targetChar)))
-                                        if hitTarget2 or (hp == nil and hp2 ~= nil) then
-                                            return hp2, hpos2, hn2, hm2
-                                        end
-                                    end
-                                    return hp, hpos, hn, hm
-                                end
-                            end
+                            local nArgs = (a4 ~= nil and 4) or (a3 ~= nil and 3) or (a2 ~= nil and 2) or 1
+                            local handled, hp, hpos, hn, hm = runSilentFindRay(ws, ray, A, origFn, nil, nArgs, a2, a3, a4)
+                            if handled then return hp, hpos, hn, hm end
                         end
                     elseif silentState.spreadRays then
                         local newDir = straightenSpreadRay(ws, ray.Origin, ray.Direction, nil)
@@ -13449,6 +13586,44 @@ local Aimbot = (function()
         local wsFindRayProxy = origFindRay and makeFindRayProxy(origFindRay) or nil
         local wsFindRayIgnoreProxy = origFindRayIgnore and makeFindRayProxy(origFindRayIgnore) or nil
         local wsFindRayWhiteProxy = origFindRayWhite and makeFindRayProxy(origFindRayWhite) or nil
+
+        local function makeCamRayProxy(methodName, origFn)
+            return newCC(function(camSelf, ...)
+                if silentState.dead or silentState.inHook or not silentState.active
+                    or typeof(camSelf) ~= "Instance" or not camSelf:IsA("Camera")
+                    or (chkCaller and chkCaller()) then
+                    if origFn then return origFn(camSelf, ...) end
+                    local prevH = silentState.inHook
+                    silentState.inHook = true
+                    local r = (methodName == "ScreenPointToRay") and camSelf:ScreenPointToRay(...) or camSelf:ViewportPointToRay(...)
+                    silentState.inHook = prevH
+                    return r
+                end
+                local origRay
+                if origFn then
+                    origRay = origFn(camSelf, ...)
+                else
+                    local prevH = silentState.inHook
+                    silentState.inHook = true
+                    origRay = (methodName == "ScreenPointToRay") and camSelf:ScreenPointToRay(...) or camSelf:ViewportPointToRay(...)
+                    silentState.inHook = prevH
+                end
+                local A = Profile and Profile.Aimbot
+                if A and methodAllows(A, "cam") and typeof(origRay) == "Ray" then
+                    local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, origRay.Origin)
+                    if tPos and tPart then
+                        if A.SilentMagicBullet then
+                            local spOrig, spDir = findMagicClearOrigin(origRay.Origin, tPart, targetChar, A, basePos)
+                            return Ray.new(spOrig, spDir)
+                        end
+                        return Ray.new(origRay.Origin, safeUnit(tPos - origRay.Origin, origRay.Direction))
+                    end
+                end
+                return origRay
+            end)
+        end
+        local camVprProxy = makeCamRayProxy("ViewportPointToRay", origCamVpr)
+        local camSprProxy = makeCamRayProxy("ScreenPointToRay", origCamSpr)
 
         local function makeNamecallWrapper(getOld)
             return newCC(function(self, ...)
@@ -13521,97 +13696,26 @@ local Aimbot = (function()
                         end
                         local A = Profile and Profile.Aimbot
                         if silentState.active and typeof(ray) == "Ray" and A and methodAllows(A, "ray") and isAimRayValid(ray.Origin, ray.Direction) then
-                            local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, ray.Origin)
-                            if tPos and tPart then
-                                local isMB = (A.SilentMagicBullet == true)
-                                local isWB = (A.SilentWallbang == true) or isMB
-                                local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and ((A.BulletSpeed or 0) <= 10))
-                                local rawPos = basePos or tPart.Position
-                                local aimPos = isMB and tPart.Position or tPos
-                                local d = aimPos - ray.Origin
-                                local targetDist = d.Magnitude
-                                local u = (targetDist > 1e-4) and (d / targetDist) or safeUnit(ray.Direction, silentState.camLook)
-
-                                if isWB and origFindRayWhite then
-                                    local hp, hpos, hn, hm
-                                    if isMB then
-                                        hp, hpos, hn, hm = castMagicInclude(self, ray.Origin, tPart, targetChar, ray.Direction, nil, A, origFindRayWhite, nil, true)
-                                    else
-                                        local off1 = (targetDist > 14500) and (targetDist - 14000) or 0
-                                        local wbRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
-                                        hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { tPart })
-                                        if not hp and useSnap then
-                                            local d2 = rawPos - ray.Origin
-                                            local dist2 = d2.Magnitude
-                                            local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                                            local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
-                                            wbRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
-                                            hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { tPart })
-                                        end
-                                        if not hp and targetChar and targetChar ~= tPart then
-                                            hp, hpos, hn, hm = origFindRayWhite(self, wbRay, { targetChar })
-                                        end
-                                    end
-                                    return hp, hpos, hn, hm
-                                end
-
-                                if setNCM then setNCM(m) end
-                                local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
-                                local newRay = Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16)))
-                                local nArgs = select("#", ...)
-                                local a2, a3, a4 = select(2, ...)
-                                local hp, hpos, hn, hm
-                                if nArgs >= 4 then
-                                    hp, hpos, hn, hm = oldNC(self, newRay, a2, a3, a4)
-                                elseif nArgs == 3 then
-                                    hp, hpos, hn, hm = oldNC(self, newRay, a2, a3)
-                                elseif nArgs == 2 then
-                                    hp, hpos, hn, hm = oldNC(self, newRay, a2)
-                                else
-                                    hp, hpos, hn, hm = oldNC(self, newRay)
-                                end
-                                if not (hp ~= nil and (hp == tPart or (targetChar ~= nil and hp:IsDescendantOf(targetChar))))
-                                    and useSnap and ((rawPos - aimPos).Magnitude > 0.05 or targetDist > 14500) then
-                                    local d2 = rawPos - ray.Origin
-                                    local dist2 = d2.Magnitude
-                                    local u2 = (dist2 > 1e-4) and (d2 / dist2) or u
-                                    local off2 = (dist2 > 14500) and (dist2 - 14000) or 0
-                                    local snapRay = Ray.new(ray.Origin + u2 * off2, u2 * min(14990, max(ray.Direction.Magnitude, dist2 - off2 + 16)))
-                                    if setNCM then setNCM(m) end
-                                    local hp2, hpos2, hn2, hm2
-                                    if nArgs >= 4 then
-                                        hp2, hpos2, hn2, hm2 = oldNC(self, snapRay, a2, a3, a4)
-                                    elseif nArgs == 3 then
-                                        hp2, hpos2, hn2, hm2 = oldNC(self, snapRay, a2, a3)
-                                    elseif nArgs == 2 then
-                                        hp2, hpos2, hn2, hm2 = oldNC(self, snapRay, a2)
-                                    else
-                                        hp2, hpos2, hn2, hm2 = oldNC(self, snapRay)
-                                    end
-                                    local hitTarget2 = hp2 ~= nil and (hp2 == tPart or (targetChar ~= nil and hp2:IsDescendantOf(targetChar)))
-                                    if hitTarget2 or (hp == nil and hp2 ~= nil) then
-                                        return hp2, hpos2, hn2, hm2
-                                    end
-                                end
-                                return hp, hpos, hn, hm
-                            end
+                            local nArgs = select("#", ...)
+                            local a2, a3, a4 = select(2, ...)
+                            local handled, hp, hpos, hn, hm = runSilentFindRay(self, ray, A, oldNC, m, nArgs, a2, a3, a4)
+                            if handled then return hp, hpos, hn, hm end
                         end
                         if setNCM then setNCM(m) end
                     end
                 elseif isCam and (m == "ViewportPointToRay" or m == "ScreenPointToRay" or m == "viewportPointToRay" or m == "screenPointToRay") then
                     local A = Profile and Profile.Aimbot
-                    local tPos, tPart, targetChar = nil, nil, nil
-                    if A and methodAllows(A, "cam") then
-                        tPos, tPart, targetChar = safeGetSilentTarget(A, silentState.camPos)
-                    end
                     if setNCM then setNCM(m) end
                     local origRay = oldNC(self, ...)
-                    if tPos and typeof(origRay) == "Ray" then
-                        if A and A.SilentMagicBullet and tPart then
-                            local spOrig, spDir = findMagicClearOrigin(origRay.Origin, tPart, targetChar, A)
-                            return Ray.new(spOrig, spDir)
+                    if A and methodAllows(A, "cam") and typeof(origRay) == "Ray" then
+                        local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, origRay.Origin)
+                        if tPos and tPart then
+                            if A.SilentMagicBullet then
+                                local spOrig, spDir = findMagicClearOrigin(origRay.Origin, tPart, targetChar, A, basePos)
+                                return Ray.new(spOrig, spDir)
+                            end
+                            return Ray.new(origRay.Origin, safeUnit(tPos - origRay.Origin, origRay.Direction))
                         end
-                        return Ray.new(origRay.Origin, safeUnit(tPos - origRay.Origin, origRay.Direction))
                     end
                     return origRay
                 end
@@ -13630,12 +13734,12 @@ local Aimbot = (function()
                         or key == "hit" or key == "target" or key == "unitRay" or key == "origin" then
                         local A = Profile and Profile.Aimbot
                         if A and methodAllows(A, "mouse") then
-                            local tPos, tPart, targetChar = safeGetSilentTarget(A, silentState.camPos)
+                            local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, silentState.camPos)
                             if tPos and tPart then
                                 local isMB = (A.SilentMagicBullet == true)
                                 local spawnPos, dir, aimPt
                                 if isMB then
-                                    spawnPos, dir, aimPt = findMagicClearOrigin(silentState.camPos, tPart, targetChar, A)
+                                    spawnPos, dir, aimPt = findMagicClearOrigin(silentState.camPos, tPart, targetChar, A, basePos)
                                 else
                                     aimPt = tPos
                                     dir = safeUnit(aimPt - silentState.camPos, silentState.camLook)
@@ -13652,6 +13756,12 @@ local Aimbot = (function()
                                 end
                             end
                         end
+                    end
+                elseif silentState.active and ((silentState.cam ~= nil and rawequal(self, silentState.cam)) or rawequal(self, workspace.CurrentCamera)) then
+                    if key == "ViewportPointToRay" or key == "viewportPointToRay" then
+                        return camVprProxy
+                    elseif key == "ScreenPointToRay" or key == "screenPointToRay" then
+                        return camSprProxy
                     end
                 elseif rawequal(self, workspace) then
                     if (key == "Raycast" or key == "raycast") and origWsRaycast then
@@ -14284,17 +14394,17 @@ local Aimbot = (function()
                     fireRapidPulse(eqWep, silentBurst - 1, nil)
                 end
             end
-            local prevAim, prevSil = nil, nil
+            local prevAim, prevSil, prevAimChar, prevSilChar = nil, nil, nil, nil
             if wantPreview then
-                if aimEnabled then prevAim = closestToFov(cam, A) end
-                if silentEnabled then prevSil = pickSilentTarget(cam, A) end
+                if aimEnabled then prevAim, _, prevAimChar = closestToFov(cam, A) end
+                if silentEnabled then prevSil, _, prevSilChar = pickSilentTarget(cam, A) end
                 if isPartValid(prevAim) then
-                    updatePredTrack(aimPredTrack, prevAim, partPos(prevAim), nowFrame, A)
+                    updatePredTrack(aimPredTrack, prevAim, partPos(prevAim), nowFrame, A, prevAimChar)
                 else
                     resetPredTracker(aimPredTrack)
                 end
                 if isPartValid(prevSil) then
-                    updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A)
+                    updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A, prevSilChar)
                 else
                     resetPredTracker(silentPredTrack)
                 end
@@ -14318,13 +14428,13 @@ local Aimbot = (function()
 
         local firedThisFrame = false
         if silentActive then
-            local newSilent, newSilentOffset = pickSilentTarget(cam, A)
+            local newSilent, newSilentOffset, newSilentChar = pickSilentTarget(cam, A)
             if isPartValid(newSilent) then
                 silentState.target = newSilent
-                silentState.targetChar = newSilent:FindFirstAncestorOfClass("Model")
+                silentState.targetChar = newSilentChar or newSilent:FindFirstAncestorOfClass("Model")
                 silentState.aimLocalOffset = newSilentOffset
                 silentState.active = true
-                updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A)
+                updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A, silentState.targetChar)
                 if A.SilentAutoFire and (not isPhysM1) and (not visState.autoHeldM1) and (nowFrame - lastSilentFire) >= effSilentRate then
                     local eqWep = findEquippedWeaponKey(myChar)
                     if fireAutoInput(eqWep, silentBurst, effSilentRate, nowFrame, cam) then
@@ -14350,8 +14460,8 @@ local Aimbot = (function()
             silentState.aimLocalOffset = nil
             if not (A.AutoFire and aimActive) and not (trigFired or (triggerEnabled and visState.autoHeldM1)) then releaseAutoM1(cam) end
             if wantPreview and silentEnabled then
-                local prevSil = pickSilentTarget(cam, A)
-                if isPartValid(prevSil) then updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A)
+                local prevSil, _, prevSilChar = pickSilentTarget(cam, A)
+                if isPartValid(prevSil) then updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A, prevSilChar)
                 else resetPredTracker(silentPredTrack) end
             else
                 resetPredTracker(silentPredTrack)
