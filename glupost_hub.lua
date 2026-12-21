@@ -9842,6 +9842,21 @@ local Aimbot = (function()
         lastRollOk = true,
         inHook = false,
         spreadRays = false,
+        frameId = 0,
+        cacheFrame = -1,
+        cachePart = nil,
+        cacheOrigin = nil,
+        cachePredPos = nil,
+        cacheBasePos = nil,
+        magicCacheFrame = -1,
+        magicCachePart = nil,
+        magicCacheOrigin = nil,
+        magicSpawn = nil,
+        magicDir = nil,
+        magicHit = nil,
+        fallbackParts = {},
+        wsIgnList = {},
+        wsIgnAt = -10,
     }
     local wbFilter = {}
     local wbRayParams = RaycastParams.new()
@@ -11905,9 +11920,18 @@ local Aimbot = (function()
         if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
         local myCustom = LP and getChar(LP)
         if myCustom and myCustom ~= (LP and LP.Character) then visIgnore[#visIgnore + 1] = myCustom end
-        for _, ignName in ipairs({ "Effects", "Debris", "RayIgnore" }) do
-            local ign = workspace:FindFirstChild(ignName)
-            if ign then visIgnore[#visIgnore + 1] = ign end
+        local nowIgn = clock()
+        if (nowIgn - silentState.wsIgnAt) > 1.0 then
+            silentState.wsIgnAt = nowIgn
+            tclear(silentState.wsIgnList)
+            for _, ignName in ipairs({ "Effects", "Debris", "RayIgnore" }) do
+                local ign = workspace:FindFirstChild(ignName)
+                if ign then silentState.wsIgnList[#silentState.wsIgnList + 1] = ign end
+            end
+        end
+        local ignList = silentState.wsIgnList
+        for i = 1, #ignList do
+            visIgnore[#visIgnore + 1] = ignList[i]
         end
         visParams.FilterDescendantsInstances = visIgnore
         local totalLen = delta.Magnitude
@@ -13079,6 +13103,10 @@ local Aimbot = (function()
             local t = silentState.target
             if not isPartValid(t) then return nil, nil, nil, nil end
             local orig = refOrigin or silentState.camPos
+            if silentState.cacheFrame == silentState.frameId and silentState.cachePart == t
+                and silentState.cacheOrigin and (orig - silentState.cacheOrigin).Magnitude <= 1.25 then
+                return silentState.cachePredPos, t, silentState.targetChar, silentState.cacheBasePos
+            end
             local basePos = silentState.aimLocalOffset and t.CFrame:PointToWorldSpace(silentState.aimLocalOffset) or t.Position
             local predPos = computePredictedPos(t, orig, A, basePos, silentPredTrack)
             if silentState.aimLocalOffset and predPos and (predPos - basePos).Magnitude > 0.05
@@ -13088,19 +13116,25 @@ local Aimbot = (function()
                     predPos = basePos
                 end
             end
+            silentState.cacheFrame = silentState.frameId
+            silentState.cachePart = t
+            silentState.cacheOrigin = orig
+            silentState.cachePredPos = predPos
+            silentState.cacheBasePos = basePos
             return predPos, t, silentState.targetChar, basePos
         end
 
         local function safeGetSilentTarget(A, refOrigin)
+            local t = silentState.target
+            if not isPartValid(t) then return nil, nil, nil, nil end
+            local okC, resC = pcall(passesHitChance, A)
+            if not (okC and resC == true) then
+                return nil, nil, nil, nil
+            end
             silentState.inHook = true
             local ok, tPos, tPart, targetChar, basePos = pcall(getSilentTargetPos, A, refOrigin)
-            local okChance = false
-            if ok and tPos and isPartValid(tPart) then
-                local okC, resC = pcall(passesHitChance, A)
-                okChance = (okC and resC == true)
-            end
             silentState.inHook = false
-            if ok and okChance and tPos and isPartValid(tPart) then
+            if ok and tPos and isPartValid(tPart) then
                 return tPos, tPart, targetChar, basePos
             end
             return nil, nil, nil, nil
@@ -13111,6 +13145,12 @@ local Aimbot = (function()
             if origin ~= origin or dir ~= dir then return false end
             local mag = dir.Magnitude
             if mag < 0.05 then return false end
+            if mag < 3.5 then
+                local t = silentState.target
+                if not isPartValid(t) or (t.Position - origin).Magnitude > 12 then
+                    return false
+                end
+            end
             local uDir = dir / mag
             local look = silentState.camLook
             local dotLook = uDir.X * look.X + uDir.Y * look.Y + uDir.Z * look.Z
@@ -13164,13 +13204,19 @@ local Aimbot = (function()
             local mode = A.SilentMagicMode or "Умный (Сквозь стены)"
             local mbOff = clamp(A.SilentMagicDist or 2.5, 0.4, 8.0)
             local tightOnly = (mode == "Вплотную к хитбоксу")
-            local cand = { tPart }
-            if (A.SilentMagicMultiPart ~= false) and targetChar then
-                for _, cname in ipairs({ "Head", "UpperTorso", "HumanoidRootPart", "Torso", "LowerTorso" }) do
-                    local cp = findNamedPart(targetChar, cname)
-                    if cp and cp ~= tPart and isPartValid(cp) then
-                        cand[#cand + 1] = cp
-                    end
+            local isShootingNow = visState.m1Down or visState.autoHeldM1 or (clock() - max(visState.lastShotAt or 0, visState.lastFireInput or 0)) <= 0.25
+
+            local function trySingle(inst, orig, vec)
+                if isFindRay then
+                    local hp, hpos, hn, hm = castFn(ws, Ray.new(orig, vec), { inst })
+                    if hp then return true, hp, hpos, hn, hm end
+                    return false
+                else
+                    local p = buildWbParams(params, inst)
+                    if ncMethod and setNCM then setNCM(ncMethod) end
+                    local res = castFn(ws, orig, vec, p)
+                    if res ~= nil then return true, res end
+                    return false
                 end
             end
 
@@ -13179,53 +13225,64 @@ local Aimbot = (function()
                 local maxHalf = max(sz.X, sz.Y, sz.Z) * 0.55 + 5.0
                 local o1 = tightOnly and min(mbOff, dirPad + 0.15) or max(mbOff, dirPad)
                 if o1 < dirPad then o1 = dirPad end
-                local attempts = {
-                    { ptPos - u * o1, u * (o1 + maxHalf) },
-                }
-                if o1 > dirPad + 0.08 then
-                    attempts[#attempts + 1] = { ptPos - u * dirPad, u * (dirPad + maxHalf) }
+                local ok1, r1, r2, r3, r4 = trySingle(inst, ptPos - u * o1, u * (o1 + maxHalf))
+                if ok1 or not isShootingNow then
+                    return ok1, r1, r2, r3, r4
                 end
-                attempts[#attempts + 1] = { ptPos + v3(0, sz.Y * 0.55 + 0.85, 0), v3(0, -(sz.Y + 4.5), 0) }
-                attempts[#attempts + 1] = { ptPos + u * dirPad, -u * (dirPad + maxHalf) }
+                if o1 > dirPad + 0.08 then
+                    ok1, r1, r2, r3, r4 = trySingle(inst, ptPos - u * dirPad, u * (dirPad + maxHalf))
+                    if ok1 then return true, r1, r2, r3, r4 end
+                end
+                ok1, r1, r2, r3, r4 = trySingle(inst, ptPos + v3(0, sz.Y * 0.55 + 0.85, 0), v3(0, -(sz.Y + 4.5), 0))
+                if ok1 then return true, r1, r2, r3, r4 end
+                ok1, r1, r2, r3, r4 = trySingle(inst, ptPos + u * dirPad, -u * (dirPad + maxHalf))
+                if ok1 then return true, r1, r2, r3, r4 end
                 if not tightOnly then
                     local right = safeUnit(u:Cross(UP_AXIS), FALLBACK_RIGHT)
                     local sidePad = clamp(max(sz.X, sz.Z) * 0.55 + 0.45, 0.45, 6.0)
-                    attempts[#attempts + 1] = { ptPos + right * sidePad, -right * (sidePad + maxHalf) }
-                    attempts[#attempts + 1] = { ptPos - right * sidePad, right * (sidePad + maxHalf) }
-                end
-
-                for i = 1, #attempts do
-                    local orig, vec = attempts[i][1], attempts[i][2]
-                    if isFindRay then
-                        local hp, hpos, hn, hm = castFn(ws, Ray.new(orig, vec), { inst })
-                        if hp then return true, hp, hpos, hn, hm end
-                    else
-                        local p = buildWbParams(params, inst)
-                        if ncMethod and setNCM then setNCM(ncMethod) end
-                        local res = castFn(ws, orig, vec, p)
-                        if res ~= nil then return true, res end
-                    end
+                    ok1, r1, r2, r3, r4 = trySingle(inst, ptPos + right * sidePad, -right * (sidePad + maxHalf))
+                    if ok1 then return true, r1, r2, r3, r4 end
+                    ok1, r1, r2, r3, r4 = trySingle(inst, ptPos - right * sidePad, right * (sidePad + maxHalf))
+                    if ok1 then return true, r1, r2, r3, r4 end
                 end
                 return false
             end
 
             local fallbackPos = tPart.Position
-            for idx = 1, #cand do
-                local cp = cand[idx]
-                local cpPos = cp.Position
-                local delta = cpPos - origin
+            do
+                local delta = fallbackPos - origin
                 local dist = delta.Magnitude
                 local u = (dist > 1e-4) and (delta / dist) or safeUnit(baseDir, silentState.camLook)
                 if isFindRay then
-                    local okH, hp, hpos, hn, hm = tryPart(cp, cpPos, cp.Size, u)
+                    local okH, hp, hpos, hn, hm = tryPart(tPart, fallbackPos, tPart.Size, u)
                     if okH then return hp, hpos, hn, hm end
                 else
-                    local okH, res = tryPart(cp, cpPos, cp.Size, u)
+                    local okH, res = tryPart(tPart, fallbackPos, tPart.Size, u)
                     if okH then return res end
                 end
             end
 
-            if targetChar and targetChar ~= tPart then
+            if isShootingNow and (A.SilentMagicMultiPart ~= false) then
+                local fbParts = silentState.fallbackParts
+                for idx = 1, #fbParts do
+                    local cp = fbParts[idx]
+                    if cp ~= tPart and isPartValid(cp) then
+                        local cpPos = cp.Position
+                        local delta = cpPos - origin
+                        local dist = delta.Magnitude
+                        local u = (dist > 1e-4) and (delta / dist) or safeUnit(baseDir, silentState.camLook)
+                        if isFindRay then
+                            local okH, hp, hpos, hn, hm = tryPart(cp, cpPos, cp.Size, u)
+                            if okH then return hp, hpos, hn, hm end
+                        else
+                            local okH, res = tryPart(cp, cpPos, cp.Size, u)
+                            if okH then return res end
+                        end
+                    end
+                end
+            end
+
+            if isShootingNow and targetChar and targetChar ~= tPart then
                 local delta = fallbackPos - origin
                 local dist = delta.Magnitude
                 local u = (dist > 1e-4) and (delta / dist) or safeUnit(baseDir, silentState.camLook)
@@ -13243,6 +13300,11 @@ local Aimbot = (function()
         end
 
         local function findMagicClearOrigin(camOrigin, tPart, targetChar, A, basePos)
+            if silentState.magicCacheFrame == silentState.frameId and silentState.magicCachePart == tPart
+                and silentState.magicCacheOrigin and (camOrigin - silentState.magicCacheOrigin).Magnitude <= 1.25 then
+                return silentState.magicSpawn, silentState.magicDir, silentState.magicHit
+            end
+
             local rawPos = basePos or tPart.Position
             local u = safeUnit(rawPos - camOrigin, silentState.camLook)
             local sz = tPart.Size
@@ -13251,8 +13313,18 @@ local Aimbot = (function()
             local mode = A.SilentMagicMode or "Умный (Сквозь стены)"
             local prefOff = (mode == "Вплотную к хитбоксу") and dirPad or max(mbOff, dirPad)
 
+            local function cacheAndReturn(sp, dr, ht)
+                silentState.magicCacheFrame = silentState.frameId
+                silentState.magicCachePart = tPart
+                silentState.magicCacheOrigin = camOrigin
+                silentState.magicSpawn = sp
+                silentState.magicDir = dr
+                silentState.magicHit = ht
+                return sp, dr, ht
+            end
+
             if A.SilentMagicTightWalls == false or not origWsRaycast then
-                return rawPos - u * prefOff, u, rawPos
+                return cacheAndReturn(rawPos - u * prefOff, u, rawPos)
             end
 
             local right = safeUnit(u:Cross(UP_AXIS), FALLBACK_RIGHT)
@@ -13274,9 +13346,18 @@ local Aimbot = (function()
             tclear(visIgnore)
             if silentState.cam then visIgnore[#visIgnore + 1] = silentState.cam end
             if LP and LP.Character then visIgnore[#visIgnore + 1] = LP.Character end
-            for _, ignName in ipairs({ "Effects", "Debris", "RayIgnore" }) do
-                local ign = workspace:FindFirstChild(ignName)
-                if ign then visIgnore[#visIgnore + 1] = ign end
+            local nowIgn = clock()
+            if (nowIgn - silentState.wsIgnAt) > 1.0 then
+                silentState.wsIgnAt = nowIgn
+                tclear(silentState.wsIgnList)
+                for _, ignName in ipairs({ "Effects", "Debris", "RayIgnore" }) do
+                    local ign = workspace:FindFirstChild(ignName)
+                    if ign then silentState.wsIgnList[#silentState.wsIgnList + 1] = ign end
+                end
+            end
+            local ignList = silentState.wsIgnList
+            for idx = 1, #ignList do
+                visIgnore[#visIgnore + 1] = ignList[idx]
             end
             visParams.FilterDescendantsInstances = visIgnore
 
@@ -13302,11 +13383,11 @@ local Aimbot = (function()
                 end
                 if hit then
                     silentState.inHook = prevInHook
-                    return pr[1], pr[2], hit.Position
+                    return cacheAndReturn(pr[1], pr[2], hit.Position)
                 end
             end
             silentState.inHook = prevInHook
-            return rawPos - u * dirPad, u, rawPos
+            return cacheAndReturn(rawPos - u * dirPad, u, rawPos)
         end
 
         local function isHitOnTarget(inst, tPart, targetChar)
@@ -13372,7 +13453,8 @@ local Aimbot = (function()
                 if ncMethod and setNCM then setNCM(ncMethod) end
                 local res = (params ~= nil) and castFn(ws, castOrigin, u * rayLen, params) or castFn(ws, castOrigin, u * rayLen)
                 local hitTarget = res ~= nil and isHitOnTarget(res.Instance, tPart, targetChar)
-                if (not hitTarget) and useSnap then
+                local isShootingNow = visState.m1Down or visState.autoHeldM1 or (clock() - max(visState.lastShotAt or 0, visState.lastFireInput or 0)) <= 0.25
+                if (not hitTarget) and useSnap and isShootingNow then
                     local function tryCastPos(pt)
                         local d2 = pt - origin
                         local dist2 = d2.Magnitude
@@ -13401,10 +13483,11 @@ local Aimbot = (function()
                             tryCastPos(tPart.Position)
                         end
                     end
-                    if (not hitTarget) and targetChar and (A.SilentMagicMultiPart ~= false) then
-                        for _, cname in ipairs({ "UpperTorso", "HumanoidRootPart", "Head", "Torso" }) do
-                            local cp = findNamedPart(targetChar, cname)
-                            if cp and cp ~= tPart and isPartValid(cp) then
+                    if (not hitTarget) and (A.SilentMagicMultiPart ~= false) then
+                        local fbParts = silentState.fallbackParts
+                        for idx = 1, #fbParts do
+                            local cp = fbParts[idx]
+                            if cp ~= tPart and isPartValid(cp) then
                                 if tryCastPos(cp.Position) then break end
                             end
                         end
@@ -13465,7 +13548,8 @@ local Aimbot = (function()
             local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
             local hp, hpos, hn, hm = callLegacy(Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16))))
             local hitTarget = isHitOnTarget(hp, tPart, targetChar)
-            if (not hitTarget) and useSnap then
+            local isShootingNow = visState.m1Down or visState.autoHeldM1 or (clock() - max(visState.lastShotAt or 0, visState.lastFireInput or 0)) <= 0.25
+            if (not hitTarget) and useSnap and isShootingNow then
                 local function tryLegacyPos(pt)
                     local d2 = pt - ray.Origin
                     local dist2 = d2.Magnitude
@@ -13487,10 +13571,11 @@ local Aimbot = (function()
                     if (topPt - rawPos).Magnitude > 0.1 then tryLegacyPos(topPt) end
                     if (not hitTarget) and (tPart.Position - rawPos).Magnitude > 0.1 then tryLegacyPos(tPart.Position) end
                 end
-                if (not hitTarget) and targetChar and (A.SilentMagicMultiPart ~= false) then
-                    for _, cname in ipairs({ "UpperTorso", "HumanoidRootPart", "Head", "Torso" }) do
-                        local cp = findNamedPart(targetChar, cname)
-                        if cp and cp ~= tPart and isPartValid(cp) then
+                if (not hitTarget) and (A.SilentMagicMultiPart ~= false) then
+                    local fbParts = silentState.fallbackParts
+                    for idx = 1, #fbParts do
+                        local cp = fbParts[idx]
+                        if cp ~= tPart and isPartValid(cp) then
                             if tryLegacyPos(cp.Position) then break end
                         end
                     end
@@ -13736,6 +13821,9 @@ local Aimbot = (function()
                         if A and methodAllows(A, "mouse") then
                             local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, silentState.camPos)
                             if tPos and tPart then
+                                if key == "Target" or key == "target" then
+                                    return tPart
+                                end
                                 local isMB = (A.SilentMagicBullet == true)
                                 local spawnPos, dir, aimPt
                                 if isMB then
@@ -13745,9 +13833,7 @@ local Aimbot = (function()
                                     dir = safeUnit(aimPt - silentState.camPos, silentState.camLook)
                                     spawnPos = silentState.camPos
                                 end
-                                if key == "Target" or key == "target" then
-                                    return tPart
-                                elseif key == "Hit" or key == "hit" then
+                                if key == "Hit" or key == "hit" then
                                     return cfNew(aimPt, aimPt + dir)
                                 elseif key == "Origin" or key == "origin" then
                                     return cfNew(spawnPos, spawnPos + dir)
@@ -13757,7 +13843,7 @@ local Aimbot = (function()
                             end
                         end
                     end
-                elseif silentState.active and ((silentState.cam ~= nil and rawequal(self, silentState.cam)) or rawequal(self, workspace.CurrentCamera)) then
+                elseif silentState.active and silentState.cam ~= nil and rawequal(self, silentState.cam) then
                     if key == "ViewportPointToRay" or key == "viewportPointToRay" then
                         return camVprProxy
                     elseif key == "ScreenPointToRay" or key == "screenPointToRay" then
@@ -14275,6 +14361,7 @@ local Aimbot = (function()
 
         silentState.cam = cam
         silentState.gravity = workspace.Gravity or 196.2
+        silentState.frameId = silentState.frameId + 1
 
         local aimEnabled = (A.Enabled == true)
         local silentEnabled = (A.SilentAim == true)
@@ -14428,12 +14515,26 @@ local Aimbot = (function()
 
         local firedThisFrame = false
         if silentActive then
+            local prevSTgt, prevSChar = silentState.target, silentState.targetChar
             local newSilent, newSilentOffset, newSilentChar = pickSilentTarget(cam, A)
             if isPartValid(newSilent) then
                 silentState.target = newSilent
                 silentState.targetChar = newSilentChar or newSilent:FindFirstAncestorOfClass("Model")
                 silentState.aimLocalOffset = newSilentOffset
                 silentState.active = true
+                if prevSTgt ~= newSilent or prevSChar ~= silentState.targetChar then
+                    tclear(silentState.fallbackParts)
+                    local tc = silentState.targetChar
+                    if tc then
+                        for _, cname in ipairs({ "UpperTorso", "HumanoidRootPart", "Head", "Torso" }) do
+                            local cp = findNamedPart(tc, cname)
+                            if cp and cp ~= newSilent and isPartValid(cp) then
+                                silentState.fallbackParts[#silentState.fallbackParts + 1] = cp
+                                if #silentState.fallbackParts >= 2 then break end
+                            end
+                        end
+                    end
+                end
                 updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A, silentState.targetChar)
                 if A.SilentAutoFire and (not isPhysM1) and (not visState.autoHeldM1) and (nowFrame - lastSilentFire) >= effSilentRate then
                     local eqWep = findEquippedWeaponKey(myChar)
