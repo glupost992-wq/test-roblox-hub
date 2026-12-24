@@ -511,6 +511,7 @@ local Profile = {
         Enabled = false, Filter = "", MaxCount = 35, MaxDistance = 1200, UnlimitedDistance = false,
         Interval = 2, ShowDistance = true, ShowTracer = false,
         PickMode = false, PickModel = true,
+        TPMode = "Полёт (CFrame)", TPSpeed = 80, TPNoClip = true, TPHeight = 3.5,
         Color = Color3.fromRGB(85, 235, 255),
     },
     Vehicles = {
@@ -8817,21 +8818,188 @@ local function notifyObj(title, desc)
     end
 end
 
-local function tpToEntry(entry, idx, total)
+local activeTP = {
+    active = false, targetPart = nil, targetPos = nil,
+    label = "", idx = 0, total = 0,
+    isBack = false, backCF = nil,
+    noclipSaved = {}, didPlatformStand = false,
+}
+local tpFlightDraw = nil
+
+local function stopFly(reason)
+    if next(activeTP.noclipSaved) ~= nil then
+        for p, orig in pairs(activeTP.noclipSaved) do
+            if p and p.Parent then
+                pcall(function() p.CanCollide = orig end)
+            end
+        end
+        table.clear(activeTP.noclipSaved)
+    end
+    local _, hrp, hum = getCharRoot()
+    if activeTP.didPlatformStand and hum then
+        pcall(function() hum.PlatformStand = false end)
+    end
+    activeTP.didPlatformStand = false
+    if activeTP.active and hrp then
+        pcall(function()
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+    activeTP.active = false
+    activeTP.targetPart = nil
+    activeTP.targetPos = nil
+    activeTP.backCF = nil
+    if tpFlightDraw then tpFlightDraw.Visible = false end
+    if reason and reason ~= "" then
+        notifyObj("Object ESP TP", reason)
+    end
+end
+
+local function computeDestPos(targetPart, fallbackPos)
+    local O = cfg().Objects
+    local extraY = math.clamp(tonumber(O and O.TPHeight) or 3.5, 0, 25)
+    if targetPart and targetPart.Parent then
+        local p = partPos(targetPart)
+        local halfY = (targetPart.Size and targetPart.Size.Y or 2) * 0.5
+        return p + Vector3.new(0, math.clamp(halfY + extraY, extraY, 28), 0)
+    end
+    return fallbackPos
+end
+
+local function startTP(destPos, targetPart, label, idx, total, isBack, backCF)
     local _, hrp = getCharRoot()
     if not hrp then notifyObj("Object ESP TP", "Персонаж не найден или мёртв.") return false end
-    state.lastReturnCF = hrp.CFrame
-    local p = partPos(entry.part)
-    local yOff = math.clamp((entry.part.Size and entry.part.Size.Y or 2) * 0.5 + 3.2, 3.0, 12.0)
-    local dest = p + Vector3.new(0, yOff, 0)
-    local rot = hrp.CFrame - hrp.CFrame.Position
-    pcall(function()
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        hrp.AssemblyAngularVelocity = Vector3.zero
-    end)
-    hrp.CFrame = CFrame.new(dest) * rot
-    notifyObj("Object ESP TP", string.format("[%d/%d] %s (%d st)", idx, total, entry.text, math.floor(entry.dist)))
+    if not isBack and not activeTP.active then
+        state.lastReturnCF = hrp.CFrame
+    end
+    local O = cfg().Objects
+    local mode = (O and O.TPMode) or "Полёт (CFrame)"
+    if mode == "Мгновенный (Instant)" then
+        stopFly()
+        pcall(function()
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+        local targetCF = (isBack and backCF) or (CFrame.new(destPos) * (hrp.CFrame - hrp.CFrame.Position))
+        hrp.CFrame = targetCF
+        local dist = (destPos - hrp.Position).Magnitude
+        if isBack then
+            notifyObj("Object ESP TP", "Возврат на исходную позицию.")
+        else
+            notifyObj("Object ESP TP", string.format("[%d/%d] %s (%d st)", idx, total, label, math.floor(dist)))
+        end
+        return true
+    end
+
+    if activeTP.active then
+        stopFly()
+    end
+    activeTP.active = true
+    activeTP.targetPart = targetPart
+    activeTP.targetPos = destPos
+    activeTP.label = label
+    activeTP.idx = idx
+    activeTP.total = total
+    activeTP.isBack = isBack == true
+    activeTP.backCF = backCF
+
+    local dist = (destPos - hrp.Position).Magnitude
+    local spd = math.clamp(tonumber(O and O.TPSpeed) or 80, 5, 1000)
+    if isBack then
+        notifyObj("Object ESP TP", string.format("Полёт обратно (%d st, %d st/s)", math.floor(dist), math.floor(spd)))
+    else
+        notifyObj("Object ESP TP", string.format("Полёт [%d/%d] %s (%d st, %d st/s)", idx, total, label, math.floor(dist), math.floor(spd)))
+    end
     return true
+end
+
+local function stepTPFlight(dt, O)
+    if not activeTP.active then return end
+    local char, hrp, hum = getCharRoot()
+    if not char or not hrp then
+        stopFly()
+        return
+    end
+    local stepDt = math.clamp(tonumber(dt) or 0.016, 0.001, 0.08)
+    local dest = activeTP.isBack and activeTP.targetPos or computeDestPos(activeTP.targetPart, activeTP.targetPos)
+    if not dest then
+        stopFly("Цель исчезла.")
+        return
+    end
+    activeTP.targetPos = dest
+
+    if O.TPNoClip ~= false then
+        for _, desc in ipairs(char:GetDescendants()) do
+            if desc:IsA("BasePart") then
+                if activeTP.noclipSaved[desc] == nil then
+                    activeTP.noclipSaved[desc] = desc.CanCollide
+                end
+                if desc.CanCollide then
+                    desc.CanCollide = false
+                end
+            end
+        end
+    end
+
+    local delta = dest - hrp.Position
+    local dist = delta.Magnitude
+    local speed = math.clamp(tonumber(O.TPSpeed) or 80, 5, 1000)
+
+    local cam = workspace.CurrentCamera
+    if cam then
+        if not tpFlightDraw then
+            tpFlightDraw = poolGet("Text")
+            pcall(function() tpFlightDraw.ZIndex = 9 end)
+            tpFlightDraw.Center, tpFlightDraw.OutlineColor = true, BLACK
+        end
+        local vp = cam.ViewportSize
+        local msg = string.format("Полёт: %s · %d st (%d st/s)", activeTP.label, math.floor(dist), math.floor(speed))
+        GuiOcclude.setText(tpFlightDraw, Vector2.new(math.floor(vp.X * 0.5), math.floor(vp.Y - 96)), msg, 14, 0, O.Color or WHITE, 1, true, true)
+    end
+
+    if dist <= math.max(1.8, speed * stepDt * 1.15) then
+        local finalCF = (activeTP.isBack and activeTP.backCF) or (CFrame.new(dest) * (hrp.CFrame - hrp.CFrame.Position))
+        local doneLabel = activeTP.isBack and "Возврат завершён." or ("Прибыл: " .. activeTP.label)
+        stopFly()
+        pcall(function()
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+        hrp.CFrame = finalCF
+        notifyObj("Object ESP TP", doneLabel)
+        return
+    end
+
+    local dir = delta / dist
+    if O.TPMode == "Полёт (Физика)" then
+        if hum and not hum.PlatformStand then
+            hum.PlatformStand = true
+            activeTP.didPlatformStand = true
+        end
+        pcall(function()
+            hrp.AssemblyLinearVelocity = dir * speed
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+    else
+        if activeTP.didPlatformStand and hum then
+            pcall(function() hum.PlatformStand = false end)
+            activeTP.didPlatformStand = false
+        end
+        local step = math.min(dist, speed * stepDt)
+        local nextPos = hrp.Position + dir * step
+        local rot = hrp.CFrame - hrp.CFrame.Position
+        pcall(function()
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+        hrp.CFrame = CFrame.new(nextPos) * rot
+    end
+end
+
+local function tpToEntry(entry, idx, total)
+    local dest = computeDestPos(entry.part, partPos(entry.part))
+    return startTP(dest, entry.part, entry.text, idx, total, false, nil)
 end
 
 local function tpNearest()
@@ -8859,13 +9027,7 @@ local function tpBack()
     local _, hrp = getCharRoot()
     if not hrp then notifyObj("Object ESP TP", "Персонаж не найден.") return false end
     if not state.lastReturnCF then notifyObj("Object ESP TP", "Точка возврата ещё не сохранена.") return false end
-    pcall(function()
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        hrp.AssemblyAngularVelocity = Vector3.zero
-    end)
-    hrp.CFrame = state.lastReturnCF
-    notifyObj("Object ESP TP", "Возврат на исходную позицию.")
-    return true
+    return startTP(state.lastReturnCF.Position, nil, "Точка возврата", 1, 1, true, state.lastReturnCF)
 end
 
 local function resolvePickModel(part)
@@ -9001,7 +9163,7 @@ local function drawObject(idx, pos, text, color, dist)
 end
 
 local seenCustomParts = {}
-local function updateObj()
+local function updateObj(dt)
     local O = cfg().Objects
     local count = 0
     if O.Enabled then
@@ -9043,10 +9205,12 @@ local function updateObj()
         local D = state.draws[i]
         D.text.Visible, D.line.Visible = false, false
     end
+    stepTPFlight(dt, O)
     updatePickMode(O)
 end
 
 local function destroyObj()
+    stopFly()
     for _, D in pairs(state.draws) do
         poolPut("Text", D.text)
         poolPut("Line", D.line)
@@ -9059,6 +9223,7 @@ local function destroyObj()
     if pickHighlight then safeDestroy(pickHighlight) pickHighlight = nil end
     if pickTextDraw then poolPut("Text", pickTextDraw) pickTextDraw = nil end
     if pickDotDraw then poolPut("Circle", pickDotDraw) pickDotDraw = nil end
+    if tpFlightDraw then poolPut("Text", tpFlightDraw) tpFlightDraw = nil end
     onCatalogReady = nil
 end
 
@@ -9077,6 +9242,8 @@ state.setCatalogCallback = function(fn) onCatalogReady = fn end
 state.tpNearest = tpNearest
 state.tpNext = tpNext
 state.tpBack = tpBack
+state.stopFly = stopFly
+state.isFlying = function() return activeTP.active end
 state.getHovered = function() return state.hovered end
 state.pickHovered = function(isExclude)
     local target = state.hovered
@@ -30331,25 +30498,6 @@ do
             regSearch("Сканировать сейчас", "Немедленный поиск объектов по фильтру")
         end)
         o:AddButton({
-            Text = "TP к ближайшему объекту",
-            Tooltip = "Телепортирует к ближайшему объекту, найденному по фильтру Object ESP.",
-            Func = function() Obj.tpNearest() end,
-        })
-        o:AddButton({
-            Text = "TP к следующему объекту",
-            Tooltip = "Перебирает найденные объекты по очереди от ближайшего к дальним.",
-            Func = function() Obj.tpNext() end,
-        })
-        o:AddButton({
-            Text = "Вернуться назад (после TP)",
-            Tooltip = "Возвращает персонажа на позицию, с которой был сделан последний телепорт к объекту.",
-            Func = function() Obj.tpBack() end,
-        })
-        o:AddLabel("Клавиша TP к объекту (След.)"):AddKeyPicker("KeyObjTP", {
-            Default = "None", Mode = "Toggle", NoUI = false, Text = "TP к объекту ESP",
-        })
-        regSearch("TP к объектам (Object ESP / KeyObjTP)", "Телепорт к найденным объектам по ближайшему, следующему и возврат назад")
-        o:AddButton({
             Text = "Обновить список подсказок",
             Tooltip = "Заново сканирует карту и обновляет базу подсказок всех доступных на ней объектов.",
             Func = function() task.spawn(Obj.buildCatalog, true, true) end,
@@ -30380,6 +30528,44 @@ do
             Func = function() setObjFilterPreset("", false) end,
         })
         regSearch("Быстрые фильтры объектов (Сундуки / Монеты / Ключи / Двери)", "Готовые шаблоны поиска для Object ESP")
+    end
+
+    do
+        CUR_GROUP = "Телепорт к объектам (Object TP)"
+        local otp = Tabs.ESP:AddRightGroupbox("Телепорт к объектам (Object TP)")
+        addDropdown(otp, "ObjTPMode", "Режим TP к объектам", { "Objects", "TPMode" },
+            { "Полёт (CFrame)", "Полёт (Физика)", "Мгновенный (Instant)" },
+            "Полёт (CFrame) — плавно летит к цели с заданной скоростью для обхода античита на мгновенный TP; Полёт (Физика) — летит через скорость тела; Мгновенный — моментальный перенос.")
+        addSlider(otp, "ObjTPSpeed", "Скорость полёта (st/s)", { "Objects", "TPSpeed" }, 5, 800, 0,
+            "Скорость перелёта к выбранным объектам в стадах/сек (чем ниже, тем безопаснее от античита).")
+        addSlider(otp, "ObjTPHeight", "Высота над целью (Y)", { "Objects", "TPHeight" }, 0, 25, 1,
+            "На сколько стадов выше центра объекта останавливаться после перелёта.")
+        addToggle(otp, "ObjTPNoClip", "NoClip во время полёта", { "Objects", "TPNoClip" },
+            "Временно отключает коллизию персонажа на время полёта к объекту, чтобы пролетать сквозь стены.")
+        otp:AddButton({
+            Text = "TP к ближайшему объекту",
+            Tooltip = "Отправляет к ближайшему объекту, найденному по фильтру Object ESP, в выбранном режиме и скорости.",
+            Func = function() Obj.tpNearest() end,
+        })
+        otp:AddButton({
+            Text = "TP к следующему объекту",
+            Tooltip = "Перебирает найденные объекты по очереди от ближайшего к дальним.",
+            Func = function() Obj.tpNext() end,
+        })
+        otp:AddButton({
+            Text = "Остановить полёт",
+            Tooltip = "Мгновенно прерывает текущий полёт к объекту и возвращает нормальную коллизию.",
+            Func = function() Obj.stopFly("Полёт остановлен.") end,
+        })
+        otp:AddButton({
+            Text = "Вернуться назад (после TP)",
+            Tooltip = "Возвращает персонажа на позицию, с которой начался перелёт к объекту (учитывает режим и скорость).",
+            Func = function() Obj.tpBack() end,
+        })
+        otp:AddLabel("Клавиша TP к объекту (След.)"):AddKeyPicker("KeyObjTP", {
+            Default = "None", Mode = "Toggle", NoUI = false, Text = "TP к объекту ESP",
+        })
+        regSearch("Телепорт к объектам (Скорость полёта / Режим TP / KeyObjTP)", "Отдельные настройки скорости полёта и режима TP для обхода античита в Object ESP")
     end
 
     do
@@ -31672,6 +31858,7 @@ do
         V.LowHP, V.KillFlash, root.Misc.JoinLeave = false, false, false
         for _, sec in ipairs(DISABLE_SECTIONS) do root[sec].Enabled = false end
         if root.Objects then root.Objects.PickMode = false end
+        if Obj and Obj.stopFly then Obj.stopFly() end
         hudState.drag = nil
         DamageFX.destroy()
         Fx.destroySelfChams()
@@ -32559,6 +32746,10 @@ do
     if po.ShowTracer == nil then po.ShowTracer = false end
     if po.PickMode == nil then po.PickMode = false end
     if po.PickModel == nil then po.PickModel = true end
+    if not po.TPMode or po.TPMode == "" then po.TPMode = "Полёт (CFrame)" end
+    if type(po.TPSpeed) ~= "number" or po.TPSpeed < 5 then po.TPSpeed = 80 end
+    if po.TPNoClip == nil then po.TPNoClip = true end
+    if type(po.TPHeight) ~= "number" then po.TPHeight = 3.5 end
     if typeof(po.Color) ~= "Color3" then po.Color = rgb(85, 235, 255) end
     if type(p.Vehicles) ~= "table" then p.Vehicles = {} end
     local pv = p.Vehicles
@@ -33078,7 +33269,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("esp", ESPMain.update, dt)
     run("looking alert", Aware.updateLookingAlert)
     run("footstep rings", Aware.updateFootstepRings)
-    run("objects", updateObjects)
+    run("objects", updateObjects, dt)
     run("vehicles esp", VehSys.update)
     run("grind", Grind.update)
     run("tags", TagsFX.update)
