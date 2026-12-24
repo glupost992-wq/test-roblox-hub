@@ -510,6 +510,7 @@ local Profile = {
     Objects = {
         Enabled = false, Filter = "", MaxCount = 35, MaxDistance = 1200, UnlimitedDistance = false,
         Interval = 2, ShowDistance = true, ShowTracer = false,
+        PickMode = false, PickModel = true,
         Color = Color3.fromRGB(85, 235, 255),
     },
     Vehicles = {
@@ -7983,6 +7984,7 @@ local KB_DEFS = {
     { function() return cfg().Combat.CrouchEnabled end, "Crouch AA (Присед)", "KeyCmbCrouch", "None" },
     { function() return cfg().World.Fullbright end, "Fullbright" },
     { function() return cfg().Objects.Enabled end, "Object ESP" },
+    { function() return cfg().Objects.PickMode end, "Выбор объектов (Pick)", "KeyObjPick", "None" },
     { function() return cfg().Grind and cfg().Grind.AutoFarmEnabled end, "Авто-фарм целей", "KeyAutoFarm", "None" },
     { function() return cfg().Grind and cfg().Grind.AutoPickupEnabled end, "Автоподбор лута", "KeyAutoPickup", "None" },
     { function() return cfg().Grind and cfg().Grind.AutoClickEnabled end, "Авто-кликер", "KeyAutoClick", "None" },
@@ -8479,7 +8481,24 @@ return {
 end)()
 
 local Obj, updateObjects, destroyObjects = (function()
-local state = { list = {}, custom = {}, draws = {}, last = 0, scanning = false }
+local state = {
+    list = {}, custom = {}, draws = {}, last = 0, scanning = false,
+    tpIndex = 0, lastReturnCF = nil,
+    catalog = {}, catalogLast = 0, catalogScanning = false,
+    hovered = nil, hoveredPart = nil, hoveredDist = 0,
+}
+local onCatalogReady = nil
+local pickHighlight, pickTextDraw, pickDotDraw = nil, nil, nil
+local pickRayParams = RaycastParams.new()
+pickRayParams.FilterType = Enum.RaycastFilterType.Exclude
+pickRayParams.IgnoreWater = true
+local pickFilterCache, pickFilterTick = {}, 0
+
+local GENERIC_PART_NAMES = {
+    part = true, meshpart = true, unionoperation = true, wedgepart = true,
+    cornerwedgepart = true, trusspart = true, spawnlocation = true, baseplate = true,
+    seat = true, vehicleseat = true, hitbox = true, collider = true,
+}
 
 local function resolvePart(inst)
     if typeof(inst) ~= "Instance" then return nil end
@@ -8509,6 +8528,11 @@ local function hasMatchedAncestor(inst, matched)
 end
 
 local function sortObjDist(a, b) return a.dist < b.dist end
+local function sortCatalog(a, b)
+    if a.isModel ~= b.isModel then return a.isModel end
+    if a.count ~= b.count then return a.count > b.count end
+    return #a.name < #b.name
+end
 
 local function parseObjFilter(raw)
     local inc, exc = {}, {}
@@ -8537,6 +8561,172 @@ local function matchesObjFilter(nameLower, inc, exc)
         if string.find(nameLower, exc[k], 1, true) then return false end
     end
     return true
+end
+
+local function checkTokenState(raw, nameLower)
+    local hasInc, hasExc = false, false
+    for token in string.gmatch(string.lower(raw or ""), "[^,;]+") do
+        local t = token:match("^%s*(.-)%s*$")
+        if t and t ~= "" then
+            local first = t:sub(1, 1)
+            if (first == "-" or first == "!") and #t > 1 then
+                local ex = t:sub(2):match("^%s*(.-)%s*$")
+                if ex == nameLower then hasExc = true end
+            elseif t == nameLower then
+                hasInc = true
+            end
+        end
+    end
+    return hasInc, hasExc
+end
+
+local function toggleFilterToken(name, isExclude)
+    local raw = (cfg().Objects and cfg().Objects.Filter) or ""
+    local nameLow = string.lower((name or ""):match("^%s*(.-)%s*$") or "")
+    if nameLow == "" then return raw, "none" end
+    local out = {}
+    local foundSame = false
+    for token in string.gmatch(raw, "[^,;]+") do
+        local t = token:match("^%s*(.-)%s*$")
+        if t and t ~= "" then
+            local first = t:sub(1, 1)
+            local isEx = (first == "-" or first == "!")
+            local body = isEx and (t:sub(2):match("^%s*(.-)%s*$") or "") or t
+            local bLow = string.lower(body)
+            if bLow == nameLow then
+                if (isExclude and isEx) or ((not isExclude) and (not isEx)) then
+                    foundSame = true
+                end
+            else
+                out[#out + 1] = t
+            end
+        end
+    end
+    local action
+    if foundSame then
+        action = isExclude and "unexcluded" or "removed"
+    else
+        out[#out + 1] = isExclude and ("-" .. name) or name
+        action = isExclude and "excluded" or "added"
+    end
+    return table.concat(out, ", "), action
+end
+
+local function buildCatalog(force, notifyDone)
+    if state.catalogScanning then return end
+    if (not force) and #state.catalog > 0 and (clock() - state.catalogLast < 12) then return end
+    state.catalogScanning = true
+    local byLow, list, totalTypes = {}, {}, 0
+    local cam = workspace.CurrentCamera
+    local terr = workspace.Terrain
+    pcall(function()
+        for i, inst in ipairs(workspace:GetDescendants()) do
+            if i % 4000 == 0 then
+                task.wait()
+                if isUnloaded then error("unloaded") end
+            end
+            if (inst:IsA("Model") or inst:IsA("BasePart"))
+                and inst ~= cam and inst ~= terr
+                and (not cam or not inst:IsDescendantOf(cam))
+                and inst.Name:sub(1, 7) ~= "Glupost"
+                and not isPlayerPart(inst) then
+                local nm = inst.Name
+                if nm and nm ~= "" and #nm <= 64 then
+                    local low = string.lower(nm)
+                    local entry = byLow[low]
+                    if entry then
+                        entry.count += 1
+                        if inst:IsA("Model") then entry.isModel = true end
+                    elseif totalTypes < 2500 then
+                        totalTypes += 1
+                        entry = { name = nm, low = low, count = 1, isModel = inst:IsA("Model") }
+                        byLow[low] = entry
+                        list[totalTypes] = entry
+                    end
+                end
+            end
+        end
+    end)
+    if not isUnloaded then
+        table.sort(list, sortCatalog)
+        state.catalog = list
+        state.catalogLast = clock()
+    end
+    state.catalogScanning = false
+    if onCatalogReady and not isUnloaded then
+        pcall(onCatalogReady, #list)
+    end
+    if notifyDone and not isUnloaded and Library and Library.Notify then
+        pcall(function()
+            Library:Notify({ Title = "Подсказки Object ESP", Description = string.format("Найдено уникальных объектов: %d", #list), Time = 2.5 })
+        end)
+    end
+end
+
+local function getSuggestions(fullText)
+    local raw = tostring(fullText or "")
+    local prefixKeep, tail = raw:match("^(.*[,;]%s*)(.-)$")
+    if not prefixKeep then prefixKeep, tail = "", raw end
+    local neg = ""
+    local clean = tail:match("^%s*(.-)%s*$") or ""
+    local first = clean:sub(1, 1)
+    if first == "-" or first == "!" then
+        neg = "-"
+        clean = clean:sub(2):match("^%s*(.-)%s*$") or ""
+    end
+    local cleanLow = string.lower(clean)
+
+    if (#state.catalog == 0 or (clock() - state.catalogLast >= 18)) and not state.catalogScanning then
+        task.spawn(buildCatalog, false, false)
+    end
+
+    local scored = {}
+    local qLen = #cleanLow
+    for i = 1, #state.catalog do
+        local item = state.catalog[i]
+        if qLen == 0 then
+            if not GENERIC_PART_NAMES[item.low] then
+                local sc = (item.isModel and 100000 or 0) + math.min(item.count, 50000)
+                scored[#scored + 1] = { item = item, score = sc }
+            end
+        else
+            local pos = string.find(item.low, cleanLow, 1, true)
+            if pos then
+                local sc
+                if pos == 1 then
+                    sc = 1000000 + (item.isModel and 50000 or 0) + math.min(item.count, 5000) - #item.name
+                else
+                    sc = (item.isModel and 50000 or 0) + math.min(item.count, 5000) - pos * 100 - #item.name
+                end
+                scored[#scored + 1] = { item = item, score = sc }
+            end
+        end
+    end
+    if qLen == 0 and #scored == 0 then
+        for i = 1, math.min(10, #state.catalog) do
+            local item = state.catalog[i]
+            scored[#scored + 1] = { item = item, score = item.count }
+        end
+    end
+    table.sort(scored, function(a, b) return a.score > b.score end)
+
+    local items = {}
+    for i = 1, math.min(10, #scored) do
+        local it = scored[i].item
+        items[i] = {
+            name = it.name,
+            count = it.count,
+            isModel = it.isModel,
+            kind = it.isModel and "Model" or "Part",
+            insertText = prefixKeep .. neg .. it.name,
+        }
+    end
+    return {
+        items = items,
+        scanning = state.catalogScanning,
+        totalCatalog = #state.catalog,
+        query = clean,
+    }
 end
 
 local function scanObjects()
@@ -8573,8 +8763,212 @@ local function scanObjects()
     end
     if not isUnloaded then
         state.list = found
+        state.last = clock()
     end
     state.scanning = false
+end
+
+local function getCharRoot()
+    local char = (LP and LP.Character) or getChar(LP)
+    if not char or not char.Parent then return nil, nil, nil end
+    local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or (hum and hum.Health <= 0) then return nil, nil, nil end
+    return char, hrp, hum
+end
+
+local function getOrderedTargets(forceScan)
+    local _, hrp = getCharRoot()
+    local origin = (hrp and hrp.Position) or cameraPos
+    local O = cfg().Objects
+    local maxDist = O.UnlimitedDistance and math.huge or O.MaxDistance
+    if forceScan and #state.list == 0 and next(state.custom) == nil and (O.Filter or "") ~= "" and not state.scanning then
+        scanObjects()
+    end
+    local out, seen = {}, {}
+    for inst, it in pairs(state.custom) do
+        if it.part and it.part.Parent and not seen[it.part] then
+            seen[it.part] = true
+            local d = (partPos(it.part) - origin).Magnitude
+            if d <= maxDist then
+                out[#out + 1] = { part = it.part, text = it.text, dist = d }
+            end
+        else
+            state.custom[inst] = nil
+        end
+    end
+    for i = 1, #state.list do
+        local it = state.list[i]
+        if it.part and it.part.Parent and not seen[it.part] then
+            seen[it.part] = true
+            local d = (partPos(it.part) - origin).Magnitude
+            if d <= maxDist then
+                out[#out + 1] = { part = it.part, text = it.text, dist = d }
+            end
+        end
+    end
+    table.sort(out, sortObjDist)
+    return out
+end
+
+local function notifyObj(title, desc)
+    if Library and Library.Notify then
+        pcall(function() Library:Notify({ Title = title, Description = desc, Time = 2.5 }) end)
+    end
+end
+
+local function tpToEntry(entry, idx, total)
+    local _, hrp = getCharRoot()
+    if not hrp then notifyObj("Object ESP TP", "Персонаж не найден или мёртв.") return false end
+    state.lastReturnCF = hrp.CFrame
+    local p = partPos(entry.part)
+    local yOff = math.clamp((entry.part.Size and entry.part.Size.Y or 2) * 0.5 + 3.2, 3.0, 12.0)
+    local dest = p + Vector3.new(0, yOff, 0)
+    local rot = hrp.CFrame - hrp.CFrame.Position
+    pcall(function()
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+    end)
+    hrp.CFrame = CFrame.new(dest) * rot
+    notifyObj("Object ESP TP", string.format("[%d/%d] %s (%d st)", idx, total, entry.text, math.floor(entry.dist)))
+    return true
+end
+
+local function tpNearest()
+    local targets = getOrderedTargets(true)
+    if #targets == 0 then
+        notifyObj("Object ESP TP", "Объекты не найдены — укажите фильтр или нажмите «Сканировать сейчас».")
+        return false
+    end
+    state.tpIndex = 1
+    return tpToEntry(targets[1], 1, #targets)
+end
+
+local function tpNext()
+    local targets = getOrderedTargets(true)
+    if #targets == 0 then
+        notifyObj("Object ESP TP", "Объекты не найдены — укажите фильтр или нажмите «Сканировать сейчас».")
+        return false
+    end
+    local idx = (state.tpIndex % #targets) + 1
+    state.tpIndex = idx
+    return tpToEntry(targets[idx], idx, #targets)
+end
+
+local function tpBack()
+    local _, hrp = getCharRoot()
+    if not hrp then notifyObj("Object ESP TP", "Персонаж не найден.") return false end
+    if not state.lastReturnCF then notifyObj("Object ESP TP", "Точка возврата ещё не сохранена.") return false end
+    pcall(function()
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+    end)
+    hrp.CFrame = state.lastReturnCF
+    notifyObj("Object ESP TP", "Возврат на исходную позицию.")
+    return true
+end
+
+local function resolvePickModel(part)
+    local m = part:FindFirstAncestorOfClass("Model")
+    if m and m ~= workspace and m.Name:sub(1, 7) ~= "Glupost" and not isPlayerPart(m) then
+        return m
+    end
+    return part
+end
+
+local function hidePickVisuals()
+    if pickHighlight then
+        pcall(function()
+            pickHighlight.Enabled = false
+            pickHighlight.Adornee = nil
+        end)
+    end
+    if pickTextDraw then pickTextDraw.Visible = false end
+    if pickDotDraw then pickDotDraw.Visible = false end
+    state.hovered, state.hoveredPart, state.hoveredDist = nil, nil, 0
+end
+
+local function updatePickMode(O)
+    if not O.PickMode then
+        if state.hovered or (pickHighlight and pickHighlight.Enabled) or (pickTextDraw and pickTextDraw.Visible) then
+            hidePickVisuals()
+        end
+        return
+    end
+    local cam = workspace.CurrentCamera
+    if not cam then hidePickVisuals() return end
+    local mp = UIS:GetMouseLocation()
+    local locked = (UIS.MouseBehavior == Enum.MouseBehavior.LockCenter)
+    local vp = cam.ViewportSize
+    local rx = locked and (vp.X * 0.5) or mp.X
+    local ry = locked and (vp.Y * 0.5) or mp.Y
+
+    local winOpen = Library and Library._window and Library._window._visible
+    if UIS:GetFocusedTextBox() or (not locked and winOpen and GuiOcclude and GuiOcclude.rectHit and GuiOcclude.rectHit(mp.X, mp.Y, mp.X, mp.Y)) then
+        hidePickVisuals()
+        return
+    end
+
+    local now = clock()
+    if now - pickFilterTick >= 0.35 then
+        pickFilterTick = now
+        table.clear(pickFilterCache)
+        pickFilterCache[1] = cam
+        for _, plr in ipairs(Players:GetPlayers()) do
+            local ch = plr.Character
+            if ch then pickFilterCache[#pickFilterCache + 1] = ch end
+        end
+        pickRayParams.FilterDescendantsInstances = pickFilterCache
+    end
+
+    local ray = cam:ViewportPointToRay(rx, ry)
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 2500, pickRayParams)
+    local hitInst = hit and hit.Instance
+    if not hitInst or hitInst == workspace.Terrain or hitInst.Name:sub(1, 7) == "Glupost" or isPlayerPart(hitInst) then
+        hidePickVisuals()
+        return
+    end
+
+    local target = O.PickModel and resolvePickModel(hitInst) or hitInst
+    state.hovered, state.hoveredPart, state.hoveredDist = target, hitInst, hit.Distance
+
+    if not pickHighlight or not pickHighlight.Parent then
+        local hl = Instance.new("Highlight")
+        hl.Name = "GlupostPickHighlight"
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.FillTransparency = 0.62
+        hl.OutlineTransparency = 0
+        hl.OutlineColor = WHITE
+        local ok = pcall(function() hl.Parent = game:GetService("CoreGui") end)
+        if not ok then pcall(function() hl.Parent = LP:FindFirstChildOfClass("PlayerGui") or workspace end) end
+        pickHighlight = hl
+    end
+    pickHighlight.FillColor = O.Color or Color3.fromRGB(85, 235, 255)
+    pickHighlight.Adornee = target
+    pickHighlight.Enabled = true
+
+    if not pickTextDraw then
+        pickTextDraw = poolGet("Text")
+        pcall(function() pickTextDraw.ZIndex = 9 end)
+        pickTextDraw.Center, pickTextDraw.OutlineColor = true, BLACK
+    end
+    if not pickDotDraw then
+        pickDotDraw = poolGet("Circle")
+        pcall(function() pickDotDraw.ZIndex = 9 end)
+        pickDotDraw.Filled, pickDotDraw.Radius, pickDotDraw.NumSides = true, 3, 12
+    end
+
+    local tLow = string.lower(target.Name)
+    local hasInc, hasExc = checkTokenState(O.Filter, tLow)
+    local tag = hasInc and "✓ В фильтре" or (hasExc and "✕ Исключён" or "+ ЛКМ / - ПКМ")
+    local lbl = string.format("[%s] %s (%s, %d st)", tag, target.Name, target.ClassName, math.floor(hit.Distance))
+    local tx = math.clamp(math.floor(rx + 0.5), 110, math.max(110, vp.X - 110))
+    local ty = math.clamp(math.floor(ry + 18 + 0.5), 16, math.max(16, vp.Y - 24))
+    GuiOcclude.setText(pickTextDraw, Vector2.new(tx, ty), lbl, 13, 0, O.Color or WHITE, 1, true, true)
+    pickDotDraw.Position = Vector2.new(rx, ry)
+    pickDotDraw.Color = O.Color or WHITE
+    pickDotDraw.Transparency = 0.15
+    pickDotDraw.Visible = true
 end
 
 local function drawObject(idx, pos, text, color, dist)
@@ -8649,6 +9043,7 @@ local function updateObj()
         local D = state.draws[i]
         D.text.Visible, D.line.Visible = false, false
     end
+    updatePickMode(O)
 end
 
 local function destroyObj()
@@ -8659,6 +9054,12 @@ local function destroyObj()
     table.clear(state.draws)
     table.clear(state.list)
     table.clear(state.custom)
+    table.clear(state.catalog)
+    hidePickVisuals()
+    if pickHighlight then safeDestroy(pickHighlight) pickHighlight = nil end
+    if pickTextDraw then poolPut("Text", pickTextDraw) pickTextDraw = nil end
+    if pickDotDraw then poolPut("Circle", pickDotDraw) pickDotDraw = nil end
+    onCatalogReady = nil
 end
 
 getgenv_().GlupostObjects = {
@@ -8669,6 +9070,33 @@ getgenv_().GlupostObjects = {
     Remove = function(inst) state.custom[inst] = nil end,
     Clear = function() table.clear(state.custom) end,
 }
+
+state.buildCatalog = buildCatalog
+state.getSuggestions = getSuggestions
+state.setCatalogCallback = function(fn) onCatalogReady = fn end
+state.tpNearest = tpNearest
+state.tpNext = tpNext
+state.tpBack = tpBack
+state.getHovered = function() return state.hovered end
+state.pickHovered = function(isExclude)
+    local target = state.hovered
+    if not target or not target.Parent then return false end
+    local O = cfg().Objects
+    local newFilter, action = toggleFilterToken(target.Name, isExclude)
+    O.Filter = newFilter
+    if action == "added" and not O.Enabled then
+        O.Enabled = true
+        if Toggles and Toggles.ObjOn then pcall(function() Toggles.ObjOn:SetValue(true) end) end
+    end
+    state.last = 0
+    if Options and Options.ObjFilter then pcall(function() Options.ObjFilter:SetValue(newFilter) end) end
+    local msg = (action == "added" and ("Добавлен в фильтр: " .. target.Name))
+        or (action == "removed" and ("Убран из фильтра: " .. target.Name))
+        or (action == "excluded" and ("Исключён (-" .. target.Name .. ")"))
+        or ("Снято исключение: " .. target.Name)
+    notifyObj("Object ESP (Pick)", msg)
+    return true
+end
 
 return state, updateObj, destroyObj
 end)()
@@ -21030,6 +21458,8 @@ Library, SaveManager = (function()
         _conns = {},
         _searchItems = {},
         _searchPopup = nil,
+        _inputPopup = nil,
+        _closeInputPopup = nil,
         _unloaded = false,
     }
 
@@ -21220,6 +21650,7 @@ Library, SaveManager = (function()
             pcall(function() activePopup:Destroy() end)
             activePopup, activePopupTrigger, closePopupFn = nil, nil, nil
         end
+        if lib._closeInputPopup then pcall(lib._closeInputPopup) end
     end
 
     conn(popupBackdrop.MouseButton1Down, function()
@@ -21526,6 +21957,7 @@ Library, SaveManager = (function()
         if w and w.MiniButton then pushGui(w.MiniButton) end
         pushGui(activePopup)
         pushGui(lib._searchPopup)
+        pushGui(lib._inputPopup)
         pushGui(tipFrame)
         for _, ch in ipairs(notifHolder:GetChildren()) do
             if ch:IsA("Frame") then pushGui(ch) end
@@ -25725,6 +26157,236 @@ Library, SaveManager = (function()
                 return obj
             end
 
+            local function attachInputSuggest(o, tbWrap, tb, obj)
+                if type(o.GetSuggestions) ~= "function" then return end
+                tb.Size = UDim2.new(1, -32, 1, 0)
+                local dropBtn = regTheme(mk("TextButton", {
+                    AnchorPoint = v2(1, 0.5),
+                    Position = UDim2.new(1, -4, 0.5, 0),
+                    Size = UDim2.fromOffset(20, 20),
+                    BackgroundTransparency = 1,
+                    Font = F_BOLD,
+                    TextSize = 11,
+                    TextColor3 = TH.SubText,
+                    Text = "▾",
+                    AutoButtonColor = false,
+                    ZIndex = 9,
+                }, tbWrap), "TextColor3", "SubText")
+
+                local suggestPop = nil
+                local ignoreChange = false
+                local debounceGen = 0
+
+                local function closeSuggest()
+                    local prev = suggestPop
+                    if prev then
+                        pcall(function() prev:Destroy() end)
+                        suggestPop = nil
+                    end
+                    if lib._inputPopup == prev or (lib._inputPopup and not lib._inputPopup.Parent) then
+                        lib._inputPopup = nil
+                    end
+                    if lib._closeInputPopup == closeSuggest then
+                        lib._closeInputPopup = nil
+                    end
+                    if dropBtn and dropBtn.Parent then tw(dropBtn, 0.12, { Rotation = 0 }) end
+                end
+
+                local function rebuildSuggest()
+                    closeSuggest()
+                    local res = o.GetSuggestions(tb.Text)
+                    if not res then return end
+                    local items = res.items or {}
+                    local sp, ss = tbWrap.AbsolutePosition, tbWrap.AbsoluteSize
+                    local ovPos, ovSize = overlay.AbsolutePosition, overlay.AbsoluteSize
+                    local curCam = workspace.CurrentCamera
+                    local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
+                    local maxW = (ovSize.X > 100) and ovSize.X or cvp.X
+                    local maxH = (ovSize.Y > 100) and ovSize.Y or cvp.Y
+                    local relX = sp.X - ovPos.X
+                    local relY = sp.Y - ovPos.Y
+                    local rowCnt = (#items > 0) and min(8, #items) or 1
+                    local estH = 22 + rowCnt * 25 + max(0, rowCnt - 1) * 2 + 10
+                    local px = clamp(relX, 6, max(6, maxW - ss.X - 6))
+                    local py = relY + ss.Y + 4
+                    if py + estH > maxH - 8 and (relY - estH - 4) >= 8 then
+                        py = relY - estH - 4
+                    end
+
+                    suggestPop = mk("Frame", {
+                        Name = "InputSuggest",
+                        Position = UDim2.fromOffset(px, py),
+                        Size = UDim2.fromOffset(ss.X, 0),
+                        AutomaticSize = Enum.AutomaticSize.Y,
+                        BackgroundColor3 = TH.DropBg,
+                        BackgroundTransparency = 0,
+                        Active = true,
+                        ClipsDescendants = true,
+                        ZIndex = 76,
+                    }, overlay)
+                    lib._inputPopup = suggestPop
+                    lib._closeInputPopup = closeSuggest
+                    corner(suggestPop, 4)
+                    themedStroke(suggestPop, "BorderStrong", 1, 0.08)
+                    pad(suggestPop, 4, 4, 4, 4)
+                    mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, suggestPop)
+                    local sScale = mk("UIScale", { Scale = 0.96 }, suggestPop)
+                    twS(sScale, 0.12, Enum.EasingStyle.Quart, { Scale = 1 })
+                    if dropBtn and dropBtn.Parent then twS(dropBtn, 0.12, Enum.EasingStyle.Quart, { Rotation = 180 }) end
+
+                    local hdrText
+                    if res.scanning and #items == 0 then
+                        hdrText = "Сканирование объектов на карте..."
+                    elseif #items == 0 then
+                        hdrText = (res.query and res.query ~= "") and "Совпадений не найдено" or "Объекты не найдены"
+                    else
+                        hdrText = string.format("Подсказки (%d типов в мире)", res.totalCatalog or #items)
+                    end
+                    regTheme(mk("TextLabel", {
+                        Size = UDim2.new(1, 0, 0, 18),
+                        BackgroundTransparency = 1,
+                        Font = F_REG,
+                        TextSize = 11,
+                        TextColor3 = TH.Muted,
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        Text = "  " .. hdrText,
+                        LayoutOrder = 0,
+                        ZIndex = 77,
+                    }, suggestPop), "TextColor3", "Muted")
+
+                    for i = 1, min(8, #items) do
+                        local it = items[i]
+                        local row = mk("TextButton", {
+                            Size = UDim2.new(1, 0, 0, 25),
+                            BackgroundColor3 = TH.CtrlHover,
+                            BackgroundTransparency = 1,
+                            Text = "",
+                            AutoButtonColor = false,
+                            LayoutOrder = i,
+                            ZIndex = 77,
+                        }, suggestPop)
+                        corner(row, 3)
+                        local rowBar = mk("Frame", {
+                            Name = "NoPanelBg",
+                            AnchorPoint = v2(0, 0.5),
+                            Position = UDim2.new(0, 0, 0.5, 0),
+                            Size = UDim2.fromOffset(2, 15),
+                            BackgroundColor3 = TH.Accent,
+                            BackgroundTransparency = 1,
+                            BorderSizePixel = 0,
+                            ZIndex = 78,
+                        }, row)
+                        corner(rowBar, 1)
+                        regAccent(rowBar, "BackgroundColor3", "solid")
+                        regTheme(mk("TextLabel", {
+                            Position = UDim2.fromOffset(8, 0),
+                            Size = UDim2.new(1, -92, 1, 0),
+                            BackgroundTransparency = 1,
+                            Font = F_MED,
+                            TextSize = 12,
+                            TextColor3 = TH.Text,
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            TextTruncate = Enum.TextTruncate.AtEnd,
+                            Text = tostring(it.name),
+                            ZIndex = 78,
+                        }, row), "TextColor3", "Text")
+                        regTheme(mk("TextLabel", {
+                            AnchorPoint = v2(1, 0),
+                            Position = UDim2.new(1, -6, 0, 0),
+                            Size = UDim2.fromOffset(80, 25),
+                            BackgroundTransparency = 1,
+                            Font = F_REG,
+                            TextSize = 11,
+                            TextColor3 = TH.SubText,
+                            TextXAlignment = Enum.TextXAlignment.Right,
+                            Text = (it.kind == "Model" and "Model · " or "") .. "×" .. tostring(it.count or 1),
+                            ZIndex = 78,
+                        }, row), "TextColor3", "SubText")
+                        conn(row.MouseEnter, function()
+                            tw(row, 0.08, { BackgroundTransparency = 0.20 })
+                            tw(rowBar, 0.08, { BackgroundTransparency = 0 })
+                        end)
+                        conn(row.MouseLeave, function()
+                            tw(row, 0.08, { BackgroundTransparency = 1 })
+                            tw(rowBar, 0.08, { BackgroundTransparency = 1 })
+                        end)
+                        conn(row.MouseButton1Down, function()
+                            playUiClick(1.10)
+                            ignoreChange = true
+                            obj:SetValue(it.insertText)
+                            ignoreChange = false
+                            closeSuggest()
+                        end)
+                    end
+                end
+
+                function obj:RefreshSuggestions()
+                    if suggestPop and suggestPop.Parent then
+                        rebuildSuggest()
+                    end
+                end
+
+                conn(dropBtn.MouseEnter, function() tw(dropBtn, 0.08, { TextColor3 = TH.Accent }) end)
+                conn(dropBtn.MouseLeave, function() tw(dropBtn, 0.08, { TextColor3 = TH.SubText }) end)
+                conn(dropBtn.MouseButton1Down, function()
+                    playUiClick(1.04)
+                    if suggestPop and suggestPop.Parent then
+                        closeSuggest()
+                    else
+                        closeActivePopup()
+                        rebuildSuggest()
+                        pcall(function() tb:CaptureFocus() end)
+                    end
+                end)
+                conn(tb.Focused, function()
+                    if activePopup then
+                        popupBackdrop.Visible = false
+                        if closePopupFn then pcall(closePopupFn) end
+                        pcall(function() activePopup:Destroy() end)
+                        activePopup, activePopupTrigger, closePopupFn = nil, nil, nil
+                    end
+                    rebuildSuggest()
+                end)
+                conn(tb:GetPropertyChangedSignal("Text"), function()
+                    if ignoreChange then return end
+                    if tb:IsFocused() then
+                        rebuildSuggest()
+                        if type(o.OnLiveChange) == "function" then
+                            debounceGen += 1
+                            local g = debounceGen
+                            local curTxt = tb.Text
+                            task.delay(0.30, function()
+                                if not lib._unloaded and g == debounceGen and tb and tb.Parent then
+                                    obj.Value = curTxt
+                                    if o.Callback then o.Callback(curTxt) end
+                                    for _, fn in ipairs(obj._cbs) do pcall(fn, curTxt) end
+                                    pcall(o.OnLiveChange, curTxt)
+                                end
+                            end)
+                        end
+                    end
+                end)
+                conn(tb.FocusLost, function()
+                    task.delay(0.16, function()
+                        if tb and not tb:IsFocused() then closeSuggest() end
+                    end)
+                end)
+                conn(UIS.InputBegan, function(inp)
+                    if lib._unloaded or not (suggestPop and suggestPop.Parent) then return end
+                    if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Escape then
+                        closeSuggest()
+                    elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 then
+                        local mp = UIS:GetMouseLocation()
+                        if not pointInGui(suggestPop, mp) and not pointInGui(tbWrap, mp) then
+                            closeSuggest()
+                        end
+                    end
+                end)
+                conn(tbWrap.AncestryChanged, function()
+                    if not tbWrap.Parent then closeSuggest() end
+                end)
+            end
+
             function box:AddInput(idx, o)
                 o = o or {}
                 local val = tostring(o.Default or "")
@@ -25794,6 +26456,7 @@ Library, SaveManager = (function()
                         obj:SetValue(tb.Text)
                     end)
                 end
+                attachInputSuggest(o, tbWrap, tb, obj)
                 bindTooltip(wrap, o.Tooltip)
                 lib.Options[idx] = obj
                 regS(o.Text, o.Tooltip, wrap)
@@ -28596,9 +29259,15 @@ local function addColorPicker(gb, idx, text, path, cb)
     regSearch(text, "Цвет: " .. text)
 end
 
-local function addInput(gb, idx, text, path, placeholder, tip, cb)
-    gb:AddInput(idx, { Text = text, Default = getPath(path), Placeholder = placeholder, Finished = true, Tooltip = tip,
-        Callback = function(v) setPath(path, v) if cb then cb(v) end end })
+local function addInput(gb, idx, text, path, placeholder, tip, cb, extra)
+    local opts = {
+        Text = text, Default = getPath(path), Placeholder = placeholder, Finished = true, Tooltip = tip,
+        Callback = function(v) setPath(path, v) if cb then cb(v) end end,
+    }
+    if type(extra) == "table" then
+        for k, v in pairs(extra) do opts[k] = v end
+    end
+    gb:AddInput(idx, opts)
     table.insert(SYNC, { idx = idx, path = path })
     regSearch(text, tip)
 end
@@ -29616,10 +30285,29 @@ do
         end
         addToggle(o, "ObjOn", "Включить Object ESP", { "Objects", "Enabled" },
             "Ищет и подсвечивает на карте любые предметы, сундуки, монеты, двери или NPC по списку слов и исключений.")
+        addInput(o, "ObjFilter", "Фильтр (-исключение, подсказки ▾)", { "Objects", "Filter" }, "начните ввод для подсказок...",
+            "По мере ввода показывает выпадающий список реальных объектов на карте. Можно писать несколько слов через запятую и исключения через минус (-plate).",
+            function() Obj.last = 0 end,
+            {
+                GetSuggestions = Obj.getSuggestions,
+                OnLiveChange = function() Obj.last = 0 end,
+            })
+        Obj.setCatalogCallback(function()
+            if Options and Options.ObjFilter and Options.ObjFilter.RefreshSuggestions then
+                Options.ObjFilter:RefreshSuggestions()
+            end
+        end)
+        addToggle(o, "ObjPickMode", "Выбор наводкой (ЛКМ / ПКМ)", { "Objects", "PickMode" },
+            "Подсвечивает объект под прицелом/курсором: ЛКМ — добавить/убрать из фильтра, ПКМ — добавить в исключения (-Имя).")
+        o:AddLabel("Клавиша выбора наводкой"):AddKeyPicker("KeyObjPick", {
+            Default = "None", Mode = "Toggle", NoUI = false, Text = "Выбор объектов наводкой",
+        })
+        regSearch("Выбор объектов наводкой (KeyObjPick)", "Бинд включения режима выбора объектов под курсором")
+        withDep(o, "ObjPickMode", true, function(pd)
+            addToggle(pd, "ObjPickModel", "Выбирать всю Model (а не деталь)", { "Objects", "PickModel" },
+                "При наведении на деталь внутри модели выбирает имя всей модели целиком (например Chest вместо Part).")
+        end)
         withDep(o, "ObjOn", true, function(d)
-            addInput(d, "ObjFilter", "Фильтр (-исключение)", { "Objects", "Filter" }, "chest, key, -plate",
-                "Можно писать несколько слов через запятую и исключения через минус, например: chest, coin, -chestplate.",
-                function() Obj.last = 0 end)
             addToggle(d, "ObjUnlimDist", "Без лимита дальности", { "Objects", "UnlimitedDistance" },
                 "Показывает найденные объекты на любом расстоянии без обрезки по дистанции.")
             withDep(d, "ObjUnlimDist", false, function(sd)
@@ -29642,6 +30330,30 @@ do
             })
             regSearch("Сканировать сейчас", "Немедленный поиск объектов по фильтру")
         end)
+        o:AddButton({
+            Text = "TP к ближайшему объекту",
+            Tooltip = "Телепортирует к ближайшему объекту, найденному по фильтру Object ESP.",
+            Func = function() Obj.tpNearest() end,
+        })
+        o:AddButton({
+            Text = "TP к следующему объекту",
+            Tooltip = "Перебирает найденные объекты по очереди от ближайшего к дальним.",
+            Func = function() Obj.tpNext() end,
+        })
+        o:AddButton({
+            Text = "Вернуться назад (после TP)",
+            Tooltip = "Возвращает персонажа на позицию, с которой был сделан последний телепорт к объекту.",
+            Func = function() Obj.tpBack() end,
+        })
+        o:AddLabel("Клавиша TP к объекту (След.)"):AddKeyPicker("KeyObjTP", {
+            Default = "None", Mode = "Toggle", NoUI = false, Text = "TP к объекту ESP",
+        })
+        regSearch("TP к объектам (Object ESP / KeyObjTP)", "Телепорт к найденным объектам по ближайшему, следующему и возврат назад")
+        o:AddButton({
+            Text = "Обновить список подсказок",
+            Tooltip = "Заново сканирует карту и обновляет базу подсказок всех доступных на ней объектов.",
+            Func = function() task.spawn(Obj.buildCatalog, true, true) end,
+        })
         o:AddButton({
             Text = "Сундуки и лут",
             Tooltip = "Ищет chest, crate, loot, box, drop (исключая chestplate).",
@@ -30822,7 +31534,7 @@ do
         }, "\n"),
         ["ВХ, Объекты, Радар и Угрозы"] = table.concat({
             "• ВХ игроков и Whitelist: рамки 2D/Corner/3D, скелет, чамсы Highlight, Priority-угроза, HP-шлейф и защита друзей [FRIEND].",
-            "• Поиск объектов (Object ESP): подсветка сундуков, монет, ключей, дверей и др. с быстрыми фильтрами в 1 клик.",
+            "• Поиск объектов (Object ESP): живые подсказки объектов карты по мере ввода, выбор объектов наводкой (ЛКМ / ПКМ), телепорт к найденным объектам и быстрые фильтры в 1 клик.",
             "• Мини-радар 2D и Угрозы: звуковой радар приближения (с 3D-звуком), дуга «Смотрит на вас», кольца шагов и уведомления входа/выхода.",
         }, "\n"),
         ["Персонаж FX (Sandevistan / Стекло / Аниме)"] = table.concat({
@@ -30959,6 +31671,7 @@ do
         Combat.setSpectate(nil)
         V.LowHP, V.KillFlash, root.Misc.JoinLeave = false, false, false
         for _, sec in ipairs(DISABLE_SECTIONS) do root[sec].Enabled = false end
+        if root.Objects then root.Objects.PickMode = false end
         hudState.drag = nil
         DamageFX.destroy()
         Fx.destroySelfChams()
@@ -31834,6 +32547,19 @@ do
     if not p.Movement.AntiVoidMode or p.Movement.AntiVoidMode == "" then p.Movement.AntiVoidMode = "Умный (Падение + Бездна)" end
     if type(p.Movement.AntiVoidDropDist) ~= "number" then p.Movement.AntiVoidDropDist = 65 end
     if p.Movement.NoSlowdown == nil then p.Movement.NoSlowdown = false end
+    if type(p.Objects) ~= "table" then p.Objects = {} end
+    local po = p.Objects
+    if po.Enabled == nil then po.Enabled = false end
+    if type(po.Filter) ~= "string" then po.Filter = "" end
+    if type(po.MaxCount) ~= "number" then po.MaxCount = 35 end
+    if type(po.MaxDistance) ~= "number" then po.MaxDistance = 1200 end
+    if po.UnlimitedDistance == nil then po.UnlimitedDistance = false end
+    if type(po.Interval) ~= "number" then po.Interval = 2 end
+    if po.ShowDistance == nil then po.ShowDistance = true end
+    if po.ShowTracer == nil then po.ShowTracer = false end
+    if po.PickMode == nil then po.PickMode = false end
+    if po.PickModel == nil then po.PickModel = true end
+    if typeof(po.Color) ~= "Color3" then po.Color = rgb(85, 235, 255) end
     if type(p.Vehicles) ~= "table" then p.Vehicles = {} end
     local pv = p.Vehicles
     if pv.Enabled == nil then pv.Enabled = false end
@@ -32150,6 +32876,20 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
             Aimbot.toggleTriggerState()
         end
     end
+    if cfg().Objects and cfg().Objects.PickMode and Obj and Obj.getHovered and Obj.getHovered() then
+        local locked = (UIS.MouseBehavior == Enum.MouseBehavior.LockCenter)
+        local mp = UIS:GetMouseLocation()
+        local overMenu = (not locked) and Window and Window._visible and GuiOcclude and GuiOcclude.rectHit and GuiOcclude.rectHit(mp.X, mp.Y, mp.X, mp.Y)
+        if not overMenu then
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                Obj.pickHovered(false)
+                return
+            elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+                Obj.pickHovered(true)
+                return
+            end
+        end
+    end
     if gp then return end
     if input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Overlay.DragHUD then
         local mp = UIS:GetMouseLocation()
@@ -32250,6 +32990,12 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local g = cfg().Grind
         g.AutoFarmEnabled = not g.AutoFarmEnabled
         safeSet("GrindFarmOn", g.AutoFarmEnabled)
+    elseif matchesBind(input, "KeyObjPick", "None") then
+        local ob = cfg().Objects
+        ob.PickMode = not ob.PickMode
+        safeSet("ObjPickMode", ob.PickMode)
+    elseif matchesBind(input, "KeyObjTP", "None") then
+        Obj.tpNext()
     elseif input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "Ctrl + ЛКМ"
         and (UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
         Movement.triggerClickTP()
@@ -32372,7 +33118,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 Tabs.Farm:SetActiveDot(gr and (gr.TimeSkipEnabled or gr.AutoPickupEnabled or gr.PickupShowESP or gr.PromptAuraEnabled or gr.ClickAuraEnabled or gr.AutoClickEnabled or gr.AutoRebirth or gr.AutoCollectorPads or gr.AutoFarmEnabled))
             end
             if Tabs.ESP and Tabs.ESP.SetActiveDot then
-                Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or (p.Vehicles and p.Vehicles.Enabled) or p.Radar.Enabled or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
+                Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or p.Objects.PickMode or (p.Vehicles and p.Vehicles.Enabled) or p.Radar.Enabled or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
             end
             if Tabs.SelfFX and Tabs.SelfFX.SetActiveDot then
                 Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.Afterimage.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled or p.PlayerAura.Enabled or p.Satellites.Enabled or p.JumpRings.Enabled or p.AnimeWings.Enabled)
