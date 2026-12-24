@@ -529,15 +529,32 @@ local Profile = {
         AutoOpenPrompts = false,
         PromptAuraEnabled = false,
         PromptAuraRadius = 20,
+        PromptAuraHoldZero = true,
         PromptAuraFilter = "",
+        ClickAuraEnabled = false,
+        ClickAuraRadius = 24,
+        ClickAuraFilter = "",
         AutoClickEnabled = false,
+        AutoClickMode = "Универсальный (Tool + Клик)",
         AutoClickCPS = 10,
         AutoClickEquip = false,
+        AutoClickEquipName = "",
         AutoRebirth = false,
+        AutoCollectorPads = false,
+        AutoFarmEnabled = false,
+        FarmMode = "TP к цели (Фарм)",
+        FarmFilter = "",
+        FarmRadius = 500,
+        FarmHeightOffset = 3.5,
+        FarmDelay = 0.25,
+        FarmAutoAttack = true,
+        ReturnToFarmSpot = false,
         AutoPickupEnabled = false,
         PickupMode = "Гибрид (Сначала без TP, потом TP)",
         PickupBring = false,
         PickupShowESP = false,
+        PickupShowESPTracer = false,
+        PickupESPColor = Color3.fromRGB(115, 255, 175),
         PickupFilter = "",
         PickupToolsOnly = false,
         PickupRadius = 350,
@@ -7966,6 +7983,13 @@ local KB_DEFS = {
     { function() return cfg().Combat.CrouchEnabled end, "Crouch AA (Присед)", "KeyCmbCrouch", "None" },
     { function() return cfg().World.Fullbright end, "Fullbright" },
     { function() return cfg().Objects.Enabled end, "Object ESP" },
+    { function() return cfg().Grind and cfg().Grind.AutoFarmEnabled end, "Авто-фарм целей", "KeyAutoFarm", "None" },
+    { function() return cfg().Grind and cfg().Grind.AutoPickupEnabled end, "Автоподбор лута", "KeyAutoPickup", "None" },
+    { function() return cfg().Grind and cfg().Grind.AutoClickEnabled end, "Авто-кликер", "KeyAutoClick", "None" },
+    { function() return cfg().Grind and cfg().Grind.PromptAuraEnabled end, "Аура промптов" },
+    { function() return cfg().Grind and cfg().Grind.ClickAuraEnabled end, "Click Aura" },
+    { function() return cfg().Grind and cfg().Grind.TimeSkipEnabled end, "Time Skip (Клиент)", "KeyTimeSkip", "None" },
+    { function() return cfg().Grind and cfg().Grind.AutoRebirth end, "Auto Rebirth" },
 }
 local function updateKeybindsHUD()
     local O = cfg().Overlay
@@ -9358,6 +9382,17 @@ local Grind = (function()
         "bag", "present", "pumpkin", "flower", "mineral", "wood", "log",
         "rock", "pearl", "shell", "apple", "clover",
     }
+    local FARM_NODE_WORDS = {
+        "ore", "rock", "stone", "tree", "wood", "log", "crystal", "chest",
+        "crate", "barrel", "coin", "gem", "candy", "present", "pumpkin",
+        "berry", "fruit", "crop", "wheat", "node", "breakable", "resource",
+        "safe", "vault", "gift", "mineral", "mob", "enemy", "dummy", "target",
+        "руда", "дерев", "кристалл", "сундук", "ящик", "монет", "босс",
+    }
+    local PAD_WORDS = {
+        "collect", "collector", "cash", "money", "claim", "dropper", "giver",
+        "checkpoint", "tycoon", "касса", "сбор", "чекпоинт",
+    }
     local BAD_ITEM_WORDS = {
         "kill", "lava", "acid", "spike", "void", "trap", "laser", "damage",
         "hurt", "burn", "poison", "death", "dead", "portal", "teleport",
@@ -9376,8 +9411,9 @@ local Grind = (function()
     local FORBIDDEN_ACTION_WORDS = {
         "buy", "purchase", "robux", "r$", "shop", "store", "gamepass", "pass",
         "sell", "delete", "discard", "trash", "trade", "drive", "enter", "sit",
-        "ride", "pilot", "reset", "leave", "quit", "logout", "купить", "магазин",
-        "продать", "удалить", "обмен", "сесть", "водить", "выйти", "сброс",
+        "ride", "pilot", "reset", "leave", "quit", "logout", "product", "vip",
+        "donate", "купить", "магазин", "продать", "удалить", "обмен", "сесть",
+        "водить", "выйти", "сброс", "донат",
     }
     local TIMER_NAME_WORDS = {
         "hatchtime", "hatchtimer", "eggtimer", "opentime", "opendelay",
@@ -9402,13 +9438,16 @@ local Grind = (function()
     }
     local GUI_BTN_WORDS = {
         "skip", "claim", "collect", "continue", "done", "finish", "open", "ok",
-        "пропуст", "забрат", "собрат", "дальше", "готово", "открыт",
+        "redeem", "пропуст", "забрат", "собрат", "дальше", "готово", "открыт",
     }
     local REBIRTH_BTN_WORDS = {
         "rebirth", "ascend", "prestige", "reincarnate", "перерод",
     }
 
     local promptSet = setmetatable({}, { __mode = "k" })
+    local clickSet = setmetatable({}, { __mode = "k" })
+    local padSet = setmetatable({}, { __mode = "k" })
+    local nodeSet = setmetatable({}, { __mode = "k" })
     local origHold = setmetatable({}, { __mode = "k" })
     local timerValSet = setmetatable({}, { __mode = "k" })
     local origTimerVals = setmetatable({}, { __mode = "k" })
@@ -9416,19 +9455,22 @@ local Grind = (function()
     local itemSet = setmetatable({}, { __mode = "k" })
     local folderDropSet = setmetatable({}, { __mode = "k" })
     local badItems = setmetatable({}, { __mode = "k" })
+    local badNodes = setmetatable({}, { __mode = "k" })
     local remoteTried = setmetatable({}, { __mode = "k" })
     local btnCooldown = setmetatable({}, { __mode = "k" })
     local promptCooldown = setmetatable({}, { __mode = "k" })
+    local clickCooldown = setmetatable({}, { __mode = "k" })
+    local padCooldown = setmetatable({}, { __mode = "k" })
+    local filterCache = {}
     local cands = {}
     local espDraws = {}
+    local espLines = {}
 
-    local seededPrompts, seededTimers, seededItems = false, false, false
-    local lastTimerTick, lastAnimTick, lastGuiTick, lastSkipPromptTick, lastAuraPromptTick, lastPickupTick, lastClickTick = 0, 0, 0, 0, 0, 0, 0
-    local cachedFilterRaw, cachedAuraRaw = nil, nil
-    local cachedInc, cachedExc = {}, {}
-    local cachedAuraInc, cachedAuraExc = {}, {}
-    local savedReturnCF = nil
-    local returnPending = false
+    local seededPrompts, seededTimers, seededItems, seededClicks, seededFarm, seededPads = false, false, false, false, false, false
+    local lastTimerTick, lastAnimTick, lastGuiTick, lastSkipPromptTick, lastAuraPromptTick = 0, 0, 0, 0, 0
+    local lastClickAuraTick, lastPadTick, lastPickupTick, lastClickTick, lastFarmTick = 0, 0, 0, 0, 0
+    local savedReturnCF, farmSpotCF, activeFarmNode = nil, nil, nil
+    local returnPending, farmNodeStart, orbitAng = false, 0, 0
     local vuSvc, vimSvc = nil, nil
 
     local function hasAny(str, list)
@@ -9471,6 +9513,13 @@ local Grind = (function()
         return hasAny(ln, ITEM_FOLDER_WORDS)
     end
 
+    local function isFarmFolderName(name)
+        if type(name) ~= "string" or name == "" then return false end
+        local ln = string.lower(name)
+        if BAD_PARENTS[ln] or ln == "workspace" or ln == "map" or ln == "world" then return false end
+        return hasAny(ln, FARM_NODE_WORDS) or hasAny(ln, { "farm", "zone", "stage", "area", "spawn" })
+    end
+
     local function getExecFn(name)
         local g = getgenv_()
         local fn = g and g[name]
@@ -9492,36 +9541,29 @@ local Grind = (function()
         return vuSvc
     end
 
-    local function parseFilterTo(raw, inc, exc)
-        tclear(inc); tclear(exc)
-        for token in string.gmatch(string.lower(raw or ""), "[^,;]+") do
-            local t = token:match("^%s*(.-)%s*$")
-            if t and t ~= "" then
-                local first = t:sub(1, 1)
-                if (first == "-" or first == "!") and #t > 1 then
-                    local ex = t:sub(2):match("^%s*(.-)%s*$")
-                    if ex and ex ~= "" then exc[#exc + 1] = ex end
-                elseif first ~= "-" and first ~= "!" then
-                    inc[#inc + 1] = t
+    local function getFilter(key, raw)
+        local rec = filterCache[key]
+        if not rec then
+            rec = { raw = nil, inc = {}, exc = {} }
+            filterCache[key] = rec
+        end
+        if raw ~= rec.raw then
+            rec.raw = raw
+            tclear(rec.inc); tclear(rec.exc)
+            for token in string.gmatch(string.lower(raw or ""), "[^,;]+") do
+                local t = token:match("^%s*(.-)%s*$")
+                if t and t ~= "" then
+                    local first = t:sub(1, 1)
+                    if (first == "-" or first == "!") and #t > 1 then
+                        local ex = t:sub(2):match("^%s*(.-)%s*$")
+                        if ex and ex ~= "" then rec.exc[#rec.exc + 1] = ex end
+                    elseif first ~= "-" and first ~= "!" then
+                        rec.inc[#rec.inc + 1] = t
+                    end
                 end
             end
         end
-    end
-
-    local function syncFilter(raw)
-        if raw ~= cachedFilterRaw then
-            cachedFilterRaw = raw
-            parseFilterTo(raw, cachedInc, cachedExc)
-        end
-        return cachedInc, cachedExc
-    end
-
-    local function syncAuraFilter(raw)
-        if raw ~= cachedAuraRaw then
-            cachedAuraRaw = raw
-            parseFilterTo(raw, cachedAuraInc, cachedAuraExc)
-        end
-        return cachedAuraInc, cachedAuraExc
+        return rec.inc, rec.exc
     end
 
     local function matchesFilter(str, inc, exc)
@@ -9538,6 +9580,19 @@ local Grind = (function()
         return true
     end
 
+    local function resolvePartOf(inst)
+        if not (inst and inst.Parent) then return nil end
+        if inst:IsA("BasePart") then return inst end
+        if inst:IsA("Attachment") then
+            local p = inst.Parent
+            return (p and p:IsA("BasePart")) and p or nil
+        end
+        if inst:IsA("Model") then
+            return inst.PrimaryPart or inst:FindFirstChild("HumanoidRootPart") or inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart", true)
+        end
+        return inst:FindFirstChildWhichIsA("BasePart", true)
+    end
+
     local function resolveItemTarget(inst)
         if not inst or not inst.Parent then return nil, nil, nil end
         if inst:IsA("Tool") then
@@ -9547,12 +9602,10 @@ local Grind = (function()
             if bp then return inst, bp, "Tool" end
             return nil, nil, nil
         elseif inst:IsA("ProximityPrompt") then
-            local p = inst.Parent
-            local bp = (p:IsA("BasePart") and p) or (p:IsA("Attachment") and p.Parent and p.Parent:IsA("BasePart") and p.Parent) or (p:IsA("Model") and (p.PrimaryPart or p:FindFirstChildWhichIsA("BasePart", true)))
+            local bp = resolvePartOf(inst.Parent)
             if bp then return inst, bp, "Prompt" end
         elseif inst:IsA("ClickDetector") then
-            local p = inst.Parent
-            local bp = (p:IsA("BasePart") and p) or (p:IsA("Model") and (p.PrimaryPart or p:FindFirstChildWhichIsA("BasePart", true)))
+            local bp = resolvePartOf(inst.Parent)
             if bp then return inst, bp, "Click" end
         elseif inst:IsA("TouchTransmitter") then
             local p = inst.Parent
@@ -9560,7 +9613,7 @@ local Grind = (function()
         elseif inst:IsA("BasePart") then
             return inst, inst, "Part"
         elseif inst:IsA("Model") then
-            local bp = inst.PrimaryPart or inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart", true)
+            local bp = resolvePartOf(inst)
             if bp then return inst, bp, "Model" end
         end
         return nil, nil, nil
@@ -9616,7 +9669,6 @@ local Grind = (function()
         if isFolderDrop and (inst:IsA("BasePart") or inst:IsA("Model")) then
             if inst:IsA("VehicleSeat") or inst:IsA("Seat") or inst:FindFirstChildOfClass("Humanoid") then return false end
             if inst:IsA("BasePart") and (not inst.Parent:IsA("Folder") and inst.Parent ~= workspace) then
-                -- Skip small decorative subparts inside a Model drop
                 if inst.Parent:IsA("Model") and isItemFolderName(inst.Parent.Parent and inst.Parent.Parent.Name or "") then
                     return false
                 end
@@ -9642,12 +9694,28 @@ local Grind = (function()
         if inst:IsA("ProximityPrompt") then
             promptSet[inst] = true
             itemSet[inst] = true
-        elseif inst:IsA("Tool") or inst:IsA("ClickDetector") or inst:IsA("TouchTransmitter") then
+        elseif inst:IsA("ClickDetector") then
+            clickSet[inst] = true
             itemSet[inst] = true
+        elseif inst:IsA("Tool") then
+            itemSet[inst] = true
+        elseif inst:IsA("TouchTransmitter") then
+            itemSet[inst] = true
+            local bp = inst.Parent
+            if bp and bp:IsA("BasePart") then
+                local full = string.lower(bp.Name .. " " .. (bp.Parent and bp.Parent.Name or ""))
+                if hasAny(full, PAD_WORDS) and not hasAny(full, FORBIDDEN_ACTION_WORDS) then
+                    padSet[bp] = true
+                end
+            end
         elseif (inst:IsA("Model") or inst:IsA("BasePart")) and inst.Parent ~= workspace then
             local p = inst.Parent
-            if (p:IsA("Folder") or (p:IsA("Model") and p.Parent == workspace and not p:FindFirstChildOfClass("Humanoid"))) and isItemFolderName(p.Name) then
+            local validCont = p:IsA("Folder") or (p:IsA("Model") and p.Parent == workspace and not p:FindFirstChildOfClass("Humanoid"))
+            if validCont and isItemFolderName(p.Name) then
                 folderDropSet[inst] = true
+            end
+            if validCont and isFarmFolderName(p.Name) then
+                nodeSet[inst] = true
             end
         end
         if (inst:IsA("NumberValue") or inst:IsA("IntValue")) and isTimerName(inst.Name) then
@@ -9669,34 +9737,58 @@ local Grind = (function()
     local function untrackDescendant(inst)
         if not inst then return end
         promptSet[inst] = nil
+        clickSet[inst] = nil
+        padSet[inst] = nil
+        nodeSet[inst] = nil
         itemSet[inst] = nil
         folderDropSet[inst] = nil
         timerValSet[inst] = nil
         timerAttrObjs[inst] = nil
+        if activeFarmNode == inst then activeFarmNode = nil end
     end
 
-    local function ensurePool(needTimers, needItems, needPrompts)
+    local function ensurePool(needTimers, needItems, needPrompts, needClicks, needFarm, needPads)
         if not Conns.grindAdd then
             Conns.grindAdd = workspace.DescendantAdded:Connect(trackDescendant)
         end
         if not Conns.grindRem then
             Conns.grindRem = workspace.DescendantRemoving:Connect(untrackDescendant)
         end
-        local needSeed = (needPrompts and not seededPrompts) or (needTimers and not seededTimers) or (needItems and not seededItems)
+        local needSeed = (needPrompts and not seededPrompts)
+            or (needTimers and not seededTimers)
+            or (needItems and not seededItems)
+            or (needClicks and not seededClicks)
+            or (needFarm and not seededFarm)
+            or (needPads and not seededPads)
         if not needSeed then return end
         if needPrompts then seededPrompts = true end
         if needTimers then seededTimers = true end
         if needItems then seededItems = true end
+        if needClicks then seededClicks = true end
+        if needFarm then seededFarm = true end
+        if needPads then seededPads = true end
+
         for _, inst in ipairs(workspace:GetDescendants()) do
             trackDescendant(inst)
         end
-        if needItems then
+        if needItems or needFarm then
             pcall(function()
                 local cs = game:GetService("CollectionService")
-                for _, tag in ipairs({ "Drop", "Pickup", "Collectible", "Coin", "Gem", "Loot", "Item", "Orb", "Egg", "Chest", "Ore" }) do
-                    for _, obj in ipairs(cs:GetTagged(tag)) do
-                        if (obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Tool")) and obj:IsDescendantOf(workspace) then
-                            folderDropSet[obj] = true
+                if needItems then
+                    for _, tag in ipairs({ "Drop", "Pickup", "Collectible", "Coin", "Gem", "Loot", "Item", "Orb", "Egg", "Chest", "Ore" }) do
+                        for _, obj in ipairs(cs:GetTagged(tag)) do
+                            if (obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Tool")) and obj:IsDescendantOf(workspace) then
+                                folderDropSet[obj] = true
+                            end
+                        end
+                    end
+                end
+                if needFarm then
+                    for _, tag in ipairs({ "Breakable", "Ore", "Chest", "Node", "Resource", "Tree", "Crystal", "Enemy", "Mob", "Crate", "Farm" }) do
+                        for _, obj in ipairs(cs:GetTagged(tag)) do
+                            if (obj:IsA("Model") or obj:IsA("BasePart")) and obj:IsDescendantOf(workspace) then
+                                nodeSet[obj] = true
+                            end
                         end
                     end
                 end
@@ -9786,6 +9878,7 @@ local Grind = (function()
     end
 
     local function skipTimersOnce()
+        ensurePool(true, false, false, false, false, false)
         local changed = 0
         for valObj in pairs(timerValSet) do
             if not (valObj and valObj.Parent) then
@@ -9889,12 +9982,24 @@ local Grind = (function()
         if not (part and part.Parent and hrp and hrp.Parent) then return false end
         if part.Anchored then return false end
         if part.AssemblyRootPart and part.AssemblyRootPart.Anchored then return false end
-        local targetCF = hrp.CFrame * cfNew(0, -1.2, -1.5)
+        local targetCF = hrp.CFrame * cfNew(0, -1.0, -1.2)
         local ok = pcall(function()
             part.AssemblyLinearVelocity = ZERO_VEC
+            part.AssemblyAngularVelocity = ZERO_VEC
             part.CFrame = targetCF
         end)
         return ok
+    end
+
+    local function fireTouchPart(fti, hrp, part)
+        if not (fti and hrp and hrp.Parent and part and part.Parent) then return false end
+        pcall(fti, hrp, part, 0)
+        task.delay(0.04, function()
+            if not isUnloaded and hrp and hrp.Parent and part and part.Parent then
+                pcall(fti, hrp, part, 1)
+            end
+        end)
+        return true
     end
 
     local function interactItem(rawInst, part, kind, hrp, hum, allowBring)
@@ -9907,15 +10012,7 @@ local Grind = (function()
         end
 
         if kind == "Tool" then
-            if fti and part and hrp then
-                pcall(fti, hrp, part, 0)
-                task.delay(0.04, function()
-                    if not isUnloaded and hrp and hrp.Parent and part and part.Parent then
-                        pcall(fti, hrp, part, 1)
-                    end
-                end)
-                did = true
-            end
+            if fireTouchPart(fti, hrp, part) then did = true end
             if rawInst and rawInst.Parent and rawInst:IsDescendantOf(workspace) and hum then
                 local pp = rawInst:FindFirstChildWhichIsA("ProximityPrompt", true)
                 if pp and firePromptSmart(pp) then did = true end
@@ -9923,15 +10020,7 @@ local Grind = (function()
                 if cd and fcd then pcall(fcd, cd); did = true end
             end
         elseif kind == "Touch" then
-            if fti and part and hrp then
-                pcall(fti, hrp, part, 0)
-                task.delay(0.04, function()
-                    if not isUnloaded and hrp and hrp.Parent and part and part.Parent then
-                        pcall(fti, hrp, part, 1)
-                    end
-                end)
-                did = true
-            end
+            if fireTouchPart(fti, hrp, part) then did = true end
         elseif kind == "Prompt" then
             if rawInst and rawInst.Parent and rawInst.Enabled then
                 if rawInst.HoldDuration > 0 then
@@ -9946,17 +10035,15 @@ local Grind = (function()
                 did = true
             end
         else
-            if part and fti and hrp then
-                pcall(fti, hrp, part, 0)
-                task.delay(0.04, function()
-                    if not isUnloaded and hrp and hrp.Parent and part and part.Parent then
-                        pcall(fti, hrp, part, 1)
-                    end
-                end)
-                did = true
-            end
+            if fireTouchPart(fti, hrp, part) then did = true end
             local parent = (rawInst and rawInst.Parent and rawInst) or part
             if parent then
+                if fti then
+                    local tt = parent:FindFirstChildWhichIsA("TouchTransmitter", true)
+                    if tt and tt.Parent and tt.Parent:IsA("BasePart") and tt.Parent ~= part then
+                        if fireTouchPart(fti, hrp, tt.Parent) then did = true end
+                    end
+                end
                 local pp = parent:FindFirstChildWhichIsA("ProximityPrompt", true)
                 if pp and firePromptSmart(pp) then did = true end
                 local cd = parent:FindFirstChildWhichIsA("ClickDetector", true)
@@ -9967,8 +10054,8 @@ local Grind = (function()
     end
 
     local function collectCandidates(hrp, G)
-        ensurePool(false, true, false)
-        local inc, exc = syncFilter(G.PickupFilter)
+        ensurePool(false, true, false, false, false, false)
+        local inc, exc = getFilter("pickup", G.PickupFilter)
         local maxDist = G.PickupUnlimited and math.huge or clamp(tonumber(G.PickupRadius) or 350, 15, 25000)
         local toolsOnly = G.PickupToolsOnly == true
         local myPos = hrp.Position
@@ -10017,19 +10104,21 @@ local Grind = (function()
     end
 
     local function hideLootESP()
-        for i = 1, #espDraws do
-            espDraws[i].Visible = false
-        end
+        for i = 1, #espDraws do espDraws[i].Visible = false end
+        for i = 1, #espLines do espLines[i].Visible = false end
     end
 
-    local function drawLootESP(list)
+    local function drawLootESP(list, G)
         local cam = workspace.CurrentCamera
         if not cam then hideLootESP() return end
         local e = cfg().ESP
         local fontId = C.FONTS[e.FontName] or 0
         local txtSz = max(11, (e.TextSize or 13) - 1)
-        local col = rgb(115, 255, 175)
-        local drawn = 0
+        local col = (typeof(G.PickupESPColor) == "Color3") and G.PickupESPColor or rgb(115, 255, 175)
+        local vp = cam.ViewportSize
+        local origin = v2(vp.X * 0.5, vp.Y - 12)
+        local showTr = G.PickupShowESPTracer == true
+        local drawn, lineDrawn = 0, 0
         for i = 1, min(#list, 15) do
             local it = list[i]
             if it.part and it.part.Parent then
@@ -10043,41 +10132,54 @@ local Grind = (function()
                         pcall(function() t.ZIndex = 6 end)
                         espDraws[drawn] = t
                     end
+                    local px, py = math.floor(sp.X + 0.5), math.floor(sp.Y + 0.5)
                     local txt = string.format("[Лут] %s [%dм]", tostring(it.label or "Item"), math.floor(it.dist + 0.5))
-                    GuiOcclude.setText(t, v2(math.floor(sp.X + 0.5), math.floor(sp.Y - txtSz + 0.5)), txt, txtSz, fontId, col, 1, e.TextOutline, true)
+                    GuiOcclude.setText(t, v2(px, py - txtSz), txt, txtSz, fontId, col, 1, e.TextOutline, true)
+                    if showTr and lineDrawn < 5 then
+                        lineDrawn += 1
+                        local ln = espLines[lineDrawn]
+                        if not ln then
+                            ln = poolGet("Line")
+                            pcall(function() ln.ZIndex = 5 end)
+                            espLines[lineDrawn] = ln
+                        end
+                        GuiOcclude.setLine(ln, origin, v2(px, py), col, 1.2, 0.72)
+                    end
                 end
             end
         end
-        for i = drawn + 1, #espDraws do
-            espDraws[i].Visible = false
-        end
+        for i = drawn + 1, #espDraws do espDraws[i].Visible = false end
+        for i = lineDrawn + 1, #espLines do espLines[i].Visible = false end
     end
 
     local function runPromptAura(now, G, hrp, onlySkipWords)
         local auraMaxR = clamp(tonumber(G.PromptAuraRadius) or 20, 6, 120)
-        local inc, exc = syncAuraFilter(G.PromptAuraFilter)
+        local inc, exc = getFilter("aura", G.PromptAuraFilter)
         local hasFilter = (#inc > 0 or #exc > 0)
         local myPos = hrp.Position
         for p in pairs(promptSet) do
             if not (p and p.Parent) then
                 promptSet[p] = nil
             elseif p.Enabled then
-                local lastP = promptCooldown[p]
-                if not (lastP and (now - lastP) < 0.55) then
-                    local pName = p.Parent and string.lower(p.Parent.Name) or ""
-                    local txt = string.lower((p.ActionText or "") .. " " .. (p.ObjectText or "") .. " " .. pName)
-                    if not hasAny(txt, FORBIDDEN_ACTION_WORDS) then
-                        local matchOk
-                        if onlySkipWords then
-                            matchOk = hasAny(txt, SKIP_OPEN_PROMPT_WORDS)
-                        else
-                            matchOk = (not hasFilter) or matchesFilter(txt, inc, exc)
-                        end
-                        if matchOk then
-                            local par = p.Parent
-                            local bp = (par:IsA("BasePart") and par) or (par:IsA("Attachment") and par.Parent and par.Parent:IsA("BasePart") and par.Parent) or (par:IsA("Model") and (par.PrimaryPart or par:FindFirstChildWhichIsA("BasePart", true))) or nil
-                            local maxD = onlySkipWords and max(12, (p.MaxActivationDistance or 10) + 4) or auraMaxR
-                            if bp and (bp.Position - myPos).Magnitude <= maxD then
+                local pName = p.Parent and string.lower(p.Parent.Name) or ""
+                local txt = string.lower((p.ActionText or "") .. " " .. (p.ObjectText or "") .. " " .. pName)
+                if not hasAny(txt, FORBIDDEN_ACTION_WORDS) then
+                    local matchOk
+                    if onlySkipWords then
+                        matchOk = hasAny(txt, SKIP_OPEN_PROMPT_WORDS)
+                    else
+                        matchOk = (not hasFilter) or matchesFilter(txt, inc, exc)
+                    end
+                    if matchOk then
+                        local bp = resolvePartOf(p.Parent)
+                        local maxD = onlySkipWords and max(12, (p.MaxActivationDistance or 10) + 4) or auraMaxR
+                        if bp and (bp.Position - myPos).Magnitude <= maxD then
+                            if (not onlySkipWords) and G.PromptAuraHoldZero and p.HoldDuration > 0 then
+                                if origHold[p] == nil then origHold[p] = p.HoldDuration end
+                                pcall(function() p.HoldDuration = 0 end)
+                            end
+                            local lastP = promptCooldown[p]
+                            if not (lastP and (now - lastP) < 0.50) then
                                 promptCooldown[p] = now
                                 firePromptSmart(p)
                             end
@@ -10088,25 +10190,104 @@ local Grind = (function()
         end
     end
 
-    local function stepAutoClicker(now, G, myCh, hum)
-        local cps = clamp(tonumber(G.AutoClickCPS) or 10, 1, 25)
-        if (now - lastClickTick) < (1 / cps) then return end
-        lastClickTick = now
-        local tool = myCh:FindFirstChildOfClass("Tool")
-        if (not tool) and G.AutoClickEquip and LP then
-            local bp = LP:FindFirstChildOfClass("Backpack")
-            local cand = bp and bp:FindFirstChildOfClass("Tool")
-            if cand and hum then
-                pcall(hum.EquipTool, hum, cand)
-                tool = cand
+    local function runClickAura(now, G, hrp)
+        local fcd = getExecFn("fireclickdetector")
+        if not fcd then return end
+        local maxR = clamp(tonumber(G.ClickAuraRadius) or 24, 6, 120)
+        local inc, exc = getFilter("clickAura", G.ClickAuraFilter)
+        local hasFilter = (#inc > 0 or #exc > 0)
+        local myPos = hrp.Position
+        for cd in pairs(clickSet) do
+            if not (cd and cd.Parent) then
+                clickSet[cd] = nil
+            else
+                local lastC = clickCooldown[cd]
+                if not (lastC and (now - lastC) < 0.40) then
+                    local pName = cd.Parent and string.lower(cd.Parent.Name) or ""
+                    local gpName = (cd.Parent and cd.Parent.Parent and cd.Parent.Parent ~= workspace) and string.lower(cd.Parent.Parent.Name) or ""
+                    local full = string.lower(cd.Name .. " " .. pName .. " " .. gpName)
+                    if not hasAny(full, FORBIDDEN_ACTION_WORDS) and (not hasFilter or matchesFilter(full, inc, exc)) then
+                        local bp = resolvePartOf(cd.Parent)
+                        if bp and (bp.Position - myPos).Magnitude <= maxR then
+                            clickCooldown[cd] = now
+                            pcall(fcd, cd)
+                        end
+                    end
+                end
             end
         end
-        if tool then
-            pcall(tool.Activate, tool)
+    end
+
+    local function runCollectorPads(now, hrp)
+        local fti = getExecFn("firetouchinterest")
+        if not fti then return end
+        for bp in pairs(padSet) do
+            if not (bp and bp.Parent and bp:IsDescendantOf(workspace)) then
+                padSet[bp] = nil
+            else
+                local lastP = padCooldown[bp]
+                if not (lastP and (now - lastP) < 0.85) then
+                    local full = string.lower(bp.Name .. " " .. (bp.Parent and bp.Parent.Name or ""))
+                    if not hasAny(full, FORBIDDEN_ACTION_WORDS) and not hasAny(full, BAD_ITEM_WORDS) then
+                        padCooldown[bp] = now
+                        fireTouchPart(fti, hrp, bp)
+                    end
+                end
+            end
         end
+    end
+
+    local function resolveEquipTool(G, myCh, hum)
+        local tool = myCh:FindFirstChildOfClass("Tool")
+        if tool then return tool end
+        if not (G.AutoClickEquip and LP and hum) then return nil end
+        local bp = LP:FindFirstChildOfClass("Backpack")
+        if not bp then return nil end
+        local want = string.lower((G.AutoClickEquipName or ""):match("^%s*(.-)%s*$") or "")
+        local pick = nil
+        for _, ch in ipairs(bp:GetChildren()) do
+            if ch:IsA("Tool") then
+                if want == "" or string.find(string.lower(ch.Name), want, 1, true) then
+                    pick = ch
+                    break
+                end
+            end
+        end
+        if pick then
+            pcall(hum.EquipTool, hum, pick)
+            return pick
+        end
+        return nil
+    end
+
+    local function isUnsafeGuiUnderMouse(mp)
+        if not LP then return false end
+        local pg = LP:FindFirstChildOfClass("PlayerGui")
+        if not (pg and pg.GetGuiObjectsAtPosition) then return false end
+        local ok, objs = pcall(pg.GetGuiObjectsAtPosition, pg, mp.X, mp.Y)
+        if not ok or type(objs) ~= "table" then return false end
+        for _, g in ipairs(objs) do
+            if g.Visible and (g:IsA("TextButton") or g:IsA("ImageButton")) then
+                local txt = string.lower((g:IsA("TextButton") and g.Text or "") .. " " .. g.Name)
+                if hasAny(txt, FORBIDDEN_ACTION_WORDS) then return true end
+            end
+        end
+        return false
+    end
+
+    local function performAttackPulse(G, myCh, hum, forceToolOnly)
+        local mode = G.AutoClickMode or "Универсальный (Tool + Клик)"
+        local doTool = forceToolOnly or (mode ~= "Только левый клик (Экран)")
+        local doScreenClick = (not forceToolOnly) and (mode ~= "Только инструмент (Без курсора)")
+        if doTool then
+            local tool = resolveEquipTool(G, myCh, hum)
+            if tool then pcall(tool.Activate, tool) end
+        end
+        if not doScreenClick then return end
         if UIS:GetFocusedTextBox() then return end
         local mp = UIS:GetMouseLocation()
         if Window and Window._visible and GuiOcclude.rectHit(mp.X, mp.Y, mp.X, mp.Y) then return end
+        if isUnsafeGuiUnderMouse(mp) then return end
         local vu = getVU()
         if vu then
             pcall(vu.CaptureController, vu)
@@ -10117,6 +10298,118 @@ local Grind = (function()
         if vim then
             pcall(vim.SendMouseButtonEvent, vim, mp.X, mp.Y, 0, true, game, 1)
             pcall(vim.SendMouseButtonEvent, vim, mp.X, mp.Y, 0, false, game, 1)
+        end
+    end
+
+    local function stepAutoClicker(now, G, myCh, hum)
+        local cps = clamp(tonumber(G.AutoClickCPS) or 10, 1, 25)
+        if (now - lastClickTick) < (1 / cps) then return end
+        lastClickTick = now
+        performAttackPulse(G, myCh, hum, false)
+    end
+
+    local function isFarmNodeValid(node, inc, exc, myPos, maxDist)
+        if not (node and node.Parent and node:IsDescendantOf(workspace)) then return false, nil end
+        if hasBadAncestor(node) or isPlayerDescendant(node) then return false, nil end
+        if node:IsA("Seat") or node:IsA("VehicleSeat") then return false, nil end
+        local hum = node:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health <= 0 then return false, nil end
+        local bp = resolvePartOf(node)
+        if not (bp and bp.Parent) then return false, nil end
+        if (bp.Position - myPos).Magnitude > maxDist then return false, nil end
+        local pName = node.Parent and string.lower(node.Parent.Name) or ""
+        local full = string.lower(node.Name .. " " .. pName)
+        if hasAny(full, BAD_ITEM_WORDS) or hasAny(full, FORBIDDEN_ACTION_WORDS) then return false, nil end
+        if #inc > 0 or #exc > 0 then
+            if not matchesFilter(full, inc, exc) then return false, nil end
+        else
+            if not (nodeSet[node] or hasAny(full, FARM_NODE_WORDS)) then return false, nil end
+        end
+        return true, bp
+    end
+
+    local function pickNextFarmNode(now, inc, exc, myPos, maxDist)
+        local best, bestPart, bestD = nil, nil, math.huge
+        local function check(inst)
+            local bn = badNodes[inst]
+            if bn and now < bn then return end
+            local ok, bp = isFarmNodeValid(inst, inc, exc, myPos, maxDist)
+            if ok and bp then
+                local d = (bp.Position - myPos).Magnitude
+                if d < bestD then
+                    bestD, best, bestPart = d, inst, bp
+                end
+            end
+        end
+        for inst in pairs(nodeSet) do
+            if not (inst and inst.Parent and inst:IsDescendantOf(workspace)) then nodeSet[inst] = nil else check(inst) end
+        end
+        for inst in pairs(folderDropSet) do
+            if not (inst and inst.Parent and inst:IsDescendantOf(workspace)) then folderDropSet[inst] = nil else check(inst) end
+        end
+        if #inc > 0 then
+            for _, ch in ipairs(workspace:GetChildren()) do
+                if (ch:IsA("Model") or ch:IsA("BasePart")) then check(ch) end
+            end
+        end
+        return best, bestPart
+    end
+
+    local function stepAutoFarm(now, G, myCh, hum, hrp)
+        local delay = clamp(tonumber(G.FarmDelay) or 0.25, 0.08, 1.5)
+        if (now - lastFarmTick) < delay then return end
+        lastFarmTick = now
+
+        local inc, exc = getFilter("farm", G.FarmFilter)
+        local maxDist = clamp(tonumber(G.FarmRadius) or 500, 20, 15000)
+        local myPos = hrp.Position
+
+        local okCur, curPart = isFarmNodeValid(activeFarmNode, inc, exc, myPos, maxDist)
+        if (not okCur) or (now - farmNodeStart) > 9.0 then
+            if activeFarmNode and okCur and (now - farmNodeStart) > 9.0 then
+                badNodes[activeFarmNode] = now + 4.5
+            end
+            activeFarmNode, curPart = pickNextFarmNode(now, inc, exc, myPos, maxDist)
+            farmNodeStart = now
+        end
+
+        if not (activeFarmNode and curPart) then
+            if G.ReturnToFarmSpot and (not returnPending) and farmSpotCF and (hrp.Position - farmSpotCF.Position).Magnitude > 6 then
+                hrp.AssemblyLinearVelocity = ZERO_VEC
+                hrp.CFrame = farmSpotCF
+            end
+            return
+        end
+
+        local mode = G.FarmMode or "TP к цели (Фарм)"
+        local hOff = clamp(tonumber(G.FarmHeightOffset) or 3.5, -4, 18)
+        local targetPos = curPart.Position
+        if mode == "TP к цели (Фарм)" then
+            local goalPos = targetPos + v3(0, hOff, 0)
+            hrp.AssemblyLinearVelocity = ZERO_VEC
+            hrp.CFrame = ((goalPos - targetPos).Magnitude > 0.05) and CFrame.lookAt(goalPos, targetPos) or cfNew(goalPos)
+        elseif mode == "Орбита вокруг цели" then
+            orbitAng = (orbitAng + 0.55) % (math.pi * 2)
+            local r = max(4, math.abs(hOff) + 2)
+            local goalPos = targetPos + v3(math.cos(orbitAng) * r, max(1.5, hOff * 0.6), math.sin(orbitAng) * r)
+            hrp.AssemblyLinearVelocity = ZERO_VEC
+            hrp.CFrame = ((goalPos - targetPos).Magnitude > 0.05) and CFrame.lookAt(goalPos, targetPos) or cfNew(goalPos)
+        end
+
+        local pp = activeFarmNode:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if pp and pp.Enabled then
+            if pp.HoldDuration > 0 then
+                if origHold[pp] == nil then origHold[pp] = pp.HoldDuration end
+                pcall(function() pp.HoldDuration = 0 end)
+            end
+            firePromptSmart(pp)
+        end
+        local cd = activeFarmNode:FindFirstChildWhichIsA("ClickDetector", true)
+        local fcd = cd and getExecFn("fireclickdetector")
+        if cd and fcd then pcall(fcd, cd) end
+
+        if G.FarmAutoAttack then
+            performAttackPulse(G, myCh, hum, G.AutoClickEnabled ~= true)
         end
     end
 
@@ -10158,32 +10451,60 @@ local Grind = (function()
         return true
     end
 
+    local function setFarmSpot()
+        local myCh = LP and LP.Character
+        local hrp = myCh and getRootPart(myCh)
+        if not hrp then return false end
+        farmSpotCF = hrp.CFrame
+        return true
+    end
+
+    local function tpFarmSpot()
+        if not farmSpotCF then return false end
+        local myCh = LP and LP.Character
+        local hrp = myCh and getRootPart(myCh)
+        if not hrp then return false end
+        hrp.AssemblyLinearVelocity = ZERO_VEC
+        hrp.CFrame = farmSpotCF
+        return true
+    end
+
     local function update()
         local G = cfg().Grind
         if not G then return end
         local tsOn = G.TimeSkipEnabled == true
         local pkOn = G.AutoPickupEnabled == true
+        local espOn = G.PickupShowESP == true
         local auraOn = G.PromptAuraEnabled == true
+        local clickAuraOn = G.ClickAuraEnabled == true
         local clickOn = G.AutoClickEnabled == true
         local rebOn = G.AutoRebirth == true
+        local padsOn = G.AutoCollectorPads == true
+        local farmOn = G.AutoFarmEnabled == true
 
         if not tsOn then
-            if next(origHold) ~= nil then restorePrompts() end
+            if not (auraOn and G.PromptAuraHoldZero) and next(origHold) ~= nil then restorePrompts() end
             if next(origTimerVals) ~= nil then restoreTimers() end
         end
-        if not pkOn then
-            if returnPending then
-                returnPending = false
-                savedReturnCF = nil
-            end
-            if #espDraws > 0 then hideLootESP() end
-        elseif not G.PickupShowESP and #espDraws > 0 then
+        if not pkOn and returnPending then
+            returnPending = false
+            savedReturnCF = nil
+        end
+        if not espOn and (#espDraws > 0 or #espLines > 0) then
             hideLootESP()
         end
-        if not tsOn and not pkOn and not auraOn and not clickOn and not rebOn then return end
+        if not farmOn then activeFarmNode = nil end
+        if not (tsOn or pkOn or espOn or auraOn or clickAuraOn or clickOn or rebOn or padsOn or farmOn) then return end
 
         local now = clock()
-        ensurePool(tsOn and G.SkipClientTimers, pkOn, (tsOn and (G.InstantPrompts or G.AutoOpenPrompts)) or auraOn)
+        ensurePool(
+            tsOn and G.SkipClientTimers,
+            pkOn or espOn,
+            (tsOn and (G.InstantPrompts or G.AutoOpenPrompts)) or auraOn,
+            clickAuraOn,
+            farmOn,
+            padsOn
+        )
 
         local myCh = LP and LP.Character
         local hum = myCh and myCh:FindFirstChildOfClass("Humanoid")
@@ -10199,7 +10520,7 @@ local Grind = (function()
                         pcall(function() p.HoldDuration = 0 end)
                     end
                 end
-            elseif next(origHold) ~= nil then
+            elseif not (auraOn and G.PromptAuraHoldZero) and next(origHold) ~= nil then
                 restorePrompts()
             end
             if G.SkipClientTimers and (now - lastTimerTick) >= 1.1 then
@@ -10216,9 +10537,19 @@ local Grind = (function()
             end
         end
 
-        if auraOn and hrp and (now - lastAuraPromptTick) >= 0.28 then
+        if auraOn and hrp and (now - lastAuraPromptTick) >= 0.26 then
             lastAuraPromptTick = now
             runPromptAura(now, G, hrp, false)
+        end
+
+        if clickAuraOn and hrp and (now - lastClickAuraTick) >= 0.28 then
+            lastClickAuraTick = now
+            runClickAura(now, G, hrp)
+        end
+
+        if padsOn and hrp and (now - lastPadTick) >= 0.75 then
+            lastPadTick = now
+            runCollectorPads(now, hrp)
         end
 
         if ((tsOn and G.AutoClickSkip) or rebOn) and (now - lastGuiTick) >= 0.45 then
@@ -10230,11 +10561,16 @@ local Grind = (function()
             stepAutoClicker(now, G, myCh, hum)
         end
 
-        if pkOn and hrp and hum and hum.Health > 0 then
+        if farmOn and myCh and hum and hum.Health > 0 and hrp then
+            stepAutoFarm(now, G, myCh, hum, hrp)
+        end
+
+        if (pkOn or espOn) and hrp and hum and hum.Health > 0 then
             local list = collectCandidates(hrp, G)
-            if G.PickupShowESP then
-                drawLootESP(list)
+            if espOn then
+                drawLootESP(list, G)
             end
+            if not pkOn then return end
             local delay = clamp(tonumber(G.PickupTPDelay) or 0.16, 0.06, 1.0)
             if (now - lastPickupTick) < delay then return end
             lastPickupTick = now
@@ -10243,7 +10579,7 @@ local Grind = (function()
             if not it then
                 if returnPending and G.ReturnAfterTP and savedReturnCF then
                     hrp.AssemblyLinearVelocity = ZERO_VEC
-                    hrp.CFrame = savedReturnCF
+                    hrp.CFrame = (G.ReturnToFarmSpot and farmSpotCF) or savedReturnCF
                 end
                 returnPending = false
                 savedReturnCF = nil
@@ -10252,13 +10588,13 @@ local Grind = (function()
 
             local mode = G.PickupMode or "Гибрид (Сначала без TP, потом TP)"
             if mode == "Авто (Touch / Prompt / Click)" then
-                for i = 1, min(#list, 6) do
+                for i = 1, min(#list, 10) do
                     local c = list[i]
                     interactItem(c.raw, c.part, c.kind, hrp, hum, G.PickupBring)
-                    badItems[c.raw] = now + 0.35
+                    badItems[c.raw] = now + 0.30
                 end
             elseif mode == "Притягивание (Bring к себе)" then
-                for i = 1, min(#list, 10) do
+                for i = 1, min(#list, 14) do
                     local c = list[i]
                     interactItem(c.raw, c.part, c.kind, hrp, hum, true)
                     local tries = (remoteTried[c.raw] or 0) + 1
@@ -10306,22 +10642,22 @@ local Grind = (function()
     end
 
     local function forceRescan()
-        seededPrompts, seededTimers, seededItems = false, false, false
-        ensurePool(true, true, true)
+        seededPrompts, seededTimers, seededItems, seededClicks, seededFarm, seededPads = false, false, false, false, false, false
+        ensurePool(true, true, true, true, true, true)
     end
 
     local function destroy()
         restorePrompts()
         restoreTimers()
-        for i = 1, #espDraws do
-            poolPut("Text", espDraws[i])
-        end
+        for i = 1, #espDraws do poolPut("Text", espDraws[i]) end
+        for i = 1, #espLines do poolPut("Line", espLines[i]) end
         tclear(espDraws)
+        tclear(espLines)
         if Conns.grindAdd then safeDestroy(Conns.grindAdd); Conns.grindAdd = nil end
         if Conns.grindRem then safeDestroy(Conns.grindRem); Conns.grindRem = nil end
         tclear(cands)
-        seededPrompts, seededTimers, seededItems = false, false, false
-        savedReturnCF, returnPending = nil, false
+        seededPrompts, seededTimers, seededItems, seededClicks, seededFarm, seededPads = false, false, false, false, false, false
+        savedReturnCF, farmSpotCF, activeFarmNode, returnPending = nil, nil, nil, false
     end
 
     return {
@@ -10329,6 +10665,9 @@ local Grind = (function()
         skipTimersOnce = skipTimersOnce,
         pickupOnce = pickupOnce,
         tpToNearest = tpToNearest,
+        setFarmSpot = setFarmSpot,
+        tpFarmSpot = tpFarmSpot,
+        clearFarmSpot = function() farmSpotCF = nil end,
         forceRescan = forceRescan,
         destroy = destroy,
     }
@@ -21294,6 +21633,9 @@ Library, SaveManager = (function()
             ring(2, 1, 10, 9, 4, 1.3)
             part(4.2, 4.2, 2.0, 2.2, 99); part(7.8, 4.2, 2.0, 2.2, 99)
             part(4.5, 9.5, 1.4, 3.2, 1); part(6.3, 9.5, 1.4, 3.2, 1); part(8.1, 9.5, 1.4, 3.2, 1)
+        elseif kind == "farm" then
+            part(3.5, 3.5, 7.0, 7.0, 1, 45)
+            ring(1.5, 1.5, 11, 11, 99, 1.1)
         else
             part(1, 3.2, 12, 1.6, 1); part(8, 1.8, 2.8, 4.2, 1)
             part(1, 9.2, 12, 1.6, 1); part(3, 7.8, 2.8, 4.2, 1)
@@ -25859,8 +26201,8 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 5 or order == 6 or order == 9 then
-                local secTxt = (order == 1 and "БОЙ И МУВМЕНТ") or (order == 5 and "ВХ И УГРОЗЫ") or (order == 6 and "ВИЗУАЛ И МИР") or "СИСТЕМА"
+            if order == 1 or order == 6 or order == 7 or order == 10 then
+                local secTxt = (order == 1 and "БОЙ И ФАРМ") or (order == 6 and "ВХ И УГРОЗЫ") or (order == 7 and "ВИЗУАЛ И МИР") or "СИСТЕМА"
                 regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 16),
                     BackgroundTransparency = 1,
@@ -26349,6 +26691,7 @@ local Tabs = {
     RagePvP   = Window:AddTab("Silent и PvP", "skull"),
     Weapon    = Window:AddTab("Оружие и HvH", "weapon"),
     Movement  = Window:AddTab("Мувмент", "bolt"),
+    Farm      = Window:AddTab("Фарм и Гринд", "farm"),
     ESP       = Window:AddTab("ВХ и Угрозы", "eye"),
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
     Overlay   = Window:AddTab("HUD и Прицел", "layers"),
@@ -30237,111 +30580,188 @@ do
             "Максимальное расстояние поиска ближайшего свободного транспорта.")
     end)
 
-    do
-        CUR_GROUP = "Гринд: Скип времени и Кликер"
-        local gt = Tabs.Movement:AddRightGroupbox("Гринд: Скип времени и Кликер")
-        addToggle(gt, "GrindTimeSkipOn", "Авто-скип времени (Клиент)", { "Grind", "TimeSkipEnabled" },
-            "Универсально ускоряет клиентские таймеры, промпты, анимации вылупления яиц и кнопки пропуска (серверные таймеры на стороне сервера обойти нельзя).")
-        gt:AddLabel("Клавиша скипа времени"):AddKeyPicker("KeyTimeSkip", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Time Skip",
-        })
-        withDep(gt, "GrindTimeSkipOn", true, function(d)
-            addToggle(d, "GrindInstantPrompt", "Мгновенные промпты (Hold = 0)", { "Grind", "InstantPrompts" },
-                "Обнуляет длительность удержания (HoldDuration) у всех ProximityPrompt для мгновенного открытия и сбора.")
-            addToggle(d, "GrindSkipTimers", "Сброс локальных таймеров / КД", { "Grind", "SkipClientTimers" },
-                "Обнуляет клиентские NumberValue/IntValue и атрибуты таймеров/кулдаунов (egg/hatch/cooldown/timer и т.д.).")
-            addToggle(d, "GrindSkipAnims", "Ускорение анимаций вылупления", { "Grind", "SkipAnimations" },
-                "Ускоряет анимации и эффекты открытия яиц, кейсов, рулеток и наград.")
-            addToggle(d, "GrindAutoClickSkip", "Авто-клик Skip / Claim в GUI", { "Grind", "AutoClickSkip" },
-                "Автоматически нажимает кнопки Skip / Claim / Open / OK внутри окон яиц и наград (игнорируя покупки за Robux/магазин).")
-            addToggle(d, "GrindAutoOpenP", "Авто-открытие промптов (яйца/лут)", { "Grind", "AutoOpenPrompts" },
-                "Автоматически активирует ближайшие промпты открытия яиц, сундуков и сбора наград (кроме покупок).")
-            d:AddButton({
-                Text = "Скипнуть таймеры сейчас",
-                Tooltip = "Разово обнуляет найденные клиентские таймеры и кулдауны.",
-                Func = function()
-                    local n = Grind.skipTimersOnce()
-                    pcall(function() Library:Notify({ Title = "Time Skip", Description = "Сброшено таймеров: " .. tostring(n), Time = 2.5 }) end)
-                end,
-            })
-        end)
-        addToggle(gt, "GrindPromptAuraOn", "Аура промптов (Prompt Aura)", { "Grind", "PromptAuraEnabled" },
-            "Автоматически нажимает любые подходящие ProximityPrompt рядом с вами (даже без fireproximityprompt через эмуляцию клавиши).")
-        withDep(gt, "GrindPromptAuraOn", true, function(pa)
-            addSlider(pa, "GrindPromptAuraRad", "Радиус ауры промптов", { "Grind", "PromptAuraRadius" }, 6, 80, 0,
-                "Максимальная дистанция срабатывания ауры промптов.")
-            addInput(pa, "GrindPromptAuraFilter", "Фильтр промптов (-исключение)", { "Grind", "PromptAuraFilter" }, "egg, chest, -shop",
-                "Пусто — все безопасные промпты рядом; либо слова через запятую и исключения через минус.")
-        end)
-        addToggle(gt, "GrindAutoClickOn", "Авто-кликер / Юз предмета", { "Grind", "AutoClickEnabled" },
-            "Автоматически активирует инструмент в руках (Tool:Activate) и кликает вне окна меню — идеально для кликеров и добычи руды/деревьев.")
-        gt:AddLabel("Клавиша авто-кликера"):AddKeyPicker("KeyAutoClick", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Clicker",
-        })
-        withDep(gt, "GrindAutoClickOn", true, function(ac)
-            addSlider(ac, "GrindAutoClickCPS", "Кликов в секунду (CPS)", { "Grind", "AutoClickCPS" }, 1, 25, 0,
-                "Частота авто-кликов и активаций инструмента в секунду.")
-            addToggle(ac, "GrindAutoEquip", "Авто-экип инструмента", { "Grind", "AutoClickEquip" },
-                "Автоматически берёт первый инструмент из рюкзака, если руки пустые.")
-        end)
-        addToggle(gt, "GrindAutoRebirth", "Авто-перерождение (Auto Rebirth)", { "Grind", "AutoRebirth" },
-            "Автоматически нажимает доступные кнопки Rebirth / Ascend / Prestige в интерфейсе (кроме покупок за Robux).")
-        regSearch("Гринд / Авто-скип времени / Аура промптов / Авто-кликер / Rebirth", "Инструменты для гринд-игр и симуляторов")
+end
 
-        CUR_GROUP = "Гринд: Автоподбор и TP к луту"
-        local gp = Tabs.Movement:AddRightGroupbox("Гринд: Автоподбор и TP к луту")
-        addToggle(gp, "GrindPickupOn", "Автоподбор вещей / лута", { "Grind", "AutoPickupEnabled" },
-            "Находит дропнутые Tool, предметы с Touch/Prompt/ClickDetector и дропы в папках Coins/Drops/Loot/Orbs и собирает их.")
-        gp:AddLabel("Клавиша автоподбора"):AddKeyPicker("KeyAutoPickup", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Pickup",
-        })
-        withDep(gp, "GrindPickupOn", true, function(d)
-            addDropdown(d, "GrindPickupMode", "Режим подбора", { "Grind", "PickupMode" },
-                { "Гибрид (Сначала без TP, потом TP)", "Притягивание (Bring к себе)", "Авто (Touch / Prompt / Click)", "TP к вещи и подбор" },
-                "Гибрид — сначала пробует подобрать без перемещения, затем TP и возврат; Притягивание — подтягивает физические дропы к ногам; TP — телепортирует к вещам.")
-            addToggle(d, "GrindPickupBring", "Подтягивать физический лут", { "Grind", "PickupBring" },
-                "Локально притягивает незакреплённые дропы/монеты к ногам персонажа для срабатывания подбора.")
-            addToggle(d, "GrindPickupESP", "Показывать найденный лут (ESP)", { "Grind", "PickupShowESP" },
-                "Отображает на экране до 15 ближайших найденных вещей с дистанцией.")
-            addInput(d, "GrindPickupFilter", "Фильтр вещей (-исключение)", { "Grind", "PickupFilter" }, "пусто = все, либо: coin, gem, -fake",
-                "Пусто — умный подбор Tool и дропов. Можно указать слова через запятую и исключения через минус.")
-            addToggle(d, "GrindToolsOnly", "Только предметы Tool (в инвентарь)", { "Grind", "PickupToolsOnly" },
-                "Подбирает исключительно экземпляры Tool, которые попадают прямо в рюкзак/инвентарь.")
-            addToggle(d, "GrindPickupUnlim", "Без лимита радиуса", { "Grind", "PickupUnlimited" },
-                "Ищет и подбирает подходящие вещи по всей карте.")
-            withDep(d, "GrindPickupUnlim", false, function(rd)
-                addSlider(rd, "GrindPickupRadius", "Радиус поиска (стады)", { "Grind", "PickupRadius" }, 25, 5000, 0,
-                    "Максимальная дистанция поиска подбираемых вещей.")
-            end)
-            addSlider(d, "GrindPickupDelay", "Задержка между подбором (с)", { "Grind", "PickupTPDelay" }, 0.08, 0.80, 2,
-                "Пауза между попытками подбора/телепорта к следующей вещи.")
-            addToggle(d, "GrindReturnAfterTP", "Возвращаться обратно после TP", { "Grind", "ReturnAfterTP" },
-                "После сбора всех доступных вещей возвращает персонажа на исходную позицию.")
-            d:AddButton({
-                Text = "Подобрать всё рядом (1 раз)",
-                Tooltip = "Разово пробует подобрать все доступные вещи в радиусе без включения цикла.",
-                Func = function()
-                    local n = Grind.pickupOnce(false)
-                    pcall(function() Library:Notify({ Title = "Auto Pickup", Description = "Попыток подбора: " .. tostring(n), Time = 2.5 }) end)
-                end,
-            })
-            d:AddButton({
-                Text = "TP к ближайшей вещи",
-                Tooltip = "Мгновенно телепортирует к ближайшему предмету и пытается его подобрать.",
-                Func = function()
-                    if not Grind.tpToNearest() then
-                        pcall(function() Library:Notify({ Title = "Auto Pickup", Description = "Подходящие вещи не найдены", Time = 2.5 }) end)
-                    end
-                end,
-            })
-            d:AddButton({
-                Text = "Пересканировать лут и таймеры",
-                Tooltip = "Обновляет кэш предметов, промптов и клиентских таймеров.",
-                Func = function() Grind.forceRescan() end,
-            })
+do
+    CUR_TAB, CUR_GROUP = "Фарм и Гринд", "Авто-фарм целей и Кликер"
+    local gf = Tabs.Farm:AddLeftGroupbox("Авто-фарм целей и Кликер")
+    addToggle(gf, "GrindFarmOn", "Авто-фарм объектов / целей", { "Grind", "AutoFarmEnabled" },
+        "Находит ближайшие фарм-объекты (сундуки, руду, деревья, кристаллы, мобов и др.), держится у цели до разрушения и атакует.")
+    gf:AddLabel("Клавиша авто-фарма"):AddKeyPicker("KeyAutoFarm", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Farm",
+    })
+    withDep(gf, "GrindFarmOn", true, function(fm)
+        addDropdown(fm, "GrindFarmMode", "Способ фарма", { "Grind", "FarmMode" },
+            { "TP к цели (Фарм)", "Орбита вокруг цели", "На месте (Атака / Промпт)" },
+            "TP — переносит к цели с видом сверху/сбоку; Орбита — вращается вокруг цели; На месте — бьёт ближайшие цели без телепорта.")
+        addInput(fm, "GrindFarmFilter", "Фильтр целей (-исключение)", { "Grind", "FarmFilter" }, "ore, chest, tree, -boss",
+            "Пусто — умный поиск по стандартным папкам/тегам фарма; либо слова через запятую и исключения через минус.")
+        addSlider(fm, "GrindFarmRad", "Радиус поиска целей (стады)", { "Grind", "FarmRadius" }, 25, 5000, 0,
+            "Максимальная дистанция поиска целей фарма.")
+        addSlider(fm, "GrindFarmHeight", "Высота / дистанция до цели", { "Grind", "FarmHeightOffset" }, -4, 16, 1,
+            "Вертикальный отступ над целью (или радиус орбиты).")
+        addSlider(fm, "GrindFarmDelay", "Интервал шага фарма (сек)", { "Grind", "FarmDelay" }, 0.08, 1.20, 2,
+            "Пауза между проверками и переключениями на следующую цель.")
+        addToggle(fm, "GrindFarmAtk", "Авто-атака / Юз предмета у цели", { "Grind", "FarmAutoAttack" },
+            "Автоматически активирует инструмент в руках (и при необходимости берёт из рюкзака), пока персонаж у цели.")
+        addToggle(fm, "GrindFarmRetSpot", "Возвращаться на точку фарма", { "Grind", "ReturnToFarmSpot" },
+            "Если цели закончились или после сбора лута — возвращает на сохранённую точку фарма.")
+    end)
+
+    addToggle(gf, "GrindAutoClickOn", "Авто-кликер / Юз предмета", { "Grind", "AutoClickEnabled" },
+        "Активирует инструмент в руках и/или кликает с заданной частотой (безопасно пропускает окно меню и кнопки покупок).")
+    gf:AddLabel("Клавиша авто-кликера"):AddKeyPicker("KeyAutoClick", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Clicker",
+    })
+    withDep(gf, "GrindAutoClickOn", true, function(ac)
+        addDropdown(ac, "GrindClickMode", "Режим авто-кликера", { "Grind", "AutoClickMode" },
+            { "Универсальный (Tool + Клик)", "Только инструмент (Без курсора)", "Только левый клик (Экран)" },
+            "«Только инструмент» работает в фоне без эмуляции мыши; «Только левый клик» подходит для кликеров без Tool.")
+        addSlider(ac, "GrindAutoClickCPS", "Кликов в секунду (CPS)", { "Grind", "AutoClickCPS" }, 1, 25, 0,
+            "Частота срабатываний авто-кликера и активации Tool в секунду.")
+        addToggle(ac, "GrindAutoEquip", "Авто-экип инструмента", { "Grind", "AutoClickEquip" },
+            "Автоматически берёт инструмент из рюкзака, если в руках ничего нет.")
+        withDep(ac, "GrindAutoEquip", true, function(eq)
+            addInput(eq, "GrindAutoEquipName", "Имя инструмента (необяз.)", { "Grind", "AutoClickEquipName" }, "pickaxe, sword...",
+                "Пусто — берёт первый Tool из рюкзака; иначе ищет инструмент по части названия.")
         end)
-        regSearch("Автоподбор / Лут / Bring / Притягивание / Инвентарь / TP к вещам / Tool", "Универсальный подбор дропов и телепорт к предметам")
-    end
+    end)
+    regSearch("Авто-фарм / Авто-кликер / Кирка / Руда / Сундуки / Auto Farm / CPS", "Автоматический фарм объектов и умный авто-кликер")
+
+    CUR_GROUP = "Ауры, Промпты и Tycoon"
+    local ga = Tabs.Farm:AddLeftGroupbox("Ауры, Промпты и Tycoon")
+    addToggle(ga, "GrindPromptAuraOn", "Аура промптов (Prompt Aura)", { "Grind", "PromptAuraEnabled" },
+        "Автоматически активирует подходящие ProximityPrompt рядом (через fireproximityprompt или эмуляцию клавиши).")
+    withDep(ga, "GrindPromptAuraOn", true, function(pa)
+        addSlider(pa, "GrindPromptAuraRad", "Радиус ауры промптов", { "Grind", "PromptAuraRadius" }, 6, 80, 0,
+            "Максимальная дистанция срабатывания ауры промптов.")
+        addToggle(pa, "GrindPromptAuraHold", "Мгновенное нажатие (Hold = 0)", { "Grind", "PromptAuraHoldZero" },
+            "Обнуляет длительность удержания у промптов в радиусе ауры.")
+        addInput(pa, "GrindPromptAuraFilter", "Фильтр промптов (-исключение)", { "Grind", "PromptAuraFilter" }, "egg, chest, -shop",
+            "Пусто — все безопасные промпты рядом; либо слова через запятую и исключения через минус.")
+    end)
+    addToggle(ga, "GrindClickAuraOn", "Аура кликов (ClickDetector Aura)", { "Grind", "ClickAuraEnabled" },
+        "Автоматически нажимает ближайшие ClickDetector в мире (кнопки, ресурсы, петы, дропперы), кроме магазинов.")
+    withDep(ga, "GrindClickAuraOn", true, function(ca)
+        addSlider(ca, "GrindClickAuraRad", "Радиус Click Aura", { "Grind", "ClickAuraRadius" }, 6, 80, 0,
+            "Максимальная дистанция срабатывания ClickDetector.")
+        addInput(ca, "GrindClickAuraFilter", "Фильтр ClickDetector (-исключение)", { "Grind", "ClickAuraFilter" }, "tree, coin, -buy",
+            "Пусто — все безопасные ClickDetector в радиусе; либо фильтр по названию.")
+    end)
+    addToggle(ga, "GrindCollectorPads", "Авто-сбор кассы / Падов (Tycoon)", { "Grind", "AutoCollectorPads" },
+        "Удалённо активирует площадки сбора денег (Collector / Cash / Claim / Checkpoint), игнорируя кнопки покупки.")
+    addToggle(ga, "GrindAutoRebirth", "Авто-перерождение (Auto Rebirth)", { "Grind", "AutoRebirth" },
+        "Автоматически нажимает доступные кнопки Rebirth / Ascend / Prestige в интерфейсе (кроме покупок за Robux).")
+    regSearch("Аура промптов / ClickDetector Aura / Tycoon касса / Auto Rebirth", "Автоматизация промптов, клик-детекторов, падов и перерождений")
+
+    CUR_GROUP = "Автоподбор лута и ESP"
+    local gp = Tabs.Farm:AddRightGroupbox("Автоподбор лута и ESP")
+    addToggle(gp, "GrindPickupOn", "Автоподбор вещей / лута", { "Grind", "AutoPickupEnabled" },
+        "Находит дропнутые Tool, предметы с Touch/Prompt/ClickDetector и дропы в папках/тегах (Coins/Drops/Loot/Orbs) и собирает их.")
+    gp:AddLabel("Клавиша автоподбора"):AddKeyPicker("KeyAutoPickup", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Pickup",
+    })
+    withDep(gp, "GrindPickupOn", true, function(d)
+        addDropdown(d, "GrindPickupMode", "Режим подбора", { "Grind", "PickupMode" },
+            { "Гибрид (Сначала без TP, потом TP)", "Притягивание (Bring к себе)", "Авто (Touch / Prompt / Click)", "TP к вещи и подбор" },
+            "Гибрид — сначала пробует подобрать без перемещения, затем TP и возврат; Притягивание — подтягивает физические дропы к ногам; TP — телепортирует к вещам.")
+        addToggle(d, "GrindPickupBring", "Подтягивать физический лут", { "Grind", "PickupBring" },
+            "Локально притягивает незакреплённые дропы/монеты к ногам персонажа для срабатывания подбора.")
+        addToggle(d, "GrindReturnAfterTP", "Возвращаться обратно после TP", { "Grind", "ReturnAfterTP" },
+            "После сбора всех доступных вещей возвращает персонажа на исходную позицию (или на сохранённую точку фарма).")
+    end)
+    addToggle(gp, "GrindPickupESP", "Показывать найденный лут (ESP)", { "Grind", "PickupShowESP" },
+        "Отображает на экране до 15 ближайших найденных вещей с дистанцией (работает даже без включённого автоподбора).")
+    withDep(gp, "GrindPickupESP", true, function(ed)
+        addToggle(ed, "GrindPickupESPTr", "Трейсеры к ближайшему луту", { "Grind", "PickupShowESPTracer" },
+            "Рисует линии от низа экрана к 5 ближайшим найденным предметам.")
+        addColorPicker(ed, "GrindPickupESPCol", "Цвет подсветки лута", { "Grind", "PickupESPColor" })
+    end)
+    addInput(gp, "GrindPickupFilter", "Фильтр лута (-исключение)", { "Grind", "PickupFilter" }, "пусто = все, либо: coin, gem, -fake",
+        "Пусто — умный подбор Tool и дропов. Можно указать слова через запятую и исключения через минус.")
+    addToggle(gp, "GrindToolsOnly", "Только предметы Tool (в инвентарь)", { "Grind", "PickupToolsOnly" },
+        "Фильтрует исключительно экземпляры Tool, которые попадают прямо в рюкзак/инвентарь.")
+    addToggle(gp, "GrindPickupUnlim", "Без лимита радиуса", { "Grind", "PickupUnlimited" },
+        "Ищет и подбирает подходящие вещи по всей карте.")
+    withDep(gp, "GrindPickupUnlim", false, function(rd)
+        addSlider(rd, "GrindPickupRadius", "Радиус поиска лута (стады)", { "Grind", "PickupRadius" }, 25, 5000, 0,
+            "Максимальная дистанция поиска подбираемых вещей.")
+    end)
+    addSlider(gp, "GrindPickupDelay", "Задержка между подбором (с)", { "Grind", "PickupTPDelay" }, 0.08, 0.80, 2,
+        "Пауза между попытками подбора/телепорта к следующей вещи.")
+    gp:AddButton({
+        Text = "Подобрать всё рядом (1 раз)",
+        Tooltip = "Разово пробует подобрать все доступные вещи в радиусе без включения цикла.",
+        Func = function()
+            local n = Grind.pickupOnce(false)
+            pcall(function() Library:Notify({ Title = "Auto Pickup", Description = "Попыток подбора: " .. tostring(n), Time = 2.5 }) end)
+        end,
+    })
+    gp:AddButton({
+        Text = "TP к ближайшей вещи",
+        Tooltip = "Мгновенно телепортирует к ближайшему предмету и пытается его подобрать.",
+        Func = function()
+            if not Grind.tpToNearest() then
+                pcall(function() Library:Notify({ Title = "Auto Pickup", Description = "Подходящие вещи не найдены", Time = 2.5 }) end)
+            end
+        end,
+    })
+    regSearch("Автоподбор / Лут ESP / Трейсеры / Bring / Притягивание / Инвентарь / TP к вещам", "Универсальный подбор дропов, ESP лута и телепорт к предметам")
+
+    CUR_GROUP = "Скип времени и Точка фарма"
+    local gt = Tabs.Farm:AddRightGroupbox("Скип времени и Точка фарма")
+    addToggle(gt, "GrindTimeSkipOn", "Авто-скип времени (Клиент)", { "Grind", "TimeSkipEnabled" },
+        "Универсально ускоряет клиентские таймеры, промпты, анимации вылупления яиц и кнопки пропуска (серверные таймеры на стороне сервера обойти нельзя).")
+    gt:AddLabel("Клавиша скипа времени"):AddKeyPicker("KeyTimeSkip", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Time Skip",
+    })
+    withDep(gt, "GrindTimeSkipOn", true, function(d)
+        addToggle(d, "GrindInstantPrompt", "Мгновенные промпты (Hold = 0)", { "Grind", "InstantPrompts" },
+            "Обнуляет длительность удержания (HoldDuration) у всех ProximityPrompt для мгновенного открытия и сбора.")
+        addToggle(d, "GrindSkipTimers", "Сброс локальных таймеров / КД", { "Grind", "SkipClientTimers" },
+            "Обнуляет клиентские NumberValue/IntValue и атрибуты таймеров/кулдаунов (egg/hatch/cooldown/timer и т.д.).")
+        addToggle(d, "GrindSkipAnims", "Ускорение анимаций и частиц", { "Grind", "SkipAnimations" },
+            "Ускоряет анимации и частицы эффектов открытия яиц, кейсов, рулеток и наград.")
+        addToggle(d, "GrindAutoClickSkip", "Авто-клик Skip / Claim в GUI", { "Grind", "AutoClickSkip" },
+            "Автоматически нажимает кнопки Skip / Claim / Open / OK внутри окон яиц и наград (игнорируя покупки за Robux/магазин).")
+        addToggle(d, "GrindAutoOpenP", "Авто-открытие промптов (яйца/лут)", { "Grind", "AutoOpenPrompts" },
+            "Автоматически активирует ближайшие промпты открытия яиц, сундуков и сбора наград (кроме покупок).")
+        d:AddButton({
+            Text = "Скипнуть таймеры сейчас",
+            Tooltip = "Разово обнуляет найденные клиентские таймеры и кулдауны.",
+            Func = function()
+                local n = Grind.skipTimersOnce()
+                pcall(function() Library:Notify({ Title = "Time Skip", Description = "Сброшено таймеров: " .. tostring(n), Time = 2.5 }) end)
+            end,
+        })
+    end)
+    gt:AddButton({
+        Text = "Сохранить текущую точку фарма",
+        Tooltip = "Запоминает вашу позицию как базу фарма для быстрого возврата и опции «Возвращаться на точку фарма».",
+        Func = function()
+            if Grind.setFarmSpot() then
+                pcall(function() Library:Notify({ Title = "Точка фарма", Description = "Позиция сохранена", Time = 2.2 }) end)
+            end
+        end,
+    })
+    gt:AddButton({
+        Text = "TP на сохранённую точку фарма",
+        Tooltip = "Телепортирует персонажа обратно на сохранённую точку фарма.",
+        Func = function()
+            if not Grind.tpFarmSpot() then
+                pcall(function() Library:Notify({ Title = "Точка фарма", Description = "Сначала сохраните точку фарма", Time = 2.2 }) end)
+            end
+        end,
+    })
+    gt:AddButton({
+        Text = "Пересканировать карту (лут и цели)",
+        Tooltip = "Принудительно обновляет кэш предметов, целей фарма, промптов, клик-детекторов и таймеров.",
+        Func = function()
+            Grind.forceRescan()
+            pcall(function() Library:Notify({ Title = "Сканирование", Description = "Кэш фарма и лута обновлён", Time = 2.2 }) end)
+        end,
+    })
+    regSearch("Скип времени / Таймеры / Яйца / Точка фарма / Пересканировать карту", "Ускорение клиентских таймеров, вылупления яиц и управление точкой фарма")
 end
 
 do
@@ -30351,6 +30771,7 @@ do
         "Silent и PvP (Magic Bullet, Hitbox, Anti-Aim)",
         "Оружие и HvH (Перезарядка / Баллистика / Peek / Lag)",
         "Мувмент, BunnyHop и Транспорт",
+        "Фарм, Гринд и Автоподбор",
         "ВХ, Объекты, Радар и Угрозы",
         "Персонаж FX (Sandevistan / Стекло / Аниме)",
         "HUD и Прицел (Оверлей / Хитмаркер)",
@@ -30361,7 +30782,7 @@ do
 
     local HELP_TOPICS = {
         ["Общее и быстрый старт"] = table.concat({
-            "glupost hub — универсальный клиентский хаб с логичной сортировкой по 10 вкладкам.",
+            "glupost hub — универсальный клиентский хаб с логичной сортировкой по 11 вкладкам.",
             "",
             "• При запуске все функции и горячие клавиши выключены по умолчанию (None) — ничего не мешает в игре и включается вручную.",
             "• Дополнительные настройки каждого модуля скрыты и раскрываются автоматически при его включении.",
@@ -30392,6 +30813,12 @@ do
             "• SpeedHack и обход АЧ: Pulse, Safe +35%, LowHop, Velocity, CFrame, TP SpeedHack, NoSlowdown и Anti-Rubberband.",
             "• Транспорт (Обход АЧ): авто-посадка в ближайший транспорт, спидхак, 3D-полёт на машине, ноуклип транспорта, анти-откат и анти-переворот.",
             "• CS BunnyHop: точные прыжки на 1-й кадр приземления, автострейфы (Mouse Turn / Зигзаг) и Edge Jump без накрутки скорости.",
+        }, "\n"),
+        ["Фарм, Гринд и Автоподбор"] = table.concat({
+            "• Авто-фарм целей: поиск сундуков, руды, деревьев, кристаллов, ящиков и мобов по фильтру с режимами TP, Орбита или На месте + авто-атака.",
+            "• Авто-кликер и Ауры: 3 режима кликера (Tool + Клик / Только Tool в фоне / Экранный клик), Prompt Aura (Hold = 0), ClickDetector Aura, авто-сбор Tycoon-кассы и Auto Rebirth.",
+            "• Автоподбор и Лут ESP: сбор Tool, Touch, Prompt, Click и дропов из папок/тегов с режимами Гибрид, Bring и TP + независимое ВХ лута с трейсерами.",
+            "• Скип времени и Точка фарма: сброс локальных таймеров, ускорение анимаций/частиц, авто-нажатие Skip/Claim и сохранение базы фарма.",
         }, "\n"),
         ["ВХ, Объекты, Радар и Угрозы"] = table.concat({
             "• ВХ игроков и Whitelist: рамки 2D/Corner/3D, скелет, чамсы Highlight, Priority-угроза, HP-шлейф и защита друзей [FRIEND].",
@@ -30511,9 +30938,13 @@ do
             local Gr = root.Grind
             Gr.TimeSkipEnabled = false
             Gr.AutoPickupEnabled = false
+            Gr.PickupShowESP = false
             Gr.PromptAuraEnabled = false
+            Gr.ClickAuraEnabled = false
             Gr.AutoClickEnabled = false
             Gr.AutoRebirth = false
+            Gr.AutoCollectorPads = false
+            Gr.AutoFarmEnabled = false
         end
         if root.Optimization then
             root.Optimization.FPSBoostLevel = "Выкл (Off)"
@@ -31431,15 +31862,32 @@ do
     if pg.AutoOpenPrompts == nil then pg.AutoOpenPrompts = false end
     if pg.PromptAuraEnabled == nil then pg.PromptAuraEnabled = false end
     if type(pg.PromptAuraRadius) ~= "number" then pg.PromptAuraRadius = 20 end
+    if pg.PromptAuraHoldZero == nil then pg.PromptAuraHoldZero = true end
     if type(pg.PromptAuraFilter) ~= "string" then pg.PromptAuraFilter = "" end
+    if pg.ClickAuraEnabled == nil then pg.ClickAuraEnabled = false end
+    if type(pg.ClickAuraRadius) ~= "number" then pg.ClickAuraRadius = 24 end
+    if type(pg.ClickAuraFilter) ~= "string" then pg.ClickAuraFilter = "" end
     if pg.AutoClickEnabled == nil then pg.AutoClickEnabled = false end
+    if not pg.AutoClickMode or pg.AutoClickMode == "" then pg.AutoClickMode = "Универсальный (Tool + Клик)" end
     if type(pg.AutoClickCPS) ~= "number" then pg.AutoClickCPS = 10 end
     if pg.AutoClickEquip == nil then pg.AutoClickEquip = false end
+    if type(pg.AutoClickEquipName) ~= "string" then pg.AutoClickEquipName = "" end
     if pg.AutoRebirth == nil then pg.AutoRebirth = false end
+    if pg.AutoCollectorPads == nil then pg.AutoCollectorPads = false end
+    if pg.AutoFarmEnabled == nil then pg.AutoFarmEnabled = false end
+    if not pg.FarmMode or pg.FarmMode == "" then pg.FarmMode = "TP к цели (Фарм)" end
+    if type(pg.FarmFilter) ~= "string" then pg.FarmFilter = "" end
+    if type(pg.FarmRadius) ~= "number" then pg.FarmRadius = 500 end
+    if type(pg.FarmHeightOffset) ~= "number" then pg.FarmHeightOffset = 3.5 end
+    if type(pg.FarmDelay) ~= "number" then pg.FarmDelay = 0.25 end
+    if pg.FarmAutoAttack == nil then pg.FarmAutoAttack = true end
+    if pg.ReturnToFarmSpot == nil then pg.ReturnToFarmSpot = false end
     if pg.AutoPickupEnabled == nil then pg.AutoPickupEnabled = false end
     if not pg.PickupMode or pg.PickupMode == "" then pg.PickupMode = "Гибрид (Сначала без TP, потом TP)" end
     if pg.PickupBring == nil then pg.PickupBring = false end
     if pg.PickupShowESP == nil then pg.PickupShowESP = false end
+    if pg.PickupShowESPTracer == nil then pg.PickupShowESPTracer = false end
+    if typeof(pg.PickupESPColor) ~= "Color3" then pg.PickupESPColor = rgb(115, 255, 175) end
     if type(pg.PickupFilter) ~= "string" then pg.PickupFilter = "" end
     if pg.PickupToolsOnly == nil then pg.PickupToolsOnly = false end
     if type(pg.PickupRadius) ~= "number" then pg.PickupRadius = 350 end
@@ -31798,6 +32246,10 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local g = cfg().Grind
         g.AutoClickEnabled = not g.AutoClickEnabled
         safeSet("GrindAutoClickOn", g.AutoClickEnabled)
+    elseif matchesBind(input, "KeyAutoFarm", "None") then
+        local g = cfg().Grind
+        g.AutoFarmEnabled = not g.AutoFarmEnabled
+        safeSet("GrindFarmOn", g.AutoFarmEnabled)
     elseif input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "Ctrl + ЛКМ"
         and (UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
         Movement.triggerClickTP()
@@ -31911,10 +32363,13 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 Tabs.Weapon:SetActiveDot(wepOn or p.Aimbot.SilentRapidFire or p.Aimbot.AutoFire or p.Aimbot.SilentAutoFire or (c and (c.AutoPeek or c.FakeLag)))
             end
             if Tabs.Movement and Tabs.Movement.SetActiveDot then
-                local m, pr, gr = p.Movement, p.Protection, p.Grind
+                local m, pr = p.Movement, p.Protection
                 local prOn = pr and (pr.AntiFling or pr.AntiRagdoll or pr.AntiSit or pr.AntiAFK or pr.AutoRespawn or pr.RespawnTPBack or pr.NoFallDamage)
-                local grOn = gr and (gr.TimeSkipEnabled or gr.AutoPickupEnabled or gr.PromptAuraEnabled or gr.AutoClickEnabled or gr.AutoRebirth)
-                Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.VehSpeedEnabled or m.VehFlyEnabled or m.VehNoClip or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown or m.AirControl or m.GlideEnabled or m.WalkOnWater or m.AirFreeze or prOn or grOn)
+                Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.VehSpeedEnabled or m.VehFlyEnabled or m.VehNoClip or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown or m.AirControl or m.GlideEnabled or m.WalkOnWater or m.AirFreeze or prOn)
+            end
+            if Tabs.Farm and Tabs.Farm.SetActiveDot then
+                local gr = p.Grind
+                Tabs.Farm:SetActiveDot(gr and (gr.TimeSkipEnabled or gr.AutoPickupEnabled or gr.PickupShowESP or gr.PromptAuraEnabled or gr.ClickAuraEnabled or gr.AutoClickEnabled or gr.AutoRebirth or gr.AutoCollectorPads or gr.AutoFarmEnabled))
             end
             if Tabs.ESP and Tabs.ESP.SetActiveDot then
                 Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or (p.Vehicles and p.Vehicles.Enabled) or p.Radar.Enabled or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
