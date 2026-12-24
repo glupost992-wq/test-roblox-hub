@@ -276,7 +276,7 @@ local function getRootPart(char)
         local bp = body.PrimaryPart or body:FindFirstChild("Chest") or body:FindFirstChild("Head")
         if bp and bp:IsA("BasePart") then return bp end
     end
-    if char:FindFirstChildOfClass("Humanoid") or (playersData and playersData[char] and playersData[char]._isNPC) then
+    if char:IsA("Model") then
         local anyPart = char:FindFirstChildWhichIsA("BasePart", true)
         if anyPart then return anyPart end
     end
@@ -553,6 +553,10 @@ local Profile = {
         ReturnToFarmSpot = false,
         AutoPickupEnabled = false,
         PickupMode = "Гибрид (Сначала без TP, потом TP)",
+        PickupScope = "Все подходящие (Радиус)",
+        PickupLookFOV = 110,
+        PickupLookAny = true,
+        PickupLookHighlight = true,
         PickupBring = false,
         PickupShowESP = false,
         PickupShowESPTracer = false,
@@ -5167,10 +5171,12 @@ local function refreshModuleChars()
                     end
                 end
             end
-            if #npcCands > 50 then
+            local eNpc = cfg().ESP
+            local npcLim = (eNpc and eNpc.UnlimitedDistance) and 150 or 50
+            if #npcCands > npcLim then
                 table.sort(npcCands, sortNpcByDist)
             end
-            local maxN = min(50, #npcCands)
+            local maxN = min(npcLim, #npcCands)
             for idx = 1, maxN do
                 considerWorldRig(npcCands[idx].m, true, npcCands[idx].dum)
             end
@@ -5282,7 +5288,7 @@ local function isVisibleCached(d, part)
     local delta = part.Position - cameraPos
     local mag = delta.Magnitude
     if mag < 0.001 then d.visible = true return true end
-    if mag > 35000 then d.visible = false return false end
+    if mag > 250000 then d.visible = false return false end
 
     d.visible = castVisible(cameraPos, delta, part)
     return d.visible
@@ -5438,7 +5444,7 @@ local function drawBox(d, parts, rd)
         top, bottom = min(y1, y2), max(y1, y2)
     end
     local h = math.abs(bottom - top)
-    if h < 0.1 then hideBox(d, rd) return end
+    if h ~= h then hideBox(d, rd) return end
 
     local w
     if rd.dynL then
@@ -5473,7 +5479,9 @@ local function drawBox(d, parts, rd)
     local alpha = rd.alpha
     local bt = e.BoxType
     if bt == "Bracket" then bt = "3D Corner" end
-    if lod then
+    if (bt == "3D" or bt == "3D Corner") and (not isPartValid(parts.HumanoidRootPart) or not isPartValid(parts.Head) or h < 12) then
+        bt = "2D"
+    elseif lod then
         if bt == "Corner" and h < 16 then bt = "2D"
         elseif (bt == "3D" or bt == "3D Corner") and h < 22 then bt = "2D" end
     end
@@ -6146,7 +6154,7 @@ end
 local function drawText(d, parts, rd, doText)
     local e = cfg().ESP
     local hp, maxHp, alive, hasHP = Module.getHealth(parts.Character, parts.humanoid)
-    if not rd.onScreen or not alive or not rd.bL then
+    if not rd.onScreen or (not alive and not rd.pivotPos) or not rd.bL then
         hideKey(d, "texts") hideKey(d, "namebg") hideKey(d, "namebar") hideKey(d, "namepin") hideKey(d, "namepindot")
         hideKey(d, "toolbg") hideKey(d, "toolbar")
         return
@@ -6385,7 +6393,7 @@ local function drawTracer(d, rd)
     else from = v2(vp.X / 2, vp.Y) end
     local to = v2(clamp(rd.hrpScreen.X, 4, vp.X - 4), clamp(rd.bB or (rd.legScreen and rd.legScreen.Y) or rd.hrpScreen.Y, 4, vp.Y - 4))
     local normDist = e.UnlimitedDistance and 50000 or max(e.MaxDistance, 1)
-    local a = e.TracerFade and clamp(1 - rd.distance / max(normDist * 0.6, 1), 0.25, 0.9) or rd.alpha
+    local a = (e.TracerFade and not e.UnlimitedDistance) and clamp(1 - rd.distance / max(normDist * 0.6, 1), 0.25, 0.9) or rd.alpha
     local col = rd.priority and e.Colors.Priority or (e.Rainbow and rainbow or e.Colors.Tracer)
 
     if e.BoxGlow then
@@ -6419,10 +6427,11 @@ end
 local function drawArrow(d, rd)
     local e = cfg().ESP
     local hrp = rd.parts and rd.parts.HumanoidRootPart
-    if not e.OffscreenArrows or rd.onScreen or not isPartValid(hrp) then
+    local arrowPos = isPartValid(hrp) and partPos(hrp) or rd.pivotPos
+    if not e.OffscreenArrows or rd.onScreen or not arrowPos then
         hideList(d, ARROW_KEYS) return
     end
-    local delta = partPos(hrp) - cameraPos
+    local delta = arrowPos - cameraPos
     if delta.Magnitude < 0.01 then hideList(d, ARROW_KEYS) return end
     local dir3 = delta.Unit
     local dir2 = v2(cameraCF.RightVector:Dot(dir3), -cameraCF.UpVector:Dot(dir3))
@@ -6858,11 +6867,12 @@ end
 local function drawRadarDot(d, rd)
     local R = cfg().Radar
     local hrp = rd.parts and rd.parts.HumanoidRootPart
-    if not R.Enabled or not radarReady or not isPartValid(hrp) then
+    local rPos = isPartValid(hrp) and partPos(hrp) or rd.pivotPos
+    if not R.Enabled or not radarReady or not rPos then
         ESPDraw.hideRadar(d) return
     end
 
-    local rel = partPos(hrp) - cameraPos
+    local rel = rPos - cameraPos
     local lim = R.Size / 2 - 5
     local scale = lim / max(R.Range, 1)
     local px, py = rel:Dot(radarRight) * scale, -rel:Dot(radarFwd) * scale
@@ -8124,17 +8134,29 @@ local function validatePlayers()
         local hp, maxHp, alive, hasHP = Module.getHealth(char, hum)
         local active = Module.isEntryActive(plr, parts)
         local activePart = isPartValid(hrp) and hrp or (isPartValid(head) and head or nil)
-        local trackable = active and allowNpcEsp and activePart ~= nil
+        local pivPos = nil
+        if not activePart and e.UnlimitedDistance and typeof(plr) == "Instance" and plr:IsA("Player")
+            and char and char:IsA("Model") and char:IsDescendantOf(workspace) and plr.Character == char then
+            local okP, piv = pcall(char.GetPivot, char)
+            if okP and piv then
+                local pPos = piv.Position
+                if pPos.Magnitude > 1 and (hasHP or (cameraPos - pPos).Magnitude > 60) then
+                    pivPos = pPos
+                    if not hasHP then alive = true end
+                end
+            end
+        end
+        local trackable = active and allowNpcEsp and (activePart ~= nil or pivPos ~= nil)
             and char and char.Parent
             and not (strictHideTeams and team)
 
         local dist = 0
         if trackable then
-            dist = (cameraPos - activePart.Position).Magnitude
+            dist = (cameraPos - (activePart and activePart.Position or pivPos)).Magnitude
             if dist > maxTrackDist then trackable = false end
         end
 
-        if trackable then
+        if trackable and activePart then
             DamageFX.track(plr, d, parts)
         else
             d._lastHP = nil
@@ -8160,6 +8182,7 @@ local function validatePlayers()
                 rd._txtReady = false
             end
             rd.parts = parts
+            rd.pivotPos = pivPos
             rd.distance = dist
             rd.team = team
             rd.whitelisted = Module.isWhitelisted(plr, char)
@@ -8178,8 +8201,8 @@ local function validatePlayers()
             rd.inEsp = espOn and not (e.HideTeammates and team) and dist <= espMaxDist and dist >= e.MinDistance
             rd.inRadar = radarOn and not (e.HideTeammates and team) and dist <= radarRange
             local visPart = isPartValid(head) and head or activePart
-            rd.visible = needVis and isVisibleCached(d, visPart) or false
-            rd.alpha = (espOn and e.DistanceFade) and (1 - 0.65 * clamp(dist / espNormDist, 0, 1)) or 1
+            rd.visible = (needVis and visPart) and isVisibleCached(d, visPart) or false
+            rd.alpha = (espOn and e.DistanceFade and not e.UnlimitedDistance) and (1 - 0.65 * clamp(dist / espNormDist, 0, 1)) or 1
             if not rd.inEsp then rd.priority = false end
             renderData[plr] = rd
         end
@@ -8283,8 +8306,9 @@ local function projectPlayers()
             local parts = rd.parts
             local hrp, head = parts.HumanoidRootPart, parts.Head
             local hasHrp, hasHead = isPartValid(hrp), isPartValid(head)
-            if hasHrp or hasHead then
-                local rpos = hasHrp and partPos(hrp) or (partPos(head) - v3(0, 1.5, 0))
+            local pivPos = rd.pivotPos
+            if hasHrp or hasHead or pivPos then
+                local rpos = hasHrp and partPos(hrp) or (hasHead and (partPos(head) - v3(0, 1.5, 0)) or pivPos)
                 local hpos = hasHead and partPos(head) or (rpos + v3(0, 1.5, 0))
                 local topW, botW = hpos + v3(0, 0.55, 0), rpos - v3(0, 3.0, 0)
                 local rA = camCF:PointToObjectSpace(topW)
@@ -8736,6 +8760,9 @@ local function scanObjects()
     local inc, exc = parseObjFilter(cfg().Objects.Filter)
     local found, matched, n = {}, {}, 0
     local cam = workspace.CurrentCamera
+    local O = cfg().Objects
+    local scanCap = O.UnlimitedDistance and 30000 or 12000
+    local keepCap = O.UnlimitedDistance and 2000 or 500
     if #inc > 0 then
         pcall(function()
             for i, inst in ipairs(workspace:GetDescendants()) do
@@ -8754,13 +8781,13 @@ local function scanObjects()
                     if part then
                         n += 1
                         found[n] = { part = part, text = inst.Name, dist = (part.Position - cameraPos).Magnitude }
-                        if n >= 5000 then break end
+                        if n >= scanCap then break end
                     end
                 end
             end
         end)
         table.sort(found, sortObjDist)
-        for i = #found, 501, -1 do found[i] = nil end
+        for i = #found, keepCap + 1, -1 do found[i] = nil end
     end
     if not isUnloaded then
         state.list = found
@@ -9084,7 +9111,7 @@ local function updatePickMode(O)
     end
 
     local ray = cam:ViewportPointToRay(rx, ry)
-    local hit = workspace:Raycast(ray.Origin, ray.Direction * 2500, pickRayParams)
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 15000, pickRayParams)
     local hitInst = hit and hit.Instance
     if not hitInst or hitInst == workspace.Terrain or hitInst.Name:sub(1, 7) == "Glupost" or isPlayerPart(hitInst) then
         hidePickVisuals()
@@ -9961,12 +9988,16 @@ local VehSys = (function()
 end)()
 
 local Grind = (function()
-    local BAD_PARENTS = {
-        shop = true, dealership = true, showroom = true, lobby = true,
-        display = true, preview = true, previews = true, template = true,
-        templates = true, storage = true, debris = true, ignore = true,
-        rayignore = true, effects = true, ui = true, cutscene = true,
-        cutscenes = true, viewmodels = true, lighting = true,
+    local HARD_BAD_PARENTS = {
+        shop = true, dealership = true, showroom = true, display = true,
+        preview = true, previews = true, template = true, templates = true,
+        storage = true, ui = true, cutscene = true, cutscenes = true,
+        viewmodels = true, lighting = true, replicatedstorage = true,
+        serverstorage = true, starterpack = true, startergui = true,
+        starterplayer = true, coregui = true,
+    }
+    local SOFT_BAD_PARENTS = {
+        debris = true, ignore = true, rayignore = true, effects = true, lobby = true,
     }
     local ITEM_FOLDER_WORDS = {
         "drop", "loot", "item", "pickup", "coin", "gem", "orb", "collect",
@@ -9975,7 +10006,34 @@ local Grind = (function()
         "scrap", "ammo", "medkit", "potion", "relic", "shard", "crystal",
         "ticket", "token", "key", "artifact", "tool", "gear", "supply",
         "bag", "present", "pumpkin", "flower", "mineral", "wood", "log",
-        "rock", "pearl", "shell", "apple", "clover",
+        "rock", "pearl", "shell", "apple", "clover", "gold", "silver",
+        "diamond", "emerald", "ruby", "sapphire", "iron", "copper", "coal",
+        "meat", "fish", "bread", "cheese", "pizza", "burger", "cola",
+        "water", "milk", "drink", "food", "heal", "bandage", "med",
+        "armor", "shield", "helmet", "sword", "gun", "knife", "weapon",
+        "bullet", "battery", "fuel", "gas", "oil", "card", "keycard",
+        "chip", "disk", "paper", "note", "book", "scroll", "bone",
+        "skull", "feather", "seed", "plant", "wool", "pet", "box",
+        "pack", "bundle", "trash", "junk", "metal", "steel", "wire",
+        "bolt", "soul", "essence", "fragment", "core", "монет", "кристалл",
+        "алмаз", "золот", "сундук", "ящик", "ключ", "аптечк", "еда",
+        "патрон", "оружи", "лут", "вещ", "дроп", "предмет", "руда",
+    }
+    local SCENERY_WORDS = {
+        rock = true, stone = true, tree = true, wood = true, log = true,
+        wall = true, floor = true, ground = true, baseplate = true, road = true,
+        bridge = true, roof = true, water = true, grass = true, leaves = true,
+        foliage = true, terrain = true, pillar = true,
+    }
+    local NON_ITEM_WORDS = {
+        "door", "gate", "elevator", "lift", "ladder", "trampoline", "bounce",
+        "checkpoint", "finish", "obby", "teleporter", "warp", "conveyor",
+        "bench", "chair", "table", "wall", "floor", "ground", "baseplate",
+        "road", "bridge", "roof", "water",
+    }
+    local PICKUP_ATTRS = {
+        "Pickup", "Collectible", "IsDrop", "Drop", "Loot", "Item", "ItemId",
+        "ItemName", "Reward", "Currency", "Rarity", "Amount", "Worth",
     }
     local FARM_NODE_WORDS = {
         "ore", "rock", "stone", "tree", "wood", "log", "crystal", "chest",
@@ -9996,8 +10054,11 @@ local Grind = (function()
     }
     local PICKUP_PROMPT_WORDS = {
         "pick", "take", "grab", "collect", "loot", "claim", "harvest",
-        "gather", "equip", "open", "search", "взять", "подобрать",
-        "собрать", "забрать", "лут", "открыть", "обыскать",
+        "gather", "equip", "open", "search", "interact", "use", "eat",
+        "drink", "wear", "steal", "rob", "extract", "mine", "chop",
+        "obtain", "get", "dig", "взять", "подобрать", "взаимодейств",
+        "собрать", "забрать", "лут", "открыть", "обыскать", "использоват",
+        "съест", "выпит",
     }
     local SKIP_OPEN_PROMPT_WORDS = {
         "hatch", "egg", "open", "claim", "collect", "harvest", "skip",
@@ -10060,10 +10121,17 @@ local Grind = (function()
     local cands = {}
     local espDraws = {}
     local espLines = {}
+    local customFilterList = {}
+    local lookRayParams = RaycastParams.new()
+    lookRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    lookRayParams.IgnoreWater = true
+    local lookFilterCache, lookFilterTick = {}, 0
+    local lookHighlight, lookTextDraw = nil, nil
 
     local seededPrompts, seededTimers, seededItems, seededClicks, seededFarm, seededPads = false, false, false, false, false, false
     local lastTimerTick, lastAnimTick, lastGuiTick, lastSkipPromptTick, lastAuraPromptTick = 0, 0, 0, 0, 0
     local lastClickAuraTick, lastPadTick, lastPickupTick, lastClickTick, lastFarmTick = 0, 0, 0, 0, 0
+    local lastCustomScan, customScanKey, customScanning = 0, "", false
     local savedReturnCF, farmSpotCF, activeFarmNode = nil, nil, nil
     local returnPending, farmNodeStart, orbitAng = false, 0, 0
     local vuSvc, vimSvc = nil, nil
@@ -10076,11 +10144,21 @@ local Grind = (function()
         return false
     end
 
-    local function hasBadAncestor(inst)
+    local function hasPickupAttr(inst)
+        if not inst then return false end
+        for i = 1, #PICKUP_ATTRS do
+            if inst:GetAttribute(PICKUP_ATTRS[i]) ~= nil then return true end
+        end
+        return false
+    end
+
+    local function hasBadAncestor(inst, allowSoft)
         local p = inst and inst.Parent
         for _ = 1, 5 do
             if not p or p == workspace then return false end
-            if BAD_PARENTS[string.lower(p.Name)] then return true end
+            local ln = string.lower(p.Name)
+            if HARD_BAD_PARENTS[ln] then return true end
+            if not allowSoft and SOFT_BAD_PARENTS[ln] then return true end
             p = p.Parent
         end
         return false
@@ -10104,14 +10182,14 @@ local Grind = (function()
     local function isItemFolderName(name)
         if type(name) ~= "string" or name == "" then return false end
         local ln = string.lower(name)
-        if BAD_PARENTS[ln] or ln == "workspace" or ln == "map" or ln == "world" then return false end
+        if HARD_BAD_PARENTS[ln] or SOFT_BAD_PARENTS[ln] or ln == "workspace" or ln == "map" or ln == "world" then return false end
         return hasAny(ln, ITEM_FOLDER_WORDS)
     end
 
     local function isFarmFolderName(name)
         if type(name) ~= "string" or name == "" then return false end
         local ln = string.lower(name)
-        if BAD_PARENTS[ln] or ln == "workspace" or ln == "map" or ln == "world" then return false end
+        if HARD_BAD_PARENTS[ln] or SOFT_BAD_PARENTS[ln] or ln == "workspace" or ln == "map" or ln == "world" then return false end
         return hasAny(ln, FARM_NODE_WORDS) or hasAny(ln, { "farm", "zone", "stage", "area", "spawn" })
     end
 
@@ -10218,7 +10296,7 @@ local Grind = (function()
         if not inst or not inst.Parent or not inst:IsDescendantOf(workspace) then return false end
         local cam = workspace.CurrentCamera
         if cam and (inst == cam or inst:IsDescendantOf(cam)) then return false end
-        if hasBadAncestor(inst) or isPlayerDescendant(inst) then return false end
+        if isPlayerDescendant(inst) then return false end
 
         local isTool = inst:IsA("Tool")
         if toolsOnly and not isTool then return false end
@@ -10228,56 +10306,81 @@ local Grind = (function()
         local gpNameLower = (inst.Parent and inst.Parent.Parent and inst.Parent.Parent ~= workspace) and string.lower(inst.Parent.Parent.Name) or ""
         local hasUserFilter = (#inc > 0 or #exc > 0)
 
+        if hasBadAncestor(inst, isTool or inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") or inst:IsA("TouchTransmitter") or (#inc > 0)) then
+            return false
+        end
+
         if isTool then
-            if hasUserFilter and not matchesFilter(nameLower, inc, exc) then return false end
+            if hasUserFilter and not matchesFilter(nameLower .. " " .. pNameLower, inc, exc) then return false end
             return true
         end
 
         if inst:IsA("ProximityPrompt") then
             if not inst.Enabled then return false end
-            local txt = string.lower((inst.ActionText or "") .. " " .. (inst.ObjectText or "") .. " " .. pNameLower)
+            local txt = string.lower((inst.ActionText or "") .. " " .. (inst.ObjectText or "") .. " " .. pNameLower .. " " .. gpNameLower)
             if hasAny(txt, FORBIDDEN_ACTION_WORDS) then return false end
             if hasUserFilter then return matchesFilter(txt, inc, exc) end
-            return hasAny(txt, PICKUP_PROMPT_WORDS) or hasAny(pNameLower, ITEM_FOLDER_WORDS)
+            if hasAny(txt, PICKUP_PROMPT_WORDS) or hasAny(pNameLower .. " " .. gpNameLower, ITEM_FOLDER_WORDS) or hasPickupAttr(inst.Parent) then
+                return true
+            end
+            if (inst.ActionText == "" and inst.ObjectText == "") and not hasAny(txt, NON_ITEM_WORDS) then
+                return true
+            end
+            return false
         end
 
         if inst:IsA("ClickDetector") then
             local full = string.lower(inst.Name .. " " .. pNameLower .. " " .. gpNameLower)
             if hasAny(full, FORBIDDEN_ACTION_WORDS) or hasAny(full, BAD_ITEM_WORDS) then return false end
             if hasUserFilter then return matchesFilter(full, inc, exc) end
-            return hasAny(pNameLower, ITEM_FOLDER_WORDS) or hasAny(gpNameLower, ITEM_FOLDER_WORDS)
+            if hasAny(full, ITEM_FOLDER_WORDS) or hasPickupAttr(inst.Parent) then return true end
+            if not hasAny(full, NON_ITEM_WORDS) then
+                local bp = resolvePartOf(inst.Parent)
+                if bp and ((not bp.Anchored) or max(bp.Size.X, bp.Size.Y, bp.Size.Z) <= 8) then
+                    return true
+                end
+            end
+            return false
         end
 
         if inst:IsA("TouchTransmitter") then
             local bp = inst.Parent
             if not bp or not bp:IsA("BasePart") then return false end
             if bp:IsA("VehicleSeat") or bp:IsA("Seat") then return false end
+            if bp:FindFirstAncestorOfClass("Tool") then return false end
             local sz = bp.Size
-            if max(sz.X, sz.Y, sz.Z) > 20 and not hasUserFilter then return false end
+            if max(sz.X, sz.Y, sz.Z) > 22 and not hasUserFilter then return false end
             local full = string.lower(bp.Name .. " " .. (bp.Parent and bp.Parent.Name or ""))
             if hasAny(full, BAD_ITEM_WORDS) or hasAny(full, FORBIDDEN_ACTION_WORDS) then return false end
-            if bp:FindFirstAncestorOfClass("Tool") then return false end
             if hasUserFilter then return matchesFilter(full, inc, exc) end
-            return hasAny(full, ITEM_FOLDER_WORDS)
+            if (not bp.Anchored) or hasPickupAttr(bp) or hasPickupAttr(bp.Parent) or hasAny(full, ITEM_FOLDER_WORDS) then
+                return true
+            end
+            if not hasAny(full, NON_ITEM_WORDS) and max(sz.X, sz.Y, sz.Z) <= 10 and bp.Parent ~= workspace then
+                return true
+            end
+            return false
         end
 
         if isFolderDrop and (inst:IsA("BasePart") or inst:IsA("Model")) then
             if inst:IsA("VehicleSeat") or inst:IsA("Seat") or inst:FindFirstChildOfClass("Humanoid") then return false end
-            if inst:IsA("BasePart") and (not inst.Parent:IsA("Folder") and inst.Parent ~= workspace) then
-                if inst.Parent:IsA("Model") and isItemFolderName(inst.Parent.Parent and inst.Parent.Parent.Name or "") then
-                    return false
-                end
+            if inst:IsA("BasePart") and inst.Parent and inst.Parent:IsA("Model") and folderDropSet[inst.Parent] then
+                return false
             end
             if inst:IsA("BasePart") and max(inst.Size.X, inst.Size.Y, inst.Size.Z) > 16 and not hasUserFilter then return false end
             local full = string.lower(inst.Name .. " " .. pNameLower)
             if hasAny(full, BAD_ITEM_WORDS) or hasAny(full, FORBIDDEN_ACTION_WORDS) then return false end
             if hasUserFilter then return matchesFilter(full, inc, exc) end
+            local bp = resolvePartOf(inst)
+            if bp and bp.Anchored and SCENERY_WORDS[nameLower] and not hasPickupAttr(inst) then
+                return false
+            end
             return true
         end
 
         if (inst:IsA("BasePart") or inst:IsA("Model")) and hasUserFilter then
             if inst:IsA("VehicleSeat") or inst:IsA("Seat") then return false end
-            local full = string.lower(inst.Name .. " " .. pNameLower)
+            local full = string.lower(inst.Name .. " " .. pNameLower .. " " .. gpNameLower)
             if hasAny(full, BAD_ITEM_WORDS) then return false end
             return matchesFilter(full, inc, exc)
         end
@@ -10303,14 +10406,34 @@ local Grind = (function()
                     padSet[bp] = true
                 end
             end
-        elseif (inst:IsA("Model") or inst:IsA("BasePart")) and inst.Parent ~= workspace then
+        elseif inst:IsA("Model") or inst:IsA("BasePart") then
             local p = inst.Parent
-            local validCont = p:IsA("Folder") or (p:IsA("Model") and p.Parent == workspace and not p:FindFirstChildOfClass("Humanoid"))
-            if validCont and isItemFolderName(p.Name) then
-                folderDropSet[inst] = true
-            end
-            if validCont and isFarmFolderName(p.Name) then
-                nodeSet[inst] = true
+            if p ~= workspace then
+                local gp = p and p.Parent
+                local validCont = p:IsA("Folder") or (p:IsA("Model") and gp == workspace and not p:FindFirstChildOfClass("Humanoid"))
+                if validCont and (isItemFolderName(p.Name) or (gp and gp ~= workspace and isItemFolderName(gp.Name))) then
+                    folderDropSet[inst] = true
+                elseif hasPickupAttr(inst) then
+                    folderDropSet[inst] = true
+                elseif inst:IsA("Model") and not inst:FindFirstChildOfClass("Humanoid") then
+                    local ln = string.lower(inst.Name)
+                    if (not SCENERY_WORDS[ln]) and hasAny(ln, ITEM_FOLDER_WORDS) then
+                        folderDropSet[inst] = true
+                    end
+                elseif inst:IsA("BasePart") and p and (p:IsA("Folder") or p == workspace) then
+                    local ln = string.lower(inst.Name)
+                    if ((not inst.Anchored) or not SCENERY_WORDS[ln]) and hasAny(ln, ITEM_FOLDER_WORDS) and max(inst.Size.X, inst.Size.Y, inst.Size.Z) <= 14 then
+                        folderDropSet[inst] = true
+                    end
+                end
+                if validCont and isFarmFolderName(p.Name) then
+                    nodeSet[inst] = true
+                end
+            else
+                local ln = string.lower(inst.Name)
+                if hasPickupAttr(inst) or (hasAny(ln, ITEM_FOLDER_WORDS) and not (inst:IsA("BasePart") and inst.Anchored and SCENERY_WORDS[ln])) then
+                    folderDropSet[inst] = true
+                end
             end
         end
         if (inst:IsA("NumberValue") or inst:IsA("IntValue")) and isTimerName(inst.Name) then
@@ -10370,7 +10493,7 @@ local Grind = (function()
             pcall(function()
                 local cs = game:GetService("CollectionService")
                 if needItems then
-                    for _, tag in ipairs({ "Drop", "Pickup", "Collectible", "Coin", "Gem", "Loot", "Item", "Orb", "Egg", "Chest", "Ore" }) do
+                    for _, tag in ipairs({ "Drop", "Pickup", "Collectible", "Coin", "Gem", "Loot", "Item", "Orb", "Egg", "Chest", "Ore", "Tool", "Weapon", "Currency", "Money", "Cash", "Food", "Resource", "Star", "Candy", "Gift" }) do
                         for _, obj in ipairs(cs:GetTagged(tag)) do
                             if (obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Tool")) and obj:IsDescendantOf(workspace) then
                                 folderDropSet[obj] = true
@@ -10573,11 +10696,26 @@ local Grind = (function()
         end
     end
 
-    local function bringPartToPlayer(part, hrp)
+    local function bringPartToPlayer(part, hrp, rawInst)
         if not (part and part.Parent and hrp and hrp.Parent) then return false end
+        local targetCF = hrp.CFrame
+        if rawInst and rawInst:IsA("Model") and rawInst ~= part then
+            local movedAny = false
+            local baseCF = part.CFrame
+            for _, p in ipairs(rawInst:GetDescendants()) do
+                if p:IsA("BasePart") and not p.Anchored and not (p.AssemblyRootPart and p.AssemblyRootPart.Anchored) then
+                    local okP = pcall(function()
+                        p.AssemblyLinearVelocity = ZERO_VEC
+                        p.AssemblyAngularVelocity = ZERO_VEC
+                        p.CFrame = targetCF * baseCF:ToObjectSpace(p.CFrame)
+                    end)
+                    if okP then movedAny = true end
+                end
+            end
+            if movedAny then return true end
+        end
         if part.Anchored then return false end
         if part.AssemblyRootPart and part.AssemblyRootPart.Anchored then return false end
-        local targetCF = hrp.CFrame * cfNew(0, -1.0, -1.2)
         local ok = pcall(function()
             part.AssemblyLinearVelocity = ZERO_VEC
             part.AssemblyAngularVelocity = ZERO_VEC
@@ -10586,42 +10724,66 @@ local Grind = (function()
         return ok
     end
 
-    local function fireTouchPart(fti, hrp, part)
+    local function fireTouchPart(fti, hrp, part, myCh)
         if not (fti and hrp and hrp.Parent and part and part.Parent) then return false end
-        pcall(fti, hrp, part, 0)
-        task.delay(0.04, function()
-            if not isUnloaded and hrp and hrp.Parent and part and part.Parent then
-                pcall(fti, hrp, part, 1)
-            end
-        end)
+        local function pulse(toucher)
+            if not (toucher and toucher.Parent) then return end
+            pcall(fti, toucher, part, 0)
+            task.delay(0.03, function()
+                if not isUnloaded and toucher and toucher.Parent and part and part.Parent then
+                    pcall(fti, toucher, part, 1)
+                end
+            end)
+        end
+        pulse(hrp)
+        if myCh then
+            local hand = myCh:FindFirstChild("RightHand") or myCh:FindFirstChild("Right Arm") or myCh:FindFirstChild("LowerTorso")
+            if hand and hand:IsA("BasePart") and hand ~= hrp then pulse(hand) end
+        end
         return true
     end
 
     local function interactItem(rawInst, part, kind, hrp, hum, allowBring)
         local fti = getExecFn("firetouchinterest")
         local fcd = getExecFn("fireclickdetector")
+        local myCh = hrp and hrp.Parent
         local did = false
 
         if allowBring and part and (kind == "Tool" or kind == "Touch" or kind == "Part" or kind == "Model") then
-            if bringPartToPlayer(part, hrp) then did = true end
+            if bringPartToPlayer(part, hrp, rawInst) then did = true end
         end
 
         if kind == "Tool" then
-            if fireTouchPart(fti, hrp, part) then did = true end
-            if rawInst and rawInst.Parent and rawInst:IsDescendantOf(workspace) and hum then
+            if fireTouchPart(fti, hrp, part, myCh) then did = true end
+            if rawInst and rawInst.Parent and rawInst:IsDescendantOf(workspace) then
+                if fti then
+                    for _, d in ipairs(rawInst:GetDescendants()) do
+                        if d:IsA("TouchTransmitter") and d.Parent and d.Parent:IsA("BasePart") and d.Parent ~= part then
+                            if fireTouchPart(fti, hrp, d.Parent, myCh) then did = true end
+                        end
+                    end
+                end
                 local pp = rawInst:FindFirstChildWhichIsA("ProximityPrompt", true)
-                if pp and firePromptSmart(pp) then did = true end
+                if pp then
+                    if pp.HoldDuration > 0 then
+                        if origHold[pp] == nil then origHold[pp] = pp.HoldDuration end
+                        pcall(function() pp.HoldDuration = 0 end)
+                    end
+                    if pp.RequiresLineOfSight then pcall(function() pp.RequiresLineOfSight = false end) end
+                    if firePromptSmart(pp) then did = true end
+                end
                 local cd = rawInst:FindFirstChildWhichIsA("ClickDetector", true)
                 if cd and fcd then pcall(fcd, cd); did = true end
             end
         elseif kind == "Touch" then
-            if fireTouchPart(fti, hrp, part) then did = true end
+            if fireTouchPart(fti, hrp, part, myCh) then did = true end
         elseif kind == "Prompt" then
             if rawInst and rawInst.Parent and rawInst.Enabled then
                 if rawInst.HoldDuration > 0 then
                     if origHold[rawInst] == nil then origHold[rawInst] = rawInst.HoldDuration end
                     pcall(function() rawInst.HoldDuration = 0 end)
                 end
+                if rawInst.RequiresLineOfSight then pcall(function() rawInst.RequiresLineOfSight = false end) end
                 if firePromptSmart(rawInst) then did = true end
             end
         elseif kind == "Click" then
@@ -10630,27 +10792,66 @@ local Grind = (function()
                 did = true
             end
         else
-            if fireTouchPart(fti, hrp, part) then did = true end
+            if fireTouchPart(fti, hrp, part, myCh) then did = true end
             local parent = (rawInst and rawInst.Parent and rawInst) or part
             if parent then
-                if fti then
-                    local tt = parent:FindFirstChildWhichIsA("TouchTransmitter", true)
-                    if tt and tt.Parent and tt.Parent:IsA("BasePart") and tt.Parent ~= part then
-                        if fireTouchPart(fti, hrp, tt.Parent) then did = true end
+                for _, d in ipairs(parent:GetDescendants()) do
+                    if fti and d:IsA("TouchTransmitter") and d.Parent and d.Parent:IsA("BasePart") and d.Parent ~= part then
+                        if fireTouchPart(fti, hrp, d.Parent, myCh) then did = true end
+                    elseif d:IsA("ProximityPrompt") and d.Enabled then
+                        if d.HoldDuration > 0 then
+                            if origHold[d] == nil then origHold[d] = d.HoldDuration end
+                            pcall(function() d.HoldDuration = 0 end)
+                        end
+                        if d.RequiresLineOfSight then pcall(function() d.RequiresLineOfSight = false end) end
+                        if firePromptSmart(d) then did = true end
+                    elseif fcd and d:IsA("ClickDetector") then
+                        pcall(fcd, d)
+                        did = true
                     end
                 end
-                local pp = parent:FindFirstChildWhichIsA("ProximityPrompt", true)
-                if pp and firePromptSmart(pp) then did = true end
-                local cd = parent:FindFirstChildWhichIsA("ClickDetector", true)
-                if cd and fcd then pcall(fcd, cd); did = true end
             end
         end
         return did
     end
 
+    local function scheduleCustomFilterScan(rawFilter, inc, exc)
+        if customScanning then return end
+        customScanning = true
+        customScanKey = rawFilter
+        local myInc, myExc = {}, {}
+        for i = 1, #inc do myInc[i] = inc[i] end
+        for i = 1, #exc do myExc[i] = exc[i] end
+        task.spawn(function()
+            local res = {}
+            pcall(function()
+                for i, inst in ipairs(workspace:GetDescendants()) do
+                    if i % 3500 == 0 then
+                        task.wait()
+                        if isUnloaded then return end
+                    end
+                    if (inst:IsA("BasePart") or inst:IsA("Model") or inst:IsA("Tool") or inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector")) then
+                        if isPickableCandidate(inst, myInc, myExc, false, false) then
+                            res[#res + 1] = inst
+                        end
+                    end
+                end
+            end)
+            if not isUnloaded then
+                tclear(customFilterList)
+                for i = 1, min(#res, 400) do
+                    customFilterList[i] = res[i]
+                end
+                lastCustomScan = clock()
+            end
+            customScanning = false
+        end)
+    end
+
     local function collectCandidates(hrp, G)
         ensurePool(false, true, false, false, false, false)
-        local inc, exc = getFilter("pickup", G.PickupFilter)
+        local rawFilter = G.PickupFilter or ""
+        local inc, exc = getFilter("pickup", rawFilter)
         local maxDist = G.PickupUnlimited and math.huge or clamp(tonumber(G.PickupRadius) or 350, 15, 25000)
         local toolsOnly = G.PickupToolsOnly == true
         local myPos = hrp.Position
@@ -10687,6 +10888,15 @@ local Grind = (function()
             end
         end
         if #inc > 0 and not toolsOnly then
+            if rawFilter ~= customScanKey or (now - lastCustomScan) >= 1.1 then
+                scheduleCustomFilterScan(rawFilter, inc, exc)
+            end
+            for i = 1, #customFilterList do
+                local inst = customFilterList[i]
+                if inst and inst.Parent and not seenPart[inst] then
+                    push(inst, false)
+                end
+            end
             for _, ch in ipairs(workspace:GetChildren()) do
                 if (ch:IsA("BasePart") or ch:IsA("Model")) and not seenPart[ch] then
                     push(ch, false)
@@ -10696,6 +10906,218 @@ local Grind = (function()
 
         table.sort(cands, function(a, b) return a.dist < b.dist end)
         return cands
+    end
+
+    local function resolveLookHit(hitInst, hrp, G)
+        if not (hitInst and hitInst.Parent) then return nil end
+        if hitInst == workspace.Terrain or hitInst.Name:sub(1, 7) == "Glupost" or isPlayerDescendant(hitInst) then
+            return nil
+        end
+        local cam = workspace.CurrentCamera
+        if cam and (hitInst == cam or hitInst:IsDescendantOf(cam)) then return nil end
+        local inc, exc = getFilter("pickup", G.PickupFilter)
+        local hasFilter = (#inc > 0 or #exc > 0)
+        local toolsOnly = G.PickupToolsOnly == true
+        local myPos = hrp.Position
+        local maxDist = G.PickupUnlimited and math.huge or clamp(tonumber(G.PickupRadius) or 350, 15, 25000)
+
+        local cur = hitInst
+        for _ = 1, 5 do
+            if not cur or cur == workspace then break end
+            if cur:IsA("Tool") then
+                if isPickableCandidate(cur, inc, exc, toolsOnly, false) then
+                    local raw, part, kind = resolveItemTarget(cur)
+                    if raw and part and (part.Position - myPos).Magnitude <= maxDist then
+                        return { raw = raw, part = part, kind = kind, dist = (part.Position - myPos).Magnitude, label = cur.Name }
+                    end
+                end
+                break
+            end
+            if itemSet[cur] or folderDropSet[cur] then
+                if isPickableCandidate(cur, inc, exc, toolsOnly, folderDropSet[cur] == true) then
+                    local raw, part, kind = resolveItemTarget(cur)
+                    if raw and part and (part.Position - myPos).Magnitude <= maxDist then
+                        local lbl = (raw:IsA("ProximityPrompt") or raw:IsA("ClickDetector") or raw:IsA("TouchTransmitter")) and (raw.Parent and raw.Parent.Name or raw.Name) or raw.Name
+                        return { raw = raw, part = part, kind = kind, dist = (part.Position - myPos).Magnitude, label = lbl }
+                    end
+                end
+            end
+            local pp = cur:FindFirstChildOfClass("ProximityPrompt")
+            if pp and isPickableCandidate(pp, inc, exc, toolsOnly, false) then
+                local raw, part, kind = resolveItemTarget(pp)
+                if raw and part and (part.Position - myPos).Magnitude <= maxDist then
+                    return { raw = raw, part = part, kind = kind, dist = (part.Position - myPos).Magnitude, label = cur.Name }
+                end
+            end
+            local cd = cur:FindFirstChildOfClass("ClickDetector")
+            if cd and isPickableCandidate(cd, inc, exc, toolsOnly, false) then
+                local raw, part, kind = resolveItemTarget(cd)
+                if raw and part and (part.Position - myPos).Magnitude <= maxDist then
+                    return { raw = raw, part = part, kind = kind, dist = (part.Position - myPos).Magnitude, label = cur.Name }
+                end
+            end
+            local tt = cur:FindFirstChildOfClass("TouchTransmitter")
+            if tt and isPickableCandidate(tt, inc, exc, toolsOnly, false) then
+                local raw, part, kind = resolveItemTarget(tt)
+                if raw and part and (part.Position - myPos).Magnitude <= maxDist then
+                    return { raw = raw, part = part, kind = kind, dist = (part.Position - myPos).Magnitude, label = cur.Name }
+                end
+            end
+            cur = cur.Parent
+        end
+
+        if G.PickupLookAny ~= false and not toolsOnly then
+            if hasBadAncestor(hitInst, true) then return nil end
+            local m = hitInst:FindFirstAncestorOfClass("Model")
+            local cand = hitInst
+            if m and m ~= workspace then
+                local mLow = string.lower(m.Name)
+                if not HARD_BAD_PARENTS[mLow] and not m:FindFirstChildOfClass("Humanoid") and not m:FindFirstChildWhichIsA("VehicleSeat", true) then
+                    local okSz, ext = pcall(m.GetExtentsSize, m)
+                    if okSz and ext and ext.Magnitude <= 50 then
+                        cand = m
+                    end
+                end
+            end
+            if cand:IsA("Seat") or cand:IsA("VehicleSeat") then return nil end
+            local bp = resolvePartOf(cand)
+            if not (bp and bp.Parent) then return nil end
+            local sz = bp.Size
+            if max(sz.X, sz.Y, sz.Z) > 35 then return nil end
+            local pName = cand.Parent and string.lower(cand.Parent.Name) or ""
+            local full = string.lower(cand.Name .. " " .. pName)
+            if hasAny(full, BAD_ITEM_WORDS) or hasAny(full, FORBIDDEN_ACTION_WORDS) then return nil end
+            if hasFilter and not matchesFilter(full, inc, exc) then return nil end
+            local d = (bp.Position - myPos).Magnitude
+            if d > maxDist then return nil end
+            local kind = cand:IsA("Model") and "Model" or "Part"
+            local pp = cand:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if pp and pp.Enabled then
+                local pTxt = string.lower((pp.ActionText or "") .. " " .. (pp.ObjectText or ""))
+                if hasAny(pTxt, FORBIDDEN_ACTION_WORDS) then return nil end
+                return { raw = pp, part = bp, kind = "Prompt", dist = d, label = cand.Name }
+            end
+            local cd = cand:FindFirstChildWhichIsA("ClickDetector", true)
+            if cd then
+                return { raw = cd, part = bp, kind = "Click", dist = d, label = cand.Name }
+            end
+            local tt = cand:FindFirstChildWhichIsA("TouchTransmitter", true)
+            if tt then
+                return { raw = tt, part = bp, kind = "Touch", dist = d, label = cand.Name }
+            end
+            if (not bp.Anchored) or (not SCENERY_WORDS[string.lower(cand.Name)]) then
+                return { raw = cand, part = bp, kind = kind, dist = d, label = cand.Name }
+            end
+        end
+        return nil
+    end
+
+    local function findLookTarget(hrp, G, list)
+        local cam = workspace.CurrentCamera
+        if not cam or not hrp then return nil end
+        local vp = cam.ViewportSize
+        local locked = (UIS.MouseBehavior == Enum.MouseBehavior.LockCenter)
+        local mp = UIS:GetMouseLocation()
+        if (not locked) and Window and Window._visible and GuiOcclude and GuiOcclude.rectHit and GuiOcclude.rectHit(mp.X, mp.Y, mp.X, mp.Y) then
+            return nil
+        end
+        local aimX = locked and (vp.X * 0.5) or mp.X
+        local aimY = locked and (vp.Y * 0.5) or mp.Y
+
+        local now = clock()
+        if now - lookFilterTick >= 0.35 then
+            lookFilterTick = now
+            tclear(lookFilterCache)
+            lookFilterCache[1] = cam
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr.Character then lookFilterCache[#lookFilterCache + 1] = plr.Character end
+            end
+            lookRayParams.FilterDescendantsInstances = lookFilterCache
+        end
+
+        local rayMax = G.PickupUnlimited and 14000 or clamp(tonumber(G.PickupRadius) or 350, 15, 14000)
+        local ray = cam:ViewportPointToRay(aimX, aimY)
+        local hit = workspace:Raycast(ray.Origin, ray.Direction * rayMax, lookRayParams)
+        if hit and hit.Instance then
+            local direct = resolveLookHit(hit.Instance, hrp, G)
+            if direct and (not badItems[direct.raw] or now >= badItems[direct.raw]) then
+                return direct
+            end
+        end
+
+        local fovPx = clamp(tonumber(G.PickupLookFOV) or 110, 25, 450)
+        local best, bestPx = nil, fovPx
+        if list then
+            for i = 1, #list do
+                local it = list[i]
+                if it.part and it.part.Parent then
+                    local sp = cam:WorldToViewportPoint(it.part.Position)
+                    if sp.Z > 0.1 then
+                        local dx, dy = sp.X - aimX, sp.Y - aimY
+                        local px = math.sqrt(dx * dx + dy * dy)
+                        if px < bestPx then
+                            bestPx = px
+                            best = it
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+
+    local function hideLookVisuals()
+        if lookHighlight then
+            pcall(function()
+                lookHighlight.Enabled = false
+                lookHighlight.Adornee = nil
+            end)
+        end
+        if lookTextDraw then lookTextDraw.Visible = false end
+    end
+
+    local function drawLookVisuals(target, G)
+        if not (target and target.part and target.part.Parent) or G.PickupLookHighlight == false then
+            hideLookVisuals()
+            return
+        end
+        local cam = workspace.CurrentCamera
+        if not cam then hideLookVisuals() return end
+        local col = (typeof(G.PickupESPColor) == "Color3") and G.PickupESPColor or rgb(115, 255, 175)
+        local adornee = target.raw
+        if adornee and (adornee:IsA("ProximityPrompt") or adornee:IsA("ClickDetector") or adornee:IsA("TouchTransmitter")) then
+            adornee = (adornee.Parent and (adornee.Parent:IsA("Model") or adornee.Parent:IsA("BasePart"))) and adornee.Parent or target.part
+        end
+        if not lookHighlight or not lookHighlight.Parent then
+            local hl = Instance.new("Highlight")
+            hl.Name = "GlupostGrindLookHL"
+            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hl.FillTransparency = 0.58
+            hl.OutlineTransparency = 0
+            hl.OutlineColor = WHITE
+            local ok = pcall(function() hl.Parent = game:GetService("CoreGui") end)
+            if not ok then pcall(function() hl.Parent = LP:FindFirstChildOfClass("PlayerGui") or workspace end) end
+            lookHighlight = hl
+        end
+        lookHighlight.FillColor = col
+        lookHighlight.Adornee = adornee or target.part
+        lookHighlight.Enabled = true
+
+        local sp = cam:WorldToViewportPoint(target.part.Position)
+        if sp.Z > 0.1 then
+            if not lookTextDraw then
+                lookTextDraw = poolGet("Text")
+                lookTextDraw.Center, lookTextDraw.OutlineColor = true, BLACK
+                pcall(function() lookTextDraw.ZIndex = 9 end)
+            end
+            local e = cfg().ESP
+            local sz = max(12, (e and e.TextSize) or 14)
+            local fontId = (e and C.FONTS[e.FontName]) or 0
+            local txt = string.format("[Взгляд] %s [%dм]", tostring(target.label or "Объект"), math.floor(target.dist + 0.5))
+            GuiOcclude.setText(lookTextDraw, v2(math.floor(sp.X + 0.5), math.floor(sp.Y - sz - 10 + 0.5)), txt, sz, fontId, col, 1, true, true)
+        elseif lookTextDraw then
+            lookTextDraw.Visible = false
+        end
     end
 
     local function hideLootESP()
@@ -11015,13 +11437,28 @@ local Grind = (function()
         if not (hrp and hum and hum.Health > 0) then return 0 end
         local G = cfg().Grind
         local list = collectCandidates(hrp, G)
+        local scope = G.PickupScope or "Все подходящие (Радиус)"
+        if scope == "На которые смотрю (Прицел / Курсор)" then
+            local tgt = findLookTarget(hrp, G, list)
+            if not tgt then return 0 end
+            list = { tgt }
+        elseif scope == "Сначала под прицелом, затем остальные" then
+            local tgt = findLookTarget(hrp, G, list)
+            if tgt then
+                local reordered = { tgt }
+                for i = 1, #list do
+                    if list[i].part ~= tgt.part then reordered[#reordered + 1] = list[i] end
+                end
+                list = reordered
+            end
+        end
         local count = 0
         for i = 1, min(#list, 20) do
             local it = list[i]
             if it.raw and it.raw.Parent and it.part and it.part.Parent then
                 if allowTP and it.dist > 10 then
                     hrp.AssemblyLinearVelocity = ZERO_VEC
-                    hrp.CFrame = cfNew(it.part.Position + v3(0, 2.5, 0))
+                    hrp.CFrame = cfNew(it.part.Position + v3(0, clamp(it.part.Size.Y * 0.35 + 1.2, 1.5, 3.0), 0))
                 end
                 if interactItem(it.raw, it.part, it.kind, hrp, hum, G.PickupBring) then
                     count += 1
@@ -11031,6 +11468,35 @@ local Grind = (function()
         return count
     end
 
+    local function pickupLookOnce()
+        local myCh = LP and LP.Character
+        local hum = myCh and myCh:FindFirstChildOfClass("Humanoid")
+        local hrp = myCh and getRootPart(myCh)
+        if not (hrp and hum and hum.Health > 0) then return false end
+        local G = cfg().Grind
+        local list = collectCandidates(hrp, G)
+        local tgt = findLookTarget(hrp, G, list)
+        if not (tgt and tgt.part and tgt.part.Parent) then return false end
+        local prevCF = hrp.CFrame
+        local didTP = false
+        local canRemote = (tgt.kind == "Click") or (tgt.kind == "Prompt" and tgt.dist <= 16) or (G.PickupBring and not tgt.part.Anchored)
+        if tgt.dist > 12 and not canRemote then
+            didTP = true
+            hrp.AssemblyLinearVelocity = ZERO_VEC
+            hrp.CFrame = cfNew(tgt.part.Position + v3(0, clamp(tgt.part.Size.Y * 0.35 + 1.2, 1.5, 3.0), 0))
+        end
+        interactItem(tgt.raw, tgt.part, tgt.kind, hrp, hum, G.PickupBring)
+        if didTP and G.ReturnAfterTP then
+            task.delay(0.12, function()
+                if not isUnloaded and hrp and hrp.Parent then
+                    hrp.AssemblyLinearVelocity = ZERO_VEC
+                    hrp.CFrame = (G.ReturnToFarmSpot and farmSpotCF) or prevCF
+                end
+            end)
+        end
+        return true
+    end
+
     local function tpToNearest()
         local myCh = LP and LP.Character
         local hum = myCh and myCh:FindFirstChildOfClass("Humanoid")
@@ -11038,10 +11504,14 @@ local Grind = (function()
         if not (hrp and hum and hum.Health > 0) then return false end
         local G = cfg().Grind
         local list = collectCandidates(hrp, G)
-        local it = list[1]
+        local scope = G.PickupScope or "Все подходящие (Радиус)"
+        local it = (scope ~= "Все подходящие (Радиус)") and findLookTarget(hrp, G, list) or nil
+        if not it and scope ~= "На которые смотрю (Прицел / Курсор)" then
+            it = list[1]
+        end
         if not (it and it.part and it.part.Parent) then return false end
         hrp.AssemblyLinearVelocity = ZERO_VEC
-        hrp.CFrame = cfNew(it.part.Position + v3(0, 2.8, 0))
+        hrp.CFrame = cfNew(it.part.Position + v3(0, clamp(it.part.Size.Y * 0.35 + 1.2, 1.5, 3.0), 0))
         interactItem(it.raw, it.part, it.kind, hrp, hum, G.PickupBring)
         return true
     end
@@ -11076,6 +11546,9 @@ local Grind = (function()
         local rebOn = G.AutoRebirth == true
         local padsOn = G.AutoCollectorPads == true
         local farmOn = G.AutoFarmEnabled == true
+        local scope = G.PickupScope or "Все подходящие (Радиус)"
+        local lookBind = Options and Options.KeyLookPickup and Options.KeyLookPickup.Value
+        local wantLookPreview = (scope ~= "Все подходящие (Радиус)") or (type(lookBind) == "string" and lookBind ~= "" and lookBind ~= "None")
 
         if not tsOn then
             if not (auraOn and G.PromptAuraHoldZero) and next(origHold) ~= nil then restorePrompts() end
@@ -11088,13 +11561,16 @@ local Grind = (function()
         if not espOn and (#espDraws > 0 or #espLines > 0) then
             hideLootESP()
         end
+        if not (pkOn or espOn or wantLookPreview) then
+            hideLookVisuals()
+        end
         if not farmOn then activeFarmNode = nil end
-        if not (tsOn or pkOn or espOn or auraOn or clickAuraOn or clickOn or rebOn or padsOn or farmOn) then return end
+        if not (tsOn or pkOn or espOn or wantLookPreview or auraOn or clickAuraOn or clickOn or rebOn or padsOn or farmOn) then return end
 
         local now = clock()
         ensurePool(
             tsOn and G.SkipClientTimers,
-            pkOn or espOn,
+            pkOn or espOn or wantLookPreview,
             (tsOn and (G.InstantPrompts or G.AutoOpenPrompts)) or auraOn,
             clickAuraOn,
             farmOn,
@@ -11160,8 +11636,14 @@ local Grind = (function()
             stepAutoFarm(now, G, myCh, hum, hrp)
         end
 
-        if (pkOn or espOn) and hrp and hum and hum.Health > 0 then
+        if (pkOn or espOn or wantLookPreview) and hrp and hum and hum.Health > 0 then
             local list = collectCandidates(hrp, G)
+            local lookTarget = (wantLookPreview or pkOn) and findLookTarget(hrp, G, list) or nil
+            if wantLookPreview and G.PickupLookHighlight ~= false then
+                drawLookVisuals(lookTarget, G)
+            else
+                hideLookVisuals()
+            end
             if espOn then
                 drawLootESP(list, G)
             end
@@ -11170,7 +11652,19 @@ local Grind = (function()
             if (now - lastPickupTick) < delay then return end
             lastPickupTick = now
 
-            local it = list[1]
+            local effList = list
+            if scope == "На которые смотрю (Прицел / Курсор)" then
+                effList = lookTarget and { lookTarget } or {}
+            elseif scope == "Сначала под прицелом, затем остальные" and lookTarget then
+                effList = { lookTarget }
+                for i = 1, #list do
+                    if list[i].part ~= lookTarget.part then
+                        effList[#effList + 1] = list[i]
+                    end
+                end
+            end
+
+            local it = effList[1]
             if not it then
                 if returnPending and G.ReturnAfterTP and savedReturnCF then
                     hrp.AssemblyLinearVelocity = ZERO_VEC
@@ -11181,21 +11675,30 @@ local Grind = (function()
                 return
             end
 
+            local function batchNear(pos)
+                for i = 1, min(#effList, 12) do
+                    local near = effList[i]
+                    if near ~= it and near.part and near.part.Parent and (near.part.Position - pos).Magnitude <= 18 then
+                        interactItem(near.raw, near.part, near.kind, hrp, hum, G.PickupBring)
+                    end
+                end
+            end
+
             local mode = G.PickupMode or "Гибрид (Сначала без TP, потом TP)"
             if mode == "Авто (Touch / Prompt / Click)" then
-                for i = 1, min(#list, 10) do
-                    local c = list[i]
+                for i = 1, min(#effList, 12) do
+                    local c = effList[i]
                     interactItem(c.raw, c.part, c.kind, hrp, hum, G.PickupBring)
-                    badItems[c.raw] = now + 0.30
+                    badItems[c.raw] = now + 0.25
                 end
             elseif mode == "Притягивание (Bring к себе)" then
-                for i = 1, min(#list, 14) do
-                    local c = list[i]
+                for i = 1, min(#effList, 16) do
+                    local c = effList[i]
                     interactItem(c.raw, c.part, c.kind, hrp, hum, true)
                     local tries = (remoteTried[c.raw] or 0) + 1
                     remoteTried[c.raw] = tries
-                    if tries >= 5 then
-                        badItems[c.raw] = now + 3.0
+                    if tries >= 6 then
+                        badItems[c.raw] = now + 2.5
                         remoteTried[c.raw] = 0
                     end
                 end
@@ -11204,18 +11707,21 @@ local Grind = (function()
                     savedReturnCF = hrp.CFrame
                     returnPending = true
                 end
+                local tPos = it.part.Position
                 hrp.AssemblyLinearVelocity = ZERO_VEC
-                hrp.CFrame = cfNew(it.part.Position + v3(0, 2.5, 0))
+                hrp.CFrame = cfNew(tPos + v3(0, clamp(it.part.Size.Y * 0.35 + 1.2, 1.5, 3.0), 0))
                 interactItem(it.raw, it.part, it.kind, hrp, hum, G.PickupBring)
+                batchNear(tPos)
                 local tries = (remoteTried[it.raw] or 0) + 1
                 remoteTried[it.raw] = tries
-                if tries >= 4 then
-                    badItems[it.raw] = now + 6.0
+                if tries >= 5 then
+                    badItems[it.raw] = now + 5.0
                     remoteTried[it.raw] = 0
                 end
             else
                 local rt = remoteTried[it.raw] or 0
-                if rt < 2 then
+                local canTryRemote = (it.dist <= 16) or (it.kind == "Click") or (it.kind == "Prompt") or (G.PickupBring and not it.part.Anchored)
+                if rt < 2 and canTryRemote then
                     interactItem(it.raw, it.part, it.kind, hrp, hum, G.PickupBring)
                     remoteTried[it.raw] = rt + 1
                 else
@@ -11223,12 +11729,15 @@ local Grind = (function()
                         savedReturnCF = hrp.CFrame
                         returnPending = true
                     end
+                    local tPos = it.part.Position
                     hrp.AssemblyLinearVelocity = ZERO_VEC
-                    hrp.CFrame = cfNew(it.part.Position + v3(0, 2.5, 0))
+                    hrp.CFrame = cfNew(tPos + v3(0, clamp(it.part.Size.Y * 0.35 + 1.2, 1.5, 3.0), 0))
                     interactItem(it.raw, it.part, it.kind, hrp, hum, G.PickupBring)
-                    remoteTried[it.raw] = rt + 1
-                    if rt >= 5 then
-                        badItems[it.raw] = now + 6.0
+                    batchNear(tPos)
+                    local nextRt = (rt < 2) and 2 or (rt + 1)
+                    remoteTried[it.raw] = nextRt
+                    if nextRt >= 6 then
+                        badItems[it.raw] = now + 5.0
                         remoteTried[it.raw] = 0
                     end
                 end
@@ -11238,16 +11747,23 @@ local Grind = (function()
 
     local function forceRescan()
         seededPrompts, seededTimers, seededItems, seededClicks, seededFarm, seededPads = false, false, false, false, false, false
+        lastCustomScan = 0
+        tclear(badItems)
+        tclear(remoteTried)
         ensurePool(true, true, true, true, true, true)
     end
 
     local function destroy()
         restorePrompts()
         restoreTimers()
+        hideLookVisuals()
+        if lookHighlight then safeDestroy(lookHighlight); lookHighlight = nil end
+        if lookTextDraw then poolPut("Text", lookTextDraw); lookTextDraw = nil end
         for i = 1, #espDraws do poolPut("Text", espDraws[i]) end
         for i = 1, #espLines do poolPut("Line", espLines[i]) end
         tclear(espDraws)
         tclear(espLines)
+        tclear(customFilterList)
         if Conns.grindAdd then safeDestroy(Conns.grindAdd); Conns.grindAdd = nil end
         if Conns.grindRem then safeDestroy(Conns.grindRem); Conns.grindRem = nil end
         tclear(cands)
@@ -11259,6 +11775,7 @@ local Grind = (function()
         update = update,
         skipTimersOnce = skipTimersOnce,
         pickupOnce = pickupOnce,
+        pickupLookOnce = pickupLookOnce,
         tpToNearest = tpToNearest,
         setFarmSpot = setFarmSpot,
         tpFarmSpot = tpFarmSpot,
@@ -17119,13 +17636,19 @@ local Aimbot = (function()
 
         local wallCheck = (A.TriggerWallCheck ~= false)
         local hitEnemy = false
-        local maxSteps = wallCheck and 2 or 6
+        local maxSteps = wallCheck and 3 or 8
         local rayOrigin = origin
-        local remDist = clamp(A.MaxDistance or 2500, 50, 5000)
+        local remDist = clamp(A.MaxDistance or 2500, 50, 25000)
 
         for _ = 1, maxSteps do
             trigState.params.FilterDescendantsInstances = trigState.ignore
-            local res = rawRay(rayOrigin, dirVec * remDist, trigState.params)
+            local segLen = min(14000, remDist)
+            local res = rawRay(rayOrigin, dirVec * segLen, trigState.params)
+            if not res and remDist > segLen then
+                remDist -= segLen
+                rayOrigin = rayOrigin + dirVec * segLen
+                res = rawRay(rayOrigin, dirVec * min(14000, remDist), trigState.params)
+            end
             if not res or not res.Instance then break end
             local inst = res.Instance
             local model = inst:FindFirstAncestorOfClass("Model")
@@ -30156,7 +30679,11 @@ do
         addToggle(g, "EspOn", "Включить ВХ", { "ESP", "Enabled" },
             "Главный переключатель подсветки игроков. Горячую клавишу можно назначить в «Настройки UI → Горячие клавиши».")
         addToggle(g, "EspUnlimDist", "Без лимита дистанции", { "ESP", "UnlimitedDistance" },
-            "Убирает ограничение дальности прорисовки ВХ (учтите: на картах со StreamingEnabled сам сервер выгружает далёких игроков).")
+            "Убирает ограничение дальности прорисовки ВХ (учтите: на картах со StreamingEnabled сам сервер выгружает далёких игроков).",
+            function()
+                ticks.val = 0
+                ticks.mod = 0
+            end)
         withDep(g, "EspUnlimDist", false, function(d)
             addSlider(d, "MaxDist", "Макс. дистанция", { "ESP", "MaxDistance" }, 50, 50000, 0,
                 "Максимальное расстояние (в стадах), на котором отображаются игроки.",
@@ -30476,7 +31003,8 @@ do
         end)
         withDep(o, "ObjOn", true, function(d)
             addToggle(d, "ObjUnlimDist", "Без лимита дальности", { "Objects", "UnlimitedDistance" },
-                "Показывает найденные объекты на любом расстоянии без обрезки по дистанции.")
+                "Показывает найденные объекты на любом расстоянии без обрезки по дистанции.",
+                function() Obj.last = 0 end)
             withDep(d, "ObjUnlimDist", false, function(sd)
                 addSlider(sd, "ObjDist", "Макс. дистанция", { "Objects", "MaxDistance" }, 50, 50000, 0,
                     "Максимальное расстояние до подсвечиваемых объектов в стадах.")
@@ -31568,6 +32096,19 @@ do
         addToggle(d, "GrindReturnAfterTP", "Возвращаться обратно после TP", { "Grind", "ReturnAfterTP" },
             "После сбора всех доступных вещей возвращает персонажа на исходную позицию (или на сохранённую точку фарма).")
     end)
+    addDropdown(gp, "GrindPickupScope", "Что подбирать (Область)", { "Grind", "PickupScope" },
+        { "Все подходящие (Радиус)", "На которые смотрю (Прицел / Курсор)", "Сначала под прицелом, затем остальные" },
+        "Позволяет подбирать либо все вещи в радиусе, либо только конкретный объект, на который вы смотрите / навели курсор.")
+    gp:AddLabel("Подбор взглядом (1 нажатие)"):AddKeyPicker("KeyLookPickup", {
+        Default = "None", Mode = "Toggle", NoUI = false, Text = "Подбор по взгляду",
+    })
+    regSearch("Подбор взглядом (KeyLookPickup)", "Клавиша мгновенного подбора объекта, на который смотрите")
+    addToggle(gp, "GrindLookHighlight", "Подсвечивать цель под взглядом", { "Grind", "PickupLookHighlight" },
+        "Подсвечивает объект под прицелом/курсором и показывает подсказку [Взгляд].")
+    addToggle(gp, "GrindLookAny", "Подбирать любой объект под взглядом", { "Grind", "PickupLookAny" },
+        "Разрешает в режиме взгляда поднимать или активировать любой предмет/модель под прицелом (кроме стен, игроков и техники).")
+    addSlider(gp, "GrindLookFOV", "Радиус прицела взгляда (px)", { "Grind", "PickupLookFOV" }, 25, 400, 0,
+        "Допуск в пикселях вокруг прицела/курсора для удобного захвата мелкого лута.")
     addToggle(gp, "GrindPickupESP", "Показывать найденный лут (ESP)", { "Grind", "PickupShowESP" },
         "Отображает на экране до 15 ближайших найденных вещей с дистанцией (работает даже без включённого автоподбора).")
     withDep(gp, "GrindPickupESP", true, function(ed)
@@ -32545,6 +33086,7 @@ if SaveManager then pcall(function()
 end) end
 do
     local p = cfg()
+    if p.ESP.UnlimitedDistance == nil then p.ESP.UnlimitedDistance = false end
     if p.ESP.BoxType == "Bracket" then p.ESP.BoxType = "3D Corner" end
     local satMap = {
         ["Cyber Drone"] = "Star", Shard = "Star", Seraph = "Sakura", Crystal = "Lotus",
@@ -32801,6 +33343,10 @@ do
     if pg.ReturnToFarmSpot == nil then pg.ReturnToFarmSpot = false end
     if pg.AutoPickupEnabled == nil then pg.AutoPickupEnabled = false end
     if not pg.PickupMode or pg.PickupMode == "" then pg.PickupMode = "Гибрид (Сначала без TP, потом TP)" end
+    if not pg.PickupScope or pg.PickupScope == "" then pg.PickupScope = "Все подходящие (Радиус)" end
+    if type(pg.PickupLookFOV) ~= "number" or pg.PickupLookFOV < 25 then pg.PickupLookFOV = 110 end
+    if pg.PickupLookAny == nil then pg.PickupLookAny = true end
+    if pg.PickupLookHighlight == nil then pg.PickupLookHighlight = true end
     if pg.PickupBring == nil then pg.PickupBring = false end
     if pg.PickupShowESP == nil then pg.PickupShowESP = false end
     if pg.PickupShowESPTracer == nil then pg.PickupShowESPTracer = false end
@@ -33173,6 +33719,8 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local g = cfg().Grind
         g.AutoPickupEnabled = not g.AutoPickupEnabled
         safeSet("GrindPickupOn", g.AutoPickupEnabled)
+    elseif matchesBind(input, "KeyLookPickup", "None") then
+        Grind.pickupLookOnce()
     elseif matchesBind(input, "KeyAutoClick", "None") then
         local g = cfg().Grind
         g.AutoClickEnabled = not g.AutoClickEnabled
