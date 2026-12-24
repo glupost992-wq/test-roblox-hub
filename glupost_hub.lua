@@ -520,6 +520,22 @@ local Profile = {
         Color = Color3.fromRGB(255, 195, 75),
         OccupiedColor = Color3.fromRGB(255, 95, 95),
     },
+    Grind = {
+        TimeSkipEnabled = false,
+        InstantPrompts = true,
+        SkipClientTimers = true,
+        SkipAnimations = true,
+        AutoClickSkip = false,
+        AutoOpenPrompts = false,
+        AutoPickupEnabled = false,
+        PickupMode = "Гибрид (Сначала без TP, потом TP)",
+        PickupFilter = "",
+        PickupToolsOnly = false,
+        PickupRadius = 350,
+        PickupUnlimited = false,
+        PickupTPDelay = 0.16,
+        ReturnAfterTP = true,
+    },
     SelfChams = {
         Enabled = false, Style = "Liquid Glass", FillTransparency = 0.58,
         OutlineTransparency = 0.22, Reflectance = 0.35, AnimationSpeed = 0.9,
@@ -9312,6 +9328,748 @@ local VehSys = (function()
         end,
         resolveAssembly = resolveAssembly,
         update = update,
+        destroy = destroy,
+    }
+end)()
+
+local Grind = (function()
+    local BAD_PARENTS = {
+        shop = true, dealership = true, showroom = true, lobby = true,
+        display = true, preview = true, previews = true, template = true,
+        templates = true, storage = true, debris = true, ignore = true,
+        rayignore = true, effects = true, ui = true, cutscene = true,
+        cutscenes = true, viewmodels = true, lighting = true,
+    }
+    local ITEM_FOLDER_WORDS = {
+        "drop", "loot", "item", "pickup", "coin", "gem", "orb", "collect",
+        "reward", "gift", "egg", "crate", "chest", "candy", "star", "cash",
+        "money", "resource", "ore", "fruit", "herb", "mushroom", "berry",
+        "scrap", "ammo", "medkit", "potion", "relic", "shard", "crystal",
+        "ticket", "token", "key", "artifact", "tool", "gear", "supply",
+    }
+    local BAD_ITEM_WORDS = {
+        "kill", "lava", "acid", "spike", "void", "trap", "laser", "damage",
+        "hurt", "burn", "poison", "death", "dead", "portal", "teleport",
+        "spawn", "conveyor", "hazard", "danger", "obstruct", "wall", "floor",
+        "ground", "baseplate", "road", "bridge", "roof", "water",
+    }
+    local PICKUP_PROMPT_WORDS = {
+        "pick", "take", "grab", "collect", "loot", "claim", "harvest",
+        "gather", "steal", "equip", "open", "search", "взять", "подобрать",
+        "собрать", "забрать", "лут", "открыть", "обыскать",
+    }
+    local SKIP_OPEN_PROMPT_WORDS = {
+        "hatch", "egg", "open", "claim", "collect", "harvest", "skip",
+        "вылуп", "яйц", "открыт", "забрат", "собрат", "пропуст",
+    }
+    local FORBIDDEN_ACTION_WORDS = {
+        "buy", "purchase", "robux", "r$", "shop", "store", "gamepass", "pass",
+        "sell", "delete", "discard", "trash", "trade", "drive", "enter", "sit",
+        "ride", "pilot", "reset", "leave", "quit", "logout", "купить", "магазин",
+        "продать", "удалить", "обмен", "сесть", "водить", "выйти", "сброс",
+    }
+    local TIMER_NAME_WORDS = {
+        "hatchtime", "hatchtimer", "eggtimer", "opentime", "opendelay",
+        "cooldown", "cooldowntime", "remaintime", "remainingtime", "waittime",
+        "waitdelay", "hatchdelay", "spintime", "rolltime", "timeleft",
+        "claimtime", "rewtime", "crafttime", "brewtime", "growtime",
+        "respawntime", "unboxtime", "timer", "hatchcd", "eggcd",
+    }
+    local TIMER_BAD_WORDS = {
+        "health", "hp", "maxhealth", "damage", "dmg", "walkspeed", "jumppower",
+        "fov", "money", "cash", "coin", "gem", "price", "cost", "level", "lvl",
+        "xp", "exp", "count", "amount", "volume", "size", "clocktime", "daytime",
+        "timeofday", "lifetime", "gravity", "sensitivity",
+    }
+    local ANIM_SKIP_WORDS = {
+        "hatch", "egg", "open", "spin", "roll", "unbox", "crate", "reward", "shake",
+    }
+    local GUI_CONTEXT_WORDS = {
+        "egg", "hatch", "pet", "crate", "box", "chest", "unbox", "spin", "roll",
+        "reward", "daily", "claim", "gift", "open", "timer", "cooldown", "craft",
+        "яйц", "вылуп", "наград", "кейс", "сундук", "открыт",
+    }
+    local GUI_BTN_WORDS = {
+        "skip", "claim", "collect", "continue", "done", "finish", "open", "ok",
+        "пропуст", "забрат", "собрат", "дальше", "готово", "открыт",
+    }
+
+    local promptSet = setmetatable({}, { __mode = "k" })
+    local origHold = setmetatable({}, { __mode = "k" })
+    local timerValSet = setmetatable({}, { __mode = "k" })
+    local origTimerVals = setmetatable({}, { __mode = "k" })
+    local timerAttrObjs = setmetatable({}, { __mode = "k" })
+    local itemSet = setmetatable({}, { __mode = "k" })
+    local badItems = setmetatable({}, { __mode = "k" })
+    local remoteTried = setmetatable({}, { __mode = "k" })
+    local btnCooldown = setmetatable({}, { __mode = "k" })
+    local promptCooldown = setmetatable({}, { __mode = "k" })
+    local cands = {}
+
+    local seededPrompts, seededTimers, seededItems = false, false, false
+    local lastTimerTick, lastAnimTick, lastGuiTick, lastPromptTick, lastPickupTick = 0, 0, 0, 0, 0
+    local cachedFilterRaw = nil
+    local cachedInc, cachedExc = {}, {}
+    local savedReturnCF = nil
+    local returnPending = false
+
+    local function hasAny(str, list)
+        if not str or str == "" then return false end
+        for i = 1, #list do
+            if string.find(str, list[i], 1, true) then return true end
+        end
+        return false
+    end
+
+    local function hasBadAncestor(inst)
+        local p = inst and inst.Parent
+        for _ = 1, 5 do
+            if not p or p == workspace then return false end
+            if BAD_PARENTS[string.lower(p.Name)] then return true end
+            p = p.Parent
+        end
+        return false
+    end
+
+    local function isPlayerDescendant(inst)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            local ch = plr.Character
+            if ch and (inst == ch or inst:IsDescendantOf(ch)) then return true end
+        end
+        return false
+    end
+
+    local function isTimerName(name)
+        if type(name) ~= "string" or name == "" then return false end
+        local ln = string.lower(name)
+        if hasAny(ln, TIMER_BAD_WORDS) then return false end
+        return hasAny(ln, TIMER_NAME_WORDS)
+    end
+
+    local function getExecFn(name)
+        local g = getgenv_()
+        local fn = g and g[name]
+        if type(fn) == "function" then return fn end
+        return nil
+    end
+
+    local function syncFilter(raw)
+        if raw == cachedFilterRaw then return cachedInc, cachedExc end
+        cachedFilterRaw = raw
+        tclear(cachedInc); tclear(cachedExc)
+        for token in string.gmatch(string.lower(raw or ""), "[^,;]+") do
+            local t = token:match("^%s*(.-)%s*$")
+            if t and t ~= "" then
+                local first = t:sub(1, 1)
+                if (first == "-" or first == "!") and #t > 1 then
+                    local ex = t:sub(2):match("^%s*(.-)%s*$")
+                    if ex and ex ~= "" then cachedExc[#cachedExc + 1] = ex end
+                elseif first ~= "-" and first ~= "!" then
+                    cachedInc[#cachedInc + 1] = t
+                end
+            end
+        end
+        return cachedInc, cachedExc
+    end
+
+    local function matchesFilter(str, inc, exc)
+        if #inc > 0 then
+            local ok = false
+            for i = 1, #inc do
+                if string.find(str, inc[i], 1, true) then ok = true break end
+            end
+            if not ok then return false end
+        end
+        for i = 1, #exc do
+            if string.find(str, exc[i], 1, true) then return false end
+        end
+        return true
+    end
+
+    local function resolveItemTarget(inst)
+        if not inst or not inst.Parent then return nil, nil, nil end
+        if inst:IsA("Tool") then
+            local h = inst:FindFirstChild("Handle")
+            if h and h:IsA("BasePart") then return inst, h, "Tool" end
+            local bp = inst:FindFirstChildWhichIsA("BasePart", true)
+            if bp then return inst, bp, "Tool" end
+            return nil, nil, nil
+        elseif inst:IsA("ProximityPrompt") then
+            local p = inst.Parent
+            local bp = (p:IsA("BasePart") and p) or (p:IsA("Attachment") and p.Parent and p.Parent:IsA("BasePart") and p.Parent) or (p:IsA("Model") and (p.PrimaryPart or p:FindFirstChildWhichIsA("BasePart", true)))
+            if bp then return inst, bp, "Prompt" end
+        elseif inst:IsA("ClickDetector") then
+            local p = inst.Parent
+            local bp = (p:IsA("BasePart") and p) or (p:IsA("Model") and (p.PrimaryPart or p:FindFirstChildWhichIsA("BasePart", true)))
+            if bp then return inst, bp, "Click" end
+        elseif inst:IsA("TouchTransmitter") then
+            local p = inst.Parent
+            if p and p:IsA("BasePart") then return inst, p, "Touch" end
+        elseif inst:IsA("BasePart") then
+            return inst, inst, "Part"
+        elseif inst:IsA("Model") then
+            local bp = inst.PrimaryPart or inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart", true)
+            if bp then return inst, bp, "Model" end
+        end
+        return nil, nil, nil
+    end
+
+    local function isPickableCandidate(inst, inc, exc, toolsOnly)
+        if not inst or not inst.Parent or not inst:IsDescendantOf(workspace) then return false end
+        local cam = workspace.CurrentCamera
+        if cam and (inst == cam or inst:IsDescendantOf(cam)) then return false end
+        if hasBadAncestor(inst) or isPlayerDescendant(inst) then return false end
+
+        local isTool = inst:IsA("Tool")
+        if toolsOnly and not isTool then return false end
+
+        local nameLower = string.lower(inst.Name)
+        local pNameLower = inst.Parent and string.lower(inst.Parent.Name) or ""
+        local gpNameLower = (inst.Parent and inst.Parent.Parent and inst.Parent.Parent ~= workspace) and string.lower(inst.Parent.Parent.Name) or ""
+        local hasUserFilter = (#inc > 0 or #exc > 0)
+
+        if isTool then
+            if hasUserFilter and not matchesFilter(nameLower, inc, exc) then return false end
+            return true
+        end
+
+        if inst:IsA("ProximityPrompt") then
+            if not inst.Enabled then return false end
+            local txt = string.lower((inst.ActionText or "") .. " " .. (inst.ObjectText or "") .. " " .. pNameLower)
+            if hasAny(txt, FORBIDDEN_ACTION_WORDS) then return false end
+            if hasUserFilter then return matchesFilter(txt, inc, exc) end
+            return hasAny(txt, PICKUP_PROMPT_WORDS) or hasAny(pNameLower, ITEM_FOLDER_WORDS)
+        end
+
+        if inst:IsA("ClickDetector") then
+            local full = string.lower(inst.Name .. " " .. pNameLower .. " " .. gpNameLower)
+            if hasAny(full, FORBIDDEN_ACTION_WORDS) or hasAny(full, BAD_ITEM_WORDS) then return false end
+            if hasUserFilter then return matchesFilter(full, inc, exc) end
+            return hasAny(pNameLower, ITEM_FOLDER_WORDS) or hasAny(gpNameLower, ITEM_FOLDER_WORDS)
+        end
+
+        if inst:IsA("TouchTransmitter") then
+            local bp = inst.Parent
+            if not bp or not bp:IsA("BasePart") then return false end
+            if bp:IsA("VehicleSeat") or bp:IsA("Seat") then return false end
+            local sz = bp.Size
+            if max(sz.X, sz.Y, sz.Z) > 18 and not hasUserFilter then return false end
+            local full = string.lower(bp.Name .. " " .. (bp.Parent and bp.Parent.Name or ""))
+            if hasAny(full, BAD_ITEM_WORDS) or hasAny(full, FORBIDDEN_ACTION_WORDS) then return false end
+            if bp:FindFirstAncestorOfClass("Tool") then return false end
+            if hasUserFilter then return matchesFilter(full, inc, exc) end
+            return hasAny(full, ITEM_FOLDER_WORDS)
+        end
+
+        if (inst:IsA("BasePart") or inst:IsA("Model")) and hasUserFilter then
+            if inst:IsA("VehicleSeat") or inst:IsA("Seat") then return false end
+            local full = string.lower(inst.Name .. " " .. pNameLower)
+            if hasAny(full, BAD_ITEM_WORDS) then return false end
+            return matchesFilter(full, inc, exc)
+        end
+        return false
+    end
+
+    local function trackDescendant(inst)
+        if not inst or not inst.Parent then return end
+        if inst:IsA("ProximityPrompt") then
+            promptSet[inst] = true
+            itemSet[inst] = true
+        elseif inst:IsA("Tool") or inst:IsA("ClickDetector") or inst:IsA("TouchTransmitter") then
+            itemSet[inst] = true
+        elseif (inst:IsA("NumberValue") or inst:IsA("IntValue")) and isTimerName(inst.Name) then
+            timerValSet[inst] = true
+        end
+        if seededTimers and (inst:IsA("Instance")) then
+            local ok, attrs = pcall(inst.GetAttributes, inst)
+            if ok and type(attrs) == "table" then
+                for k, v in pairs(attrs) do
+                    if type(v) == "number" and isTimerName(k) then
+                        timerAttrObjs[inst] = true
+                        break
+                    end
+                end
+            end
+        end
+    end
+
+    local function untrackDescendant(inst)
+        if not inst then return end
+        promptSet[inst] = nil
+        itemSet[inst] = nil
+        timerValSet[inst] = nil
+        timerAttrObjs[inst] = nil
+    end
+
+    local function ensurePool(needTimers, needItems, needPrompts)
+        if not Conns.grindAdd then
+            Conns.grindAdd = workspace.DescendantAdded:Connect(trackDescendant)
+        end
+        if not Conns.grindRem then
+            Conns.grindRem = workspace.DescendantRemoving:Connect(untrackDescendant)
+        end
+        local needSeed = (needPrompts and not seededPrompts) or (needTimers and not seededTimers) or (needItems and not seededItems)
+        if not needSeed then return end
+        if needPrompts then seededPrompts = true end
+        if needTimers then seededTimers = true end
+        if needItems then seededItems = true end
+        for _, inst in ipairs(workspace:GetDescendants()) do
+            if inst:IsA("ProximityPrompt") then
+                promptSet[inst] = true
+                itemSet[inst] = true
+            elseif inst:IsA("Tool") or inst:IsA("ClickDetector") or inst:IsA("TouchTransmitter") then
+                itemSet[inst] = true
+            elseif needTimers and (inst:IsA("NumberValue") or inst:IsA("IntValue")) and isTimerName(inst.Name) then
+                timerValSet[inst] = true
+            end
+        end
+        if needTimers and LP then
+            for _, inst in ipairs(LP:GetDescendants()) do
+                if (inst:IsA("NumberValue") or inst:IsA("IntValue")) and isTimerName(inst.Name) then
+                    timerValSet[inst] = true
+                end
+            end
+            timerAttrObjs[LP] = true
+        end
+    end
+
+    local function restorePrompts()
+        for p, orig in pairs(origHold) do
+            if p and p.Parent then
+                pcall(function() p.HoldDuration = orig end)
+            end
+            origHold[p] = nil
+        end
+    end
+
+    local function restoreTimers()
+        for obj, orig in pairs(origTimerVals) do
+            if obj and obj.Parent then
+                pcall(function() obj.Value = orig end)
+            end
+            origTimerVals[obj] = nil
+        end
+    end
+
+    local function skipTimersOnce()
+        local changed = 0
+        for valObj in pairs(timerValSet) do
+            if not (valObj and valObj.Parent) then
+                timerValSet[valObj] = nil
+            else
+                local v = valObj.Value
+                if type(v) == "number" and v > 0 and v <= 86400 then
+                    if origTimerVals[valObj] == nil then origTimerVals[valObj] = v end
+                    if pcall(function() valObj.Value = 0 end) then changed += 1 end
+                end
+            end
+        end
+        for obj in pairs(timerAttrObjs) do
+            if not (obj and obj.Parent) then
+                timerAttrObjs[obj] = nil
+            else
+                local ok, attrs = pcall(obj.GetAttributes, obj)
+                if ok and type(attrs) == "table" then
+                    for k, v in pairs(attrs) do
+                        if type(v) == "number" and v > 0 and v <= 86400 and isTimerName(k) then
+                            pcall(obj.SetAttribute, obj, k, 0)
+                            changed += 1
+                        end
+                    end
+                end
+            end
+        end
+        return changed
+    end
+
+    local function speedUpAnims()
+        local myCh = LP and LP.Character
+        if myCh then
+            local hum = myCh:FindFirstChildOfClass("Humanoid")
+            local an = hum and hum:FindFirstChildOfClass("Animator")
+            if an then
+                local ok, tracks = pcall(an.GetPlayingAnimationTracks, an)
+                if ok and type(tracks) == "table" then
+                    for _, tr in ipairs(tracks) do
+                        local nm = string.lower(tr.Name or (tr.Animation and tr.Animation.Name) or "")
+                        if hasAny(nm, ANIM_SKIP_WORDS) then
+                            pcall(tr.AdjustSpeed, tr, 10)
+                        end
+                    end
+                end
+            end
+        end
+        local cam = workspace.CurrentCamera
+        if cam then
+            for _, an in ipairs(cam:GetDescendants()) do
+                if an:IsA("Animator") then
+                    local ok, tracks = pcall(an.GetPlayingAnimationTracks, an)
+                    if ok and type(tracks) == "table" then
+                        for _, tr in ipairs(tracks) do
+                            pcall(tr.AdjustSpeed, tr, 10)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function clickGuiSkipButtons(now)
+        if not LP then return end
+        local pg = LP:FindFirstChildOfClass("PlayerGui")
+        if not pg then return end
+        local fireSig = getExecFn("firesignal")
+        local getConns = getExecFn("getconnections")
+        if not fireSig and not getConns then return end
+
+        for _, obj in ipairs(pg:GetDescendants()) do
+            if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and obj.Visible then
+                local lastC = btnCooldown[obj]
+                if not (lastC and (now - lastC) < 1.1) then
+                    local btnTxt = string.lower((obj:IsA("TextButton") and obj.Text or "") .. " " .. obj.Name)
+                    if hasAny(btnTxt, GUI_BTN_WORDS) and not hasAny(btnTxt, FORBIDDEN_ACTION_WORDS) then
+                        local ctx = false
+                        local p = obj.Parent
+                        for _ = 1, 5 do
+                            if not p or p == pg then break end
+                            local pn = string.lower(p.Name)
+                            if hasAny(pn, FORBIDDEN_ACTION_WORDS) then ctx = false break end
+                            if hasAny(pn, GUI_CONTEXT_WORDS) then ctx = true end
+                            p = p.Parent
+                        end
+                        if ctx then
+                            btnCooldown[obj] = now
+                            if fireSig then
+                                pcall(fireSig, obj.Activated)
+                                pcall(fireSig, obj.MouseButton1Click)
+                            elseif getConns then
+                                local okA, ca = pcall(getConns, obj.Activated)
+                                if okA and type(ca) == "table" then
+                                    for _, cn in ipairs(ca) do pcall(cn.Fire, cn) end
+                                end
+                                local okM, cm = pcall(getConns, obj.MouseButton1Click)
+                                if okM and type(cm) == "table" then
+                                    for _, cn in ipairs(cm) do pcall(cn.Fire, cn) end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function interactItem(rawInst, part, kind, hrp, hum)
+        local fti = getExecFn("firetouchinterest")
+        local fpp = getExecFn("fireproximityprompt")
+        local fcd = getExecFn("fireclickdetector")
+        local did = false
+
+        if kind == "Tool" then
+            if fti and part and hrp then
+                pcall(fti, hrp, part, 0)
+                task.delay(0.04, function()
+                    if not isUnloaded and hrp and hrp.Parent and part and part.Parent then
+                        pcall(fti, hrp, part, 1)
+                    end
+                end)
+                did = true
+            end
+            if rawInst and rawInst.Parent and rawInst:IsDescendantOf(workspace) and hum then
+                local pp = rawInst:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if pp and fpp then pcall(fpp, pp); did = true end
+                local cd = rawInst:FindFirstChildWhichIsA("ClickDetector", true)
+                if cd and fcd then pcall(fcd, cd); did = true end
+            end
+        elseif kind == "Touch" then
+            if fti and part and hrp then
+                pcall(fti, hrp, part, 0)
+                task.delay(0.04, function()
+                    if not isUnloaded and hrp and hrp.Parent and part and part.Parent then
+                        pcall(fti, hrp, part, 1)
+                    end
+                end)
+                did = true
+            end
+        elseif kind == "Prompt" then
+            if fpp and rawInst and rawInst.Parent and rawInst.Enabled then
+                if rawInst.HoldDuration > 0 then
+                    if origHold[rawInst] == nil then origHold[rawInst] = rawInst.HoldDuration end
+                    pcall(function() rawInst.HoldDuration = 0 end)
+                end
+                pcall(fpp, rawInst)
+                did = true
+            end
+        elseif kind == "Click" then
+            if fcd and rawInst and rawInst.Parent then
+                pcall(fcd, rawInst)
+                did = true
+            end
+        else
+            if part and fti and hrp then
+                pcall(fti, hrp, part, 0)
+                task.delay(0.04, function()
+                    if not isUnloaded and hrp and hrp.Parent and part and part.Parent then
+                        pcall(fti, hrp, part, 1)
+                    end
+                end)
+                did = true
+            end
+            local parent = (rawInst and rawInst.Parent and rawInst) or part
+            if parent then
+                local pp = parent:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if pp and fpp then pcall(fpp, pp); did = true end
+                local cd = parent:FindFirstChildWhichIsA("ClickDetector", true)
+                if cd and fcd then pcall(fcd, cd); did = true end
+            end
+        end
+        return did
+    end
+
+    local function collectCandidates(hrp, G)
+        ensurePool(false, true, false)
+        local inc, exc = syncFilter(G.PickupFilter)
+        local maxDist = G.PickupUnlimited and math.huge or clamp(tonumber(G.PickupRadius) or 350, 15, 25000)
+        local toolsOnly = G.PickupToolsOnly == true
+        local myPos = hrp.Position
+        local now = clock()
+        tclear(cands)
+        local seenPart = {}
+
+        local function push(inst)
+            if not isPickableCandidate(inst, inc, exc, toolsOnly) then return end
+            local badUntil = badItems[inst]
+            if badUntil and now < badUntil then return end
+            local raw, part, kind = resolveItemTarget(inst)
+            if not (raw and part and part.Parent) or seenPart[part] then return end
+            local d = (part.Position - myPos).Magnitude
+            if d <= maxDist then
+                seenPart[part] = true
+                cands[#cands + 1] = { raw = raw, part = part, kind = kind, dist = d }
+            end
+        end
+
+        for inst in pairs(itemSet) do
+            if not (inst and inst.Parent and inst:IsDescendantOf(workspace)) then
+                itemSet[inst] = nil
+            else
+                push(inst)
+            end
+        end
+        -- Also scan workspace children directly when a custom user filter matches generic Parts/Models
+        if #inc > 0 and not toolsOnly then
+            for _, ch in ipairs(workspace:GetChildren()) do
+                if (ch:IsA("BasePart") or ch:IsA("Model")) and not seenPart[ch] then
+                    push(ch)
+                end
+            end
+        end
+
+        table.sort(cands, function(a, b) return a.dist < b.dist end)
+        return cands
+    end
+
+    local function pickupOnce(allowTP)
+        local myCh = LP and LP.Character
+        local hum = myCh and myCh:FindFirstChildOfClass("Humanoid")
+        local hrp = myCh and getRootPart(myCh)
+        if not (hrp and hum and hum.Health > 0) then return 0 end
+        local G = cfg().Grind
+        local list = collectCandidates(hrp, G)
+        local count = 0
+        for i = 1, min(#list, 20) do
+            local it = list[i]
+            if it.raw and it.raw.Parent and it.part and it.part.Parent then
+                if allowTP and it.dist > 10 then
+                    hrp.AssemblyLinearVelocity = ZERO_VEC
+                    hrp.CFrame = cfNew(it.part.Position + v3(0, 2.5, 0))
+                end
+                if interactItem(it.raw, it.part, it.kind, hrp, hum) then
+                    count += 1
+                end
+            end
+        end
+        return count
+    end
+
+    local function tpToNearest()
+        local myCh = LP and LP.Character
+        local hum = myCh and myCh:FindFirstChildOfClass("Humanoid")
+        local hrp = myCh and getRootPart(myCh)
+        if not (hrp and hum and hum.Health > 0) then return false end
+        local list = collectCandidates(hrp, cfg().Grind)
+        local it = list[1]
+        if not (it and it.part and it.part.Parent) then return false end
+        hrp.AssemblyLinearVelocity = ZERO_VEC
+        hrp.CFrame = cfNew(it.part.Position + v3(0, 2.8, 0))
+        interactItem(it.raw, it.part, it.kind, hrp, hum)
+        return true
+    end
+
+    local function update()
+        local G = cfg().Grind
+        if not G then return end
+        local tsOn = G.TimeSkipEnabled == true
+        local pkOn = G.AutoPickupEnabled == true
+
+        if not tsOn then
+            if next(origHold) ~= nil then restorePrompts() end
+            if next(origTimerVals) ~= nil then restoreTimers() end
+        end
+        if not pkOn and returnPending then
+            returnPending = false
+            savedReturnCF = nil
+        end
+        if not tsOn and not pkOn then return end
+
+        local now = clock()
+        ensurePool(tsOn and G.SkipClientTimers, pkOn, tsOn and (G.InstantPrompts or G.AutoOpenPrompts))
+
+        if tsOn then
+            if G.InstantPrompts then
+                for p in pairs(promptSet) do
+                    if not (p and p.Parent) then
+                        promptSet[p] = nil
+                    elseif p.HoldDuration > 0 then
+                        if origHold[p] == nil then origHold[p] = p.HoldDuration end
+                        pcall(function() p.HoldDuration = 0 end)
+                    end
+                end
+            elseif next(origHold) ~= nil then
+                restorePrompts()
+            end
+
+            if G.SkipClientTimers and (now - lastTimerTick) >= 1.1 then
+                lastTimerTick = now
+                skipTimersOnce()
+            end
+
+            if G.SkipAnimations and (now - lastAnimTick) >= 0.25 then
+                lastAnimTick = now
+                speedUpAnims()
+            end
+
+            if G.AutoClickSkip and (now - lastGuiTick) >= 0.45 then
+                lastGuiTick = now
+                clickGuiSkipButtons(now)
+            end
+
+            if G.AutoOpenPrompts and (now - lastPromptTick) >= 0.35 then
+                lastPromptTick = now
+                local fpp = getExecFn("fireproximityprompt")
+                local myCh = LP and LP.Character
+                local hrp = myCh and getRootPart(myCh)
+                if fpp and hrp then
+                    local myPos = hrp.Position
+                    for p in pairs(promptSet) do
+                        if p and p.Parent and p.Enabled then
+                            local lastP = promptCooldown[p]
+                            if not (lastP and (now - lastP) < 0.7) then
+                                local txt = string.lower((p.ActionText or "") .. " " .. (p.ObjectText or ""))
+                                if hasAny(txt, SKIP_OPEN_PROMPT_WORDS) and not hasAny(txt, FORBIDDEN_ACTION_WORDS) then
+                                    local par = p.Parent
+                                    local bp = (par:IsA("BasePart") and par) or (par:IsA("Attachment") and par.Parent and par.Parent:IsA("BasePart") and par.Parent) or nil
+                                    local maxD = max(12, (p.MaxActivationDistance or 10) + 4)
+                                    if bp and (bp.Position - myPos).Magnitude <= maxD then
+                                        promptCooldown[p] = now
+                                        pcall(fpp, p)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if pkOn then
+            local mode = G.PickupMode or "Гибрид (Сначала без TP, потом TP)"
+            local delay = clamp(tonumber(G.PickupTPDelay) or 0.16, 0.06, 1.0)
+            if (now - lastPickupTick) < delay then return end
+            lastPickupTick = now
+
+            local myCh = LP and LP.Character
+            local hum = myCh and myCh:FindFirstChildOfClass("Humanoid")
+            local hrp = myCh and getRootPart(myCh)
+            if not (hrp and hum and hum.Health > 0) then return end
+
+            local list = collectCandidates(hrp, G)
+            local it = list[1]
+            if not it then
+                if returnPending and G.ReturnAfterTP and savedReturnCF then
+                    hrp.AssemblyLinearVelocity = ZERO_VEC
+                    hrp.CFrame = savedReturnCF
+                end
+                returnPending = false
+                savedReturnCF = nil
+                return
+            end
+
+            if mode == "Авто (Touch / Prompt / Click)" then
+                for i = 1, min(#list, 6) do
+                    local c = list[i]
+                    interactItem(c.raw, c.part, c.kind, hrp, hum)
+                    badItems[c.raw] = now + 0.35
+                end
+            elseif mode == "TP к вещи и подбор" then
+                if not savedReturnCF then
+                    savedReturnCF = hrp.CFrame
+                    returnPending = true
+                end
+                hrp.AssemblyLinearVelocity = ZERO_VEC
+                hrp.CFrame = cfNew(it.part.Position + v3(0, 2.5, 0))
+                interactItem(it.raw, it.part, it.kind, hrp, hum)
+                local tries = (remoteTried[it.raw] or 0) + 1
+                remoteTried[it.raw] = tries
+                if tries >= 4 then
+                    badItems[it.raw] = now + 6.0
+                    remoteTried[it.raw] = 0
+                end
+            else
+                -- Hybrid: remote first; if item persists, TP and pick it up
+                local rt = remoteTried[it.raw] or 0
+                if rt < 2 then
+                    interactItem(it.raw, it.part, it.kind, hrp, hum)
+                    remoteTried[it.raw] = rt + 1
+                else
+                    if not savedReturnCF then
+                        savedReturnCF = hrp.CFrame
+                        returnPending = true
+                    end
+                    hrp.AssemblyLinearVelocity = ZERO_VEC
+                    hrp.CFrame = cfNew(it.part.Position + v3(0, 2.5, 0))
+                    interactItem(it.raw, it.part, it.kind, hrp, hum)
+                    remoteTried[it.raw] = rt + 1
+                    if rt >= 5 then
+                        badItems[it.raw] = now + 6.0
+                        remoteTried[it.raw] = 0
+                    end
+                end
+            end
+        end
+    end
+
+    local function forceRescan()
+        seededPrompts, seededTimers, seededItems = false, false, false
+        ensurePool(true, true, true)
+    end
+
+    local function destroy()
+        restorePrompts()
+        restoreTimers()
+        if Conns.grindAdd then safeDestroy(Conns.grindAdd); Conns.grindAdd = nil end
+        if Conns.grindRem then safeDestroy(Conns.grindRem); Conns.grindRem = nil end
+        tclear(cands)
+        seededPrompts, seededTimers, seededItems = false, false, false
+        savedReturnCF, returnPending = nil, false
+    end
+
+    return {
+        update = update,
+        skipTimersOnce = skipTimersOnce,
+        pickupOnce = pickupOnce,
+        tpToNearest = tpToNearest,
+        forceRescan = forceRescan,
         destroy = destroy,
     }
 end)()
@@ -29218,6 +29976,85 @@ do
         addSlider(sd, "MovVehRadius", "Радиус поиска (стады)", { "Movement", "VehSearchRadius" }, 25, 2500, 0,
             "Максимальное расстояние поиска ближайшего свободного транспорта.")
     end)
+
+    CUR_GROUP = "Гринд: Скип времени (Универсал)"
+    local gt = Tabs.Movement:AddRightGroupbox("Гринд: Скип времени (Универсал)")
+    addToggle(gt, "GrindTimeSkipOn", "Авто-скип времени (Клиент)", { "Grind", "TimeSkipEnabled" },
+        "Универсально ускоряет клиентские таймеры, промпты, анимации вылупления яиц и кнопки пропуска (серверные таймеры на стороне сервера обойти нельзя).")
+    gt:AddLabel("Клавиша скипа времени"):AddKeyPicker("KeyTimeSkip", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Time Skip",
+    })
+    withDep(gt, "GrindTimeSkipOn", true, function(d)
+        addToggle(d, "GrindInstantPrompt", "Мгновенные промпты (Hold = 0)", { "Grind", "InstantPrompts" },
+            "Обнуляет длительность удержания (HoldDuration) у всех ProximityPrompt для мгновенного открытия и сбора.")
+        addToggle(d, "GrindSkipTimers", "Сброс локальных таймеров / КД", { "Grind", "SkipClientTimers" },
+            "Обнуляет клиентские NumberValue/IntValue и атрибуты таймеров/кулдаунов (egg/hatch/cooldown/timer и т.д.).")
+        addToggle(d, "GrindSkipAnims", "Ускорение анимаций вылупления", { "Grind", "SkipAnimations" },
+            "Ускоряет анимации открытия яиц, кейсов, рулеток и наград в x10.")
+        addToggle(d, "GrindAutoClickSkip", "Авто-клик Skip / Claim в GUI", { "Grind", "AutoClickSkip" },
+            "Автоматически нажимает кнопки Skip / Claim / Open / OK внутри окон яиц и наград (игнорируя покупки за Robux/магазин).")
+        addToggle(d, "GrindAutoOpenP", "Авто-активация промптов (яйца/лут)", { "Grind", "AutoOpenPrompts" },
+            "Автоматически активирует ближайшие промпты открытия яиц, сундуков и сбора наград (кроме покупок).")
+        d:AddButton({
+            Text = "Скипнуть таймеры сейчас",
+            Tooltip = "Разово обнуляет найденные клиентские таймеры и кулдауны.",
+            Func = function()
+                local n = Grind.skipTimersOnce()
+                pcall(function() Library:Notify({ Title = "Time Skip", Description = "Сброшено таймеров: " .. tostring(n), Time = 2.5 }) end)
+            end,
+        })
+    end)
+    regSearch("Гринд / Авто-скип времени / Вылупление яиц / Instant Prompts", "Ускорение клиентских таймеров, анимаций и промптов")
+
+    CUR_GROUP = "Гринд: Автоподбор и TP к луту"
+    local gp = Tabs.Movement:AddRightGroupbox("Гринд: Автоподбор и TP к луту")
+    addToggle(gp, "GrindPickupOn", "Автоподбор вещей / лута", { "Grind", "AutoPickupEnabled" },
+        "Находит любые дропнутые Tool, предметы с Touch/Prompt/ClickDetector и собирает их в инвентарь или телепортирует к ним.")
+    gp:AddLabel("Клавиша автоподбора"):AddKeyPicker("KeyAutoPickup", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Pickup",
+    })
+    withDep(gp, "GrindPickupOn", true, function(d)
+        addDropdown(d, "GrindPickupMode", "Режим подбора", { "Grind", "PickupMode" },
+            { "Гибрид (Сначала без TP, потом TP)", "Авто (Touch / Prompt / Click)", "TP к вещи и подбор" },
+            "Гибрид — пробует подобрать издалека, а если сервер проверяет дистанцию, телепортирует к вещи и возвращает обратно.")
+        addInput(d, "GrindPickupFilter", "Фильтр вещей (-исключение)", { "Grind", "PickupFilter" }, "пусто = все, либо: coin, gem, -fake",
+            "Пусто — умный подбор всех Tool и дропов. Можно указать слова через запятую и исключения через минус.")
+        addToggle(d, "GrindToolsOnly", "Только предметы Tool (в инвентарь)", { "Grind", "PickupToolsOnly" },
+            "Подбирает исключительно экземпляры Tool, которые попадают прямо в рюкзак/инвентарь.")
+        addToggle(d, "GrindPickupUnlim", "Без лимита радиуса", { "Grind", "PickupUnlimited" },
+            "Ищет и подбирает подходящие вещи по всей карте.")
+        withDep(d, "GrindPickupUnlim", false, function(rd)
+            addSlider(rd, "GrindPickupRadius", "Радиус поиска (стады)", { "Grind", "PickupRadius" }, 25, 5000, 0,
+                "Максимальная дистанция поиска подбираемых вещей.")
+        end)
+        addSlider(d, "GrindPickupDelay", "Задержка между подбором (с)", { "Grind", "PickupTPDelay" }, 0.08, 0.80, 2,
+            "Пауза между попытками подбора/телепорта к следующей вещи.")
+        addToggle(d, "GrindReturnAfterTP", "Возвращаться обратно после TP", { "Grind", "ReturnAfterTP" },
+            "После сбора всех доступных вещей возвращает персонажа на исходную позицию.")
+        d:AddButton({
+            Text = "Подобрать всё рядом (1 раз)",
+            Tooltip = "Разово пробует подобрать все доступные вещи в радиусе без включения цикла.",
+            Func = function()
+                local n = Grind.pickupOnce(false)
+                pcall(function() Library:Notify({ Title = "Auto Pickup", Description = "Попыток подбора: " .. tostring(n), Time = 2.5 }) end)
+            end,
+        })
+        d:AddButton({
+            Text = "TP к ближайшей вещи",
+            Tooltip = "Мгновенно телепортирует к ближайшему предмету и пытается его подобрать.",
+            Func = function()
+                if not Grind.tpToNearest() then
+                    pcall(function() Library:Notify({ Title = "Auto Pickup", Description = "Подходящие вещи не найдены", Time = 2.5 }) end)
+                end
+            end,
+        })
+        d:AddButton({
+            Text = "Пересканировать лут и таймеры",
+            Tooltip = "Обновляет кэш предметов, промптов и клиентских таймеров.",
+            Func = function() Grind.forceRescan() end,
+        })
+    end)
+    regSearch("Автоподбор / Лут / Инвентарь / TP к вещам / Tool / Гринд", "Универсальный подбор дропов и телепорт к предметам")
 end
 
 do
@@ -29382,6 +30219,10 @@ do
             local Pr = root.Protection
             Pr.AntiFling, Pr.AntiRagdoll, Pr.AntiSit, Pr.AntiAFK = false, false, false, false
             Pr.AutoRespawn, Pr.RespawnTPBack, Pr.NoFallDamage = false, false, false
+        end
+        if root.Grind then
+            root.Grind.TimeSkipEnabled = false
+            root.Grind.AutoPickupEnabled = false
         end
         if root.Optimization then
             root.Optimization.FPSBoostLevel = "Выкл (Off)"
@@ -30289,6 +31130,22 @@ do
     if pv.OnlyDriveable == nil then pv.OnlyDriveable = false end
     if typeof(pv.Color) ~= "Color3" then pv.Color = rgb(255, 195, 75) end
     if typeof(pv.OccupiedColor) ~= "Color3" then pv.OccupiedColor = rgb(255, 95, 95) end
+    if type(p.Grind) ~= "table" then p.Grind = {} end
+    local pg = p.Grind
+    if pg.TimeSkipEnabled == nil then pg.TimeSkipEnabled = false end
+    if pg.InstantPrompts == nil then pg.InstantPrompts = true end
+    if pg.SkipClientTimers == nil then pg.SkipClientTimers = true end
+    if pg.SkipAnimations == nil then pg.SkipAnimations = true end
+    if pg.AutoClickSkip == nil then pg.AutoClickSkip = false end
+    if pg.AutoOpenPrompts == nil then pg.AutoOpenPrompts = false end
+    if pg.AutoPickupEnabled == nil then pg.AutoPickupEnabled = false end
+    if not pg.PickupMode or pg.PickupMode == "" then pg.PickupMode = "Гибрид (Сначала без TP, потом TP)" end
+    if type(pg.PickupFilter) ~= "string" then pg.PickupFilter = "" end
+    if pg.PickupToolsOnly == nil then pg.PickupToolsOnly = false end
+    if type(pg.PickupRadius) ~= "number" then pg.PickupRadius = 350 end
+    if pg.PickupUnlimited == nil then pg.PickupUnlimited = false end
+    if type(pg.PickupTPDelay) ~= "number" then pg.PickupTPDelay = 0.16 end
+    if pg.ReturnAfterTP == nil then pg.ReturnAfterTP = true end
     if type(p.Combat) ~= "table" then p.Combat = {} end
     local pc = p.Combat
     if pc.AutoClosest == nil then pc.AutoClosest = false end
@@ -30409,6 +31266,7 @@ local function cleanup()
 
     destroyObjects()
     VehSys.destroy()
+    Grind.destroy()
     DamageFX.destroy()
     TagsFX.restore()
     getgenv_().GlupostObjects = nil
@@ -30628,6 +31486,14 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         safeSet("CmbCrouchOn", cm.CrouchEnabled)
     elseif cfg().Movement.ClickTPEnabled and (cfg().Movement.ClickTPMode == "По клавише" or cfg().Movement.ClickTPMode == "По клавише (T)") and matchesBind(input, "KeyClickTP", "None") then
         Movement.triggerClickTP()
+    elseif matchesBind(input, "KeyTimeSkip", "None") then
+        local g = cfg().Grind
+        g.TimeSkipEnabled = not g.TimeSkipEnabled
+        safeSet("GrindTimeSkipOn", g.TimeSkipEnabled)
+    elseif matchesBind(input, "KeyAutoPickup", "None") then
+        local g = cfg().Grind
+        g.AutoPickupEnabled = not g.AutoPickupEnabled
+        safeSet("GrindPickupOn", g.AutoPickupEnabled)
     elseif input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Movement.ClickTPEnabled and cfg().Movement.ClickTPMode == "Ctrl + ЛКМ"
         and (UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
         Movement.triggerClickTP()
@@ -30712,6 +31578,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("footstep rings", Aware.updateFootstepRings)
     run("objects", updateObjects)
     run("vehicles esp", VehSys.update)
+    run("grind", Grind.update)
     run("tags", TagsFX.update)
     run("vignette", HUD.updateVignette, dt)
     run("speed lines", HUD.updateSpeedLines, dt)
@@ -30740,9 +31607,10 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 Tabs.Weapon:SetActiveDot(wepOn or p.Aimbot.SilentRapidFire or p.Aimbot.AutoFire or p.Aimbot.SilentAutoFire or (c and (c.AutoPeek or c.FakeLag)))
             end
             if Tabs.Movement and Tabs.Movement.SetActiveDot then
-                local m, pr = p.Movement, p.Protection
+                local m, pr, gr = p.Movement, p.Protection, p.Grind
                 local prOn = pr and (pr.AntiFling or pr.AntiRagdoll or pr.AntiSit or pr.AntiAFK or pr.AutoRespawn or pr.RespawnTPBack or pr.NoFallDamage)
-                Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.VehSpeedEnabled or m.VehFlyEnabled or m.VehNoClip or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown or m.AirControl or m.GlideEnabled or m.WalkOnWater or m.AirFreeze or prOn)
+                local grOn = gr and (gr.TimeSkipEnabled or gr.AutoPickupEnabled)
+                Tabs.Movement:SetActiveDot(m.FlyEnabled or m.SpeedEnabled or m.TPSpeedEnabled or m.VehSpeedEnabled or m.VehFlyEnabled or m.VehNoClip or m.NoClip or m.InfJump or m.JumpEnabled or m.GravityEnabled or m.BhopEnabled or m.DashEnabled or m.ClickTPEnabled or m.SpiderEnabled or m.AntiVoid or m.NoSlowdown or m.AirControl or m.GlideEnabled or m.WalkOnWater or m.AirFreeze or prOn or grOn)
             end
             if Tabs.ESP and Tabs.ESP.SetActiveDot then
                 Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or (p.Vehicles and p.Vehicles.Enabled) or p.Radar.Enabled or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
