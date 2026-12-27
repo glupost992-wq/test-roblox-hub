@@ -1,0 +1,158 @@
+{
+  "entryOutput": "glupost_hub.lua",
+  "trailingNewline": true,
+  "modules": [
+    {
+      "path": "modules/core/01_bootstrap.lua",
+      "description": "Checks, services, constants, world presets, Module, getRootPart"
+    },
+    {
+      "path": "modules/core/02_profile.lua",
+      "description": "Default Profile settings table and cfg()"
+    },
+    {
+      "path": "modules/core/03_state_and_pools.lua",
+      "description": "Shared runtime state, Conns, ticks, hudState, Drawing pools"
+    },
+    {
+      "path": "modules/core/04_gui_occlude.lua",
+      "description": "GuiOcclude screen rect occlusion engine"
+    },
+    {
+      "path": "modules/core/05_ray_and_style.lua",
+      "description": "RaycastParams, rawRay, color style helpers"
+    },
+    {
+      "path": "modules/features/fx.lua",
+      "description": "SelfChams, Aura, Trail, Afterimage, Hat, JumpRings, Satellites, AnimeWings"
+    },
+    {
+      "path": "modules/features/players_and_npc.lua",
+      "description": "Player/character lifecycle, team check, NPC/bot pool, visibility, threat score"
+    },
+    {
+      "path": "modules/features/esp_draw.lua",
+      "description": "ESPDraw 2D/3D boxes, HP bars, skeletons, arrows"
+    },
+    {
+      "path": "modules/features/damage_fx.lua",
+      "description": "DamageFX popups, kill bursts, hitmarker state"
+    },
+    {
+      "path": "modules/features/radar_fx.lua",
+      "description": "RadarFX 2D minimap radar"
+    },
+    {
+      "path": "modules/features/aware.lua",
+      "description": "Aware proximity alert, looking alert, footstep rings"
+    },
+    {
+      "path": "modules/features/hud.lua",
+      "description": "HUD crosshair, hitmarker, vignette, speedometer, watermark, target HUD, keybinds"
+    },
+    {
+      "path": "modules/features/esp_main.lua",
+      "description": "ESPMain validation, projection, chams budget, update loop"
+    },
+    {
+      "path": "modules/features/objects.lua",
+      "description": "Object ESP, autocomplete catalog, fly-TP, look-pick mode"
+    },
+    {
+      "path": "modules/features/vehicles.lua",
+      "description": "VehSys vehicle scanner and vehicle ESP"
+    },
+    {
+      "path": "modules/features/grind.lua",
+      "description": "Grind time skip, auto-pickup, look-at pickup, auras, collector pads, auto-farm"
+    },
+    {
+      "path": "modules/features/tags_fx.lua",
+      "description": "TagsFX hide default humanoid name tags"
+    },
+    {
+      "path": "modules/features/world_mod.lua",
+      "description": "WorldMod FPS boost, weather, sky, shaders, lighting, server hop/rejoin"
+    },
+    {
+      "path": "modules/features/third_person.lua",
+      "description": "ThirdPerson camera offset and local body transparency cache"
+    },
+    {
+      "path": "modules/features/aimbot.lua",
+      "description": "Aimbot, Silent Aim, prediction, TriggerBot, AutoFire"
+    },
+    {
+      "path": "modules/features/movement.lua",
+      "description": "Movement Fly, Speed, NoClip, Vehicle mods, Bhop, Dash, Protection"
+    },
+    {
+      "path": "modules/features/combat.lua",
+      "description": "Combat Hitbox, Desync, Strafe, AutoPeek, FakeLag, weapon mods, trackFPS"
+    },
+    {
+      "path": "modules/ui/library.lua",
+      "description": "UI Library and SaveManager"
+    },
+    {
+      "path": "modules/ui/window_and_sync.lua",
+      "description": "Window creation, Tabs registry, SYNC, safeSet"
+    },
+    {
+      "path": "modules/ui/background.lua",
+      "description": "UiBg custom backgrounds, wallpapers, chibi overlay"
+    },
+    {
+      "path": "modules/ui/helpers.lua",
+      "description": "syncUI, applyESPSync, search index, addToggle/Slider/Dropdown/withDep"
+    },
+    {
+      "path": "modules/ui/tabs/aimbot.lua",
+      "description": "Tab: Aimbot"
+    },
+    {
+      "path": "modules/ui/tabs/rage_pvp.lua",
+      "description": "Tab: Silent & PvP"
+    },
+    {
+      "path": "modules/ui/tabs/weapon.lua",
+      "description": "Tab: Weapon & HvH"
+    },
+    {
+      "path": "modules/ui/tabs/esp.lua",
+      "description": "Tab: ESP, Objects, Vehicles & Alerts"
+    },
+    {
+      "path": "modules/ui/tabs/self_fx.lua",
+      "description": "Tab: Self FX"
+    },
+    {
+      "path": "modules/ui/tabs/overlay.lua",
+      "description": "Tab: HUD & Crosshair"
+    },
+    {
+      "path": "modules/ui/tabs/world.lua",
+      "description": "Tab: World & Camera"
+    },
+    {
+      "path": "modules/ui/tabs/movement.lua",
+      "description": "Tab: Movement & Protection"
+    },
+    {
+      "path": "modules/ui/tabs/farm.lua",
+      "description": "Tab: Farm & Grind"
+    },
+    {
+      "path": "modules/ui/tabs/help.lua",
+      "description": "Tab: Help"
+    },
+    {
+      "path": "modules/ui/tabs/settings_and_sanitize.lua",
+      "description": "Tab: UI Settings, Configs & Profile sanitization"
+    },
+    {
+      "path": "modules/core/99_main.lua",
+      "description": "cleanup, notify, keybinds, RenderStepped loop, autoload, startup"
+    }
+  ]
+}
