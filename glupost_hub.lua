@@ -3169,6 +3169,11 @@ local BAD_NPC_PARENTS = {
     aircraft = true, props = true, furniture = true, ui = true,
     camera = true, lighting = true, templates = true, storage = true,
     statues = true, mannequins = true,
+    tools = true, tool = true, items = true, item = true,
+    weapons = true, weapon = true, guns = true, equipment = true,
+    loot = true, drops = true, drop = true, pickups = true, pickup = true,
+    backpack = true, inventory = true, accessories = true, held = true,
+    medkits = true, consumables = true, crates = true, chests = true,
 }
 local npcWatchSet = setmetatable({}, { __mode = "k" })
 local npcCands = {}
@@ -3186,7 +3191,100 @@ local function isBotFolderName(name)
     return false
 end
 
+local function isItemOrAttachmentModel(m)
+    if not m or typeof(m) ~= "Instance" then return true end
+    return m:IsA("Tool") or m:IsA("HopperBin") or m:IsA("Accessory") or m:IsA("Accoutrement")
+end
+
+local function hasRealRigAnatomy(m)
+    if not m or typeof(m) ~= "Instance" or not m:IsA("Model") or isItemOrAttachmentModel(m) then return false end
+    if Players:GetPlayerFromCharacter(m) then return true end
+    local cnt = 0
+    for _, nm in ipairs({
+        "Head", "Torso", "UpperTorso", "LowerTorso", "HumanoidRootPart", "Chest",
+        "Left Arm", "Right Arm", "LeftUpperArm", "RightUpperArm",
+        "Left Leg", "Right Leg", "LeftUpperLeg", "RightUpperLeg",
+    }) do
+        local ch = m:FindFirstChild(nm)
+        if ch and ch:IsA("BasePart") then
+            cnt += 1
+            if cnt >= 2 then return true end
+        end
+    end
+    if Module.RootPartName then
+        local rp = m:FindFirstChild(Module.RootPartName)
+        if rp and rp:IsA("BasePart") then
+            cnt += 1
+            if cnt >= 2 then return true end
+        end
+    end
+    local body = m:FindFirstChild("Body")
+    if body and (body:IsA("Model") or body:IsA("Folder")) then
+        for _, nm in ipairs({ "Head", "Chest", "Torso", "UpperTorso", "LeftArm", "RightArm", "Left Arm", "Right Arm" }) do
+            local ch = body:FindFirstChild(nm)
+            if ch and ch:IsA("BasePart") then
+                cnt += 1
+                if cnt >= 2 then return true end
+            end
+        end
+    end
+    if m:FindFirstChildOfClass("Humanoid") and cnt >= 1 then
+        return true
+    end
+    return false
+end
+
+-- Rejects held Tools, Accessories, Camera viewmodels, and sub-models nested inside player/NPC characters.
+function Module.isInvalidRigModel(m)
+    if not m or typeof(m) ~= "Instance" or not m.Parent or not m:IsA("Model") then return true end
+    if isItemOrAttachmentModel(m) then return true end
+    local cam = workspace.CurrentCamera
+    if cam and (m == cam or m:IsDescendantOf(cam)) then return true end
+    local myChar = LP and LP.Character
+    if myChar and m ~= myChar and m:IsDescendantOf(myChar) then return true end
+    local p = m.Parent
+    for _ = 1, 10 do
+        if not p or p == workspace then break end
+        if p:IsA("Tool") or p:IsA("HopperBin") or p:IsA("Accessory") or p:IsA("Accoutrement")
+            or p:IsA("Backpack") or p:IsA("Camera") or p:IsA("StarterPack")
+            or p:IsA("StarterGui") or p:IsA("ReplicatedStorage") then
+            return true
+        end
+        if myChar and p == myChar then return true end
+        if p:IsA("Model") then
+            if Players:GetPlayerFromCharacter(p) or p:FindFirstChildOfClass("Humanoid")
+                or playersData[p] ~= nil or hasRealRigAnatomy(p) then
+                return true
+            end
+        end
+        p = p.Parent
+    end
+    return false
+end
+
+-- Walks up from a BasePart to its owning character Model, skipping Tools/Accessories/sub-models.
+function Module.resolveRigModel(inst)
+    if not inst or typeof(inst) ~= "Instance" then return nil end
+    local cur = inst:IsA("Model") and inst or inst:FindFirstAncestorOfClass("Model")
+    local best = nil
+    for _ = 1, 8 do
+        if not cur or cur == workspace then break end
+        if not isItemOrAttachmentModel(cur) then
+            if Players:GetPlayerFromCharacter(cur) or cur:FindFirstChildOfClass("Humanoid") then
+                if not Module.isInvalidRigModel(cur) and hasRealRigAnatomy(cur) then
+                    return cur
+                end
+            end
+            if not best then best = cur end
+        end
+        cur = cur.Parent and cur.Parent:FindFirstAncestorOfClass("Model") or nil
+    end
+    if best and not Module.isInvalidRigModel(best) and hasRealRigAnatomy(best) then return best end
+    return nil
+end
+
 local function hasBadNpcAncestor(m)
+    if Module.isInvalidRigModel(m) then return true end
     local p = m and m.Parent
     for _ = 1, 4 do
         if not p or p == workspace then return false end
@@ -3195,6 +3293,13 @@ local function hasBadNpcAncestor(m)
         p = p.Parent
     end
     return false
+end
+
+function Module.isValidTargetRig(m)
+    if not m or typeof(m) ~= "Instance" or not m.Parent or not m:IsA("Model") then return false end
+    if Players:GetPlayerFromCharacter(m) then return not Module.isInvalidRigModel(m) end
+    if hasBadNpcAncestor(m) then return false end
+    return hasRealRigAnatomy(m)
 end
 
 local function hasNpcAttr(m)
@@ -3210,9 +3315,10 @@ local function hasNpcAttr(m)
 end
 
 local function isDummyRigModel(m)
-    if not m or not m.Parent then return false end
+    if not m or not m.Parent or Module.isInvalidRigModel(m) then return false end
     local hasBody = (m:FindFirstChild("Head") or m:FindFirstChild("Torso") or m:FindFirstChild("UpperTorso") or m:FindFirstChild("HumanoidRootPart")) ~= nil
     if not hasBody then return false end
+    if not hasRealRigAnatomy(m) then return false end
     if m:FindFirstChildWhichIsA("VehicleSeat", true) then return false end
     if hasNpcAttr(m) then return true end
     if isBotFolderName(m.Parent.Name) then return true end
@@ -3233,22 +3339,26 @@ local function trackNpcDescendant(inst)
     if not inst or not inst.Parent then return end
     local p = inst.Parent
     if inst:IsA("Humanoid") then
-        local m = inst:FindFirstAncestorOfClass("Model")
-        if m and m ~= workspace then npcWatchSet[m] = true end
+        local m = Module.resolveRigModel(inst) or inst:FindFirstAncestorOfClass("Model")
+        if m and m ~= workspace and not hasBadNpcAncestor(m) then npcWatchSet[m] = true end
+    elseif inst:IsA("BasePart") and (inst.Name == "Head" or inst.Name == "HumanoidRootPart" or inst.Name == "Torso" or inst.Name == "UpperTorso") then
+        if p:IsA("Model") and not hasBadNpcAncestor(p) and (p:FindFirstChildOfClass("Humanoid") or hasNpcAttr(p) or isBotFolderName(p.Parent and p.Parent.Name)) then
+            npcWatchSet[p] = true
+        end
     elseif inst:IsA("AnimationController") then
-        if p:IsA("Model") and (isBotFolderName(p.Parent and p.Parent.Name) or hasNpcAttr(p)
+        if p:IsA("Model") and not hasBadNpcAncestor(p) and hasRealRigAnatomy(p) and (isBotFolderName(p.Parent and p.Parent.Name) or hasNpcAttr(p)
             or (p:FindFirstChild("Head") and (p:FindFirstChild("Torso") or p:FindFirstChild("UpperTorso") or p:FindFirstChild("HumanoidRootPart")))) then
             npcWatchSet[p] = true
         end
     elseif inst:IsA("Model") then
-        if isBotFolderName(p.Name)
+        if not hasBadNpcAncestor(inst) and (isBotFolderName(p.Name)
             or (p.Parent and p.Parent ~= workspace and isBotFolderName(p.Parent.Name))
-            or hasNpcAttr(inst) then
+            or hasNpcAttr(inst)) then
             npcWatchSet[inst] = true
         end
     elseif (inst:IsA("NumberValue") or inst:IsA("IntValue"))
         and (inst.Name == "Health" or inst.Name == "HP" or inst.Name == "CurrentHealth" or inst.Name == "CurHP" or inst.Name == "MaxHealth" or inst.Name == "MaxHP") then
-        if p:IsA("Model") then npcWatchSet[p] = true end
+        if p:IsA("Model") and not hasBadNpcAncestor(p) and hasRealRigAnatomy(p) then npcWatchSet[p] = true end
     end
 end
 
@@ -3314,6 +3424,7 @@ local function refreshModuleChars()
 
     local function considerWorldRig(m, isNpc, allowDummy)
         if not m:IsA("Model") or claimed[m] or m == (LP and LP.Character) then return false end
+        if not Module.isValidTargetRig(m) then return false end
         local uid = m:GetAttribute("UserId")
         if uid and LP and uid == LP.UserId then return false end
         if isNpc and (Players:GetPlayerFromCharacter(m) or m:FindFirstChildWhichIsA("VehicleSeat", true)) then return false end
@@ -3357,9 +3468,14 @@ local function refreshModuleChars()
         if wsF then
             for _, child in ipairs(wsF:GetChildren()) do
                 local handled = child:IsA("Model") and considerWorldRig(child, false)
-                if (not handled) and (child:IsA("Folder") or child:IsA("Model")) then
+                local skipNested = child:IsA("Model") and (
+                    claimed[child] or child == (LP and LP.Character)
+                    or Players:GetPlayerFromCharacter(child) ~= nil
+                    or child:FindFirstChildOfClass("Humanoid") ~= nil
+                )
+                if (not handled) and (not skipNested) and (child:IsA("Folder") or child:IsA("Model")) then
                     local ln = string.lower(child.Name)
-                    if ln ~= "ignore" and ln ~= "dead" and ln ~= "deadbody" and ln ~= "lobby" then
+                    if not BAD_NPC_PARENTS[ln] then
                         for _, m in ipairs(child:GetChildren()) do
                             if m:IsA("Model") then considerWorldRig(m, false) end
                         end
@@ -3387,11 +3503,10 @@ local function refreshModuleChars()
             local cam = workspace.CurrentCamera
             for m in pairs(npcWatchSet) do
                 if (not m) or (not m.Parent) or (not m:IsDescendantOf(workspace))
-                    or (cam and (m == cam or m:IsDescendantOf(cam))) then
+                    or hasBadNpcAncestor(m) or not hasRealRigAnatomy(m) then
                     npcWatchSet[m] = nil
                 elseif (not claimed[m]) and m ~= myCh and m ~= (LP and LP.Character)
                     and not Players:GetPlayerFromCharacter(m)
-                    and not hasBadNpcAncestor(m)
                     and not m:FindFirstChildWhichIsA("VehicleSeat", true) then
                     local ov = m:FindFirstChild("Player")
                     local uid = m:GetAttribute("UserId")
@@ -3424,7 +3539,8 @@ local function refreshModuleChars()
             end
         else
             for k, d in pairs(playersData) do
-                if d._isNPC and typeof(k) == "Instance" and k:IsA("Model") and k.Parent and not claimed[k] then
+                if d._isNPC and typeof(k) == "Instance" and k:IsA("Model") and k.Parent and not claimed[k]
+                    and not hasBadNpcAncestor(k) and hasRealRigAnatomy(k) then
                     local _, _, aliveNpc = Module.getHealth(k, d.parts and d.parts.humanoid)
                     if aliveNpc or d._dummyNoHp then
                         activeRigs[k] = true
@@ -5819,8 +5935,9 @@ local function validatePlayers()
                 end
             end
         end
+        local validRig = char and char.Parent and ((not Module.isValidTargetRig) or Module.isValidTargetRig(char))
         local trackable = active and allowNpcEsp and (activePart ~= nil or pivPos ~= nil)
-            and char and char.Parent
+            and validRig
             and not (strictHideTeams and team)
 
         local dist = 0
@@ -13018,6 +13135,11 @@ local Aimbot = (function()
         end
         local char = (parts and parts.Character) or getChar(key)
         if not char or not char.Parent then return nil end
+        if Module.isValidTargetRig then
+            if not Module.isValidTargetRig(char) then return nil end
+        elseif Module.isInvalidRigModel and Module.isInvalidRigModel(char) then
+            return nil
+        end
         if A.TeamCheck and Module.isEntryTeammate(key, char) then return nil end
         if Module.isWhitelisted and Module.isWhitelisted(key, char) then return nil end
         local hum = (parts and parts.humanoid) or char:FindFirstChildOfClass("Humanoid")
@@ -13856,7 +13978,7 @@ local Aimbot = (function()
             end
 
             if A.TargetInfo ~= false then
-                local tChar = drawTgt:FindFirstAncestorOfClass("Model")
+                local tChar = (Module.resolveRigModel and Module.resolveRigModel(drawTgt)) or drawTgt:FindFirstAncestorOfClass("Model")
                 local tPlr = tChar and Players:GetPlayerFromCharacter(tChar)
                 local dispName = tPlr and Module.getName(tPlr, tChar) or (tChar and tChar.Name or drawTgt.Name)
                 dispName = utf8Trunc(tostring(dispName or "?"), 14)
@@ -15164,7 +15286,16 @@ local Aimbot = (function()
             end
             if not res or not res.Instance then break end
             local inst = res.Instance
-            local model = inst:FindFirstAncestorOfClass("Model")
+            local isItemHit = inst:FindFirstAncestorOfClass("Tool")
+                or inst:FindFirstAncestorOfClass("HopperBin")
+                or inst:FindFirstAncestorOfClass("Accessory")
+                or inst:FindFirstAncestorOfClass("Accoutrement")
+            local model = (not isItemHit) and ((Module.resolveRigModel and Module.resolveRigModel(inst)) or inst:FindFirstAncestorOfClass("Model")) or nil
+            if model and Module.isValidTargetRig then
+                if not Module.isValidTargetRig(model) then model = nil end
+            elseif model and Module.isInvalidRigModel and Module.isInvalidRigModel(model) then
+                model = nil
+            end
             local targetChar, targetKey = nil, nil
             if model then
                 local plr = Players:GetPlayerFromCharacter(model)
@@ -15416,7 +15547,7 @@ local Aimbot = (function()
             local newSilent, newSilentOffset, newSilentChar = pickSilentTarget(cam, A)
             if isPartValid(newSilent) then
                 silentState.target = newSilent
-                silentState.targetChar = newSilentChar or newSilent:FindFirstAncestorOfClass("Model")
+                silentState.targetChar = newSilentChar or (Module.resolveRigModel and Module.resolveRigModel(newSilent)) or newSilent:FindFirstAncestorOfClass("Model")
                 silentState.aimLocalOffset = newSilentOffset
                 silentState.active = true
                 if prevSTgt ~= newSilent or prevSChar ~= silentState.targetChar then

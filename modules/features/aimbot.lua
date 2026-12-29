@@ -2394,6 +2394,11 @@ local Aimbot = (function()
         end
         local char = (parts and parts.Character) or getChar(key)
         if not char or not char.Parent then return nil end
+        if Module.isValidTargetRig then
+            if not Module.isValidTargetRig(char) then return nil end
+        elseif Module.isInvalidRigModel and Module.isInvalidRigModel(char) then
+            return nil
+        end
         if A.TeamCheck and Module.isEntryTeammate(key, char) then return nil end
         if Module.isWhitelisted and Module.isWhitelisted(key, char) then return nil end
         local hum = (parts and parts.humanoid) or char:FindFirstChildOfClass("Humanoid")
@@ -3232,7 +3237,7 @@ local Aimbot = (function()
             end
 
             if A.TargetInfo ~= false then
-                local tChar = drawTgt:FindFirstAncestorOfClass("Model")
+                local tChar = (Module.resolveRigModel and Module.resolveRigModel(drawTgt)) or drawTgt:FindFirstAncestorOfClass("Model")
                 local tPlr = tChar and Players:GetPlayerFromCharacter(tChar)
                 local dispName = tPlr and Module.getName(tPlr, tChar) or (tChar and tChar.Name or drawTgt.Name)
                 dispName = utf8Trunc(tostring(dispName or "?"), 14)
@@ -4540,7 +4545,16 @@ local Aimbot = (function()
             end
             if not res or not res.Instance then break end
             local inst = res.Instance
-            local model = inst:FindFirstAncestorOfClass("Model")
+            local isItemHit = inst:FindFirstAncestorOfClass("Tool")
+                or inst:FindFirstAncestorOfClass("HopperBin")
+                or inst:FindFirstAncestorOfClass("Accessory")
+                or inst:FindFirstAncestorOfClass("Accoutrement")
+            local model = (not isItemHit) and ((Module.resolveRigModel and Module.resolveRigModel(inst)) or inst:FindFirstAncestorOfClass("Model")) or nil
+            if model and Module.isValidTargetRig then
+                if not Module.isValidTargetRig(model) then model = nil end
+            elseif model and Module.isInvalidRigModel and Module.isInvalidRigModel(model) then
+                model = nil
+            end
             local targetChar, targetKey = nil, nil
             if model then
                 local plr = Players:GetPlayerFromCharacter(model)
@@ -4792,7 +4806,7 @@ local Aimbot = (function()
             local newSilent, newSilentOffset, newSilentChar = pickSilentTarget(cam, A)
             if isPartValid(newSilent) then
                 silentState.target = newSilent
-                silentState.targetChar = newSilentChar or newSilent:FindFirstAncestorOfClass("Model")
+                silentState.targetChar = newSilentChar or (Module.resolveRigModel and Module.resolveRigModel(newSilent)) or newSilent:FindFirstAncestorOfClass("Model")
                 silentState.aimLocalOffset = newSilentOffset
                 silentState.active = true
                 if prevSTgt ~= newSilent or prevSChar ~= silentState.targetChar then

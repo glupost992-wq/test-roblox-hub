@@ -50,8 +50,9 @@ local function validatePlayers()
                 end
             end
         end
+        local validRig = char and char.Parent and ((not Module.isValidTargetRig) or Module.isValidTargetRig(char))
         local trackable = active and allowNpcEsp and (activePart ~= nil or pivPos ~= nil)
-            and char and char.Parent
+            and validRig
             and not (strictHideTeams and team)
 
         local dist = 0
