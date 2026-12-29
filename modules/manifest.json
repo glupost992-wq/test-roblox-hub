@@ -24,7 +24,7 @@
     },
     {
       "path": "modules/features/fx.lua",
-      "description": "SelfChams, Aura, Trail, Afterimage, Hat, JumpRings, Satellites, AnimeWings"
+      "description": "SelfChams, ParticleTrail, ChinaHat, drawWorldRing"
     },
     {
       "path": "modules/features/players_and_npc.lua",
@@ -39,16 +39,12 @@
       "description": "DamageFX popups, kill bursts, hitmarker state"
     },
     {
-      "path": "modules/features/radar_fx.lua",
-      "description": "RadarFX 2D minimap radar"
-    },
-    {
       "path": "modules/features/aware.lua",
       "description": "Aware proximity alert, looking alert, footstep rings"
     },
     {
       "path": "modules/features/hud.lua",
-      "description": "HUD crosshair, hitmarker, vignette, speedometer, watermark, target HUD, keybinds"
+      "description": "HUD crosshair, hitmarker, compact speedometer, server info watermark"
     },
     {
       "path": "modules/features/esp_main.lua",
@@ -64,7 +60,7 @@
     },
     {
       "path": "modules/features/grind.lua",
-      "description": "Grind time skip, auto-pickup, look-at pickup, auras, collector pads, auto-farm"
+      "description": "Compact AutoPickup, Look-at Pickup, and Loot ESP"
     },
     {
       "path": "modules/features/tags_fx.lua",
@@ -72,7 +68,7 @@
     },
     {
       "path": "modules/features/world_mod.lua",
-      "description": "WorldMod FPS boost, weather, sky, shaders, lighting, server hop/rejoin"
+      "description": "WorldMod FPS boost, weather, sky, preset reflections, lighting, server hop/rejoin"
     },
     {
       "path": "modules/features/third_person.lua",
@@ -88,7 +84,7 @@
     },
     {
       "path": "modules/features/combat.lua",
-      "description": "Combat Hitbox, Desync, Strafe, AutoPeek, FakeLag, weapon mods, trackFPS"
+      "description": "Combat Hitbox, upgraded Desync, visual Spin/Pitch, AutoPeek, FakeLag, weapon mods, trackFPS"
     },
     {
       "path": "modules/ui/library.lua",

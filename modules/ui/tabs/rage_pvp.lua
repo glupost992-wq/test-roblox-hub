@@ -83,7 +83,7 @@ do
             addToggle(d, "CmbHitboxIgnoreFF", "Пропускать со щитом (ForceField)", { "Combat", "HitboxIgnoreFF" },
                 "Не расширяет хитбоксы у неуязвимых игроков со щитом спавна (ForceField).")
             addToggle(d, "CmbHitboxVis", "Контур хитбокса (Box)", { "Combat", "HitboxVisual" },
-                "Рисует цветную рамку SelectionBox вокруг расширенных хитбоксов.")
+                "Рисует цветную рамку SelectionBox вокруг расширенных хитбосов.")
             withDep(hb, "CmbHitboxVis", true, function(vd)
                 addColorPicker(vd, "CmbHitboxCol", "Цвет контура хитбокса", { "Combat", "HitboxColor" })
             end)
@@ -91,48 +91,56 @@ do
     end
 
     do
-        CUR_GROUP = "Уклонение: Наклон и Присед (AA)"
-        local ev = Tabs.RagePvP:AddLeftGroupbox("Уклонение: Наклон и Присед (AA)")
-        addToggle(ev, "CmbLeanOn", "Наклон тела (Lean / Tilt AA)", { "Combat", "LeanEnabled" },
-            "Наклоняет верхнюю часть тела и голову (влево/вправо/вперёд), сбивая прицел вражеского аимбота и хедшоты.")
-        ev:AddLabel("Клавиша наклона"):AddKeyPicker("KeyCmbLean", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Lean AA",
+        CUR_GROUP = "Desync (HvH)"
+        local ds = Tabs.RagePvP:AddRightGroupbox("Desync (HvH)")
+        addToggle(ds, "CmbDesyncOn", "Включить Desync", { "Combat", "DesyncEnabled" },
+            "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере с безопасным откатом и защитой от предикта.")
+        ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyCmbDesync", {
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Desync AA",
         })
-        regSearch("Клавиша наклона тела (KeyCmbLean)", "Вкл/выкл наклона персонажа Anti-Aim")
-        withDep(ev, "CmbLeanOn", true, function(d)
-            addDropdown(d, "CmbLeanMode", "Режим наклона", { "Combat", "LeanMode" },
-                { "Зигзаг (Jitter)", "Волна (Sway)", "Влево (Left)", "Вправо (Right)", "Случайный (Random)" },
-                "Зигзаг — быстрый переброс наклона влево/вправо; Волна — плавное качание; Случайный — непредсказуемый угол.")
-            addSlider(d, "CmbLeanAngle", "Угол наклона (°)", { "Combat", "LeanAngle" }, 5, 85, 0,
-                "На сколько градусов заваливать торс и голову в сторону.")
-            addSlider(d, "CmbLeanFwd", "Наклон вперёд (°)", { "Combat", "LeanForward" }, -45, 70, 0,
-                "Сгибает корпус вперёд (или назад при отрицательном значении), опуская голову ниже линии огня.")
-            addSlider(d, "CmbLeanSpd", "Скорость наклона (Гц)", { "Combat", "LeanSpeed" }, 1, 30, 0,
-                "Частота смены стороны для режимов Зигзаг и Волна.")
-            addDropdown(d, "CmbLeanWhen", "Когда наклоняться", { "Combat", "LeanWhen" },
-                { "Всегда (Always)", "При стрельбе / Аимботе", "Только с Anti-Aim" },
-                "Можно включить постоянно или только во время перестрелки / захвата цели аимботом.")
+        regSearch("Клавиша Desync (KeyCmbDesync)", "Быстрое переключение Desync")
+        withDep(ds, "CmbDesyncOn", true, function(d)
+            addDropdown(d, "CmbDesyncMode", "Режим Desync", { "Combat", "DesyncMode" },
+                { "Safe Jitter", "Orbit Desync", "Sky Flick", "Spam Void", "Void", "Underground", "Custom" },
+                "Safe Jitter / Orbit / Sky Flick — безопасные сдвиги в ближней зоне; Spam Void / Void — увод в пустоту; Underground — под пол.")
+            addSlider(d, "CmbDesyncRange", "Радиус Safe / Orbit / Sky", { "Combat", "DesyncRange" }, 4, 150, 0,
+                "Амплитуда сдвига (в стадах) для режимов Safe Jitter, Orbit Desync и Sky Flick.")
+            withDep(d, "CmbDesyncMode", "Spam Void", function(sd)
+                addSlider(sd, "CmbVoidTime", "Время в Void (с)", { "Combat", "VoidTime" }, 0.05, 2.0, 2, "Базовая длительность фазы в пустоте.")
+                addSlider(sd, "CmbGroundTime", "Время на земле (с)", { "Combat", "GroundTime" }, 0.05, 2.0, 2, "Базовая длительность возврата на место.")
+            end)
+            withDep(d, "CmbDesyncMode", "Custom", function(cd)
+                addSlider(cd, "CmbCustX", "Смещение X", { "Combat", "CustomX" }, -25, 25, 1, "Сдвиг по оси X.")
+                addSlider(cd, "CmbCustY", "Смещение Y", { "Combat", "CustomY" }, -25, 25, 1, "Сдвиг по оси Y.")
+                addSlider(cd, "CmbCustZ", "Смещение Z", { "Combat", "CustomZ" }, -25, 25, 1, "Сдвиг по оси Z.")
+            end)
+            addToggle(d, "CmbDesyncAntiPred", "Анти-предикт (джиттер фаз)", { "Combat", "DesyncAntiPredict" },
+                "Добавляет случайную вариацию углов, высоты и интервалов VoidTime/GroundTime, чтобы противник не ловил тайминги.")
+            addToggle(d, "CmbDesyncPauseShoot", "Авто-пауза при выстреле", { "Combat", "DesyncPauseOnShoot" },
+                "На долю секунды приостанавливает Desync во время выстрела (ЛКМ / аим), чтобы ваши пули точно регистрировались на сервере.")
+            addToggle(d, "CmbDesyncToolChk", "Пауза с оружием в руках", { "Combat", "DesyncToolCheck" },
+                "Временно отключает Desync, пока в руках предмет.")
+            addToggle(d, "CmbDesyncRig", "Призрак серверной позиции", { "Combat", "DesyncRig" },
+                "Показывает лёгкую переиспользуемую копию вашего серверного положения без лагов.")
+            withDep(d, "CmbDesyncRig", true, function(rd)
+                addColorPicker(rd, "CmbDesyncRigCol", "Цвет Rig", { "Combat", "DesyncRigColor" })
+                addSlider(rd, "CmbDesyncRigTr", "Прозрачность Rig", { "Combat", "DesyncRigTrans" }, 0, 0.95, 2, "Прозрачность визуала Desync.")
+            end)
         end)
-        addToggle(ev, "CmbCrouchOn", "Присед / Fake Duck (Crouch AA)", { "Combat", "CrouchEnabled" },
-            "Приседает или спамит приседом, резко меняя высоту хитбокса головы и усложняя попадание по вам.")
-        ev:AddLabel("Клавиша приседа"):AddKeyPicker("KeyCmbCrouch", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Crouch AA",
-        })
-        regSearch("Клавиша приседа / Fake Duck (KeyCmbCrouch)", "Вкл/выкл приседа и спама приседом")
-        withDep(ev, "CmbCrouchOn", true, function(d)
-            addDropdown(d, "CmbCrouchMode", "Режим приседа", { "Combat", "CrouchMode" },
-                { "Спам приседом (Fake Duck)", "Постоянный (Hold)", "Пульс (Random)" },
-                "Спам приседом (Fake Duck) — быстрые рывки вверх-вниз; Постоянный — держит присед; Пульс — рваная высота.")
-            addSlider(d, "CmbCrouchDepth", "Глубина приседа (стады)", { "Combat", "CrouchDepth" }, 0.2, 2.4, 2,
-                "Насколько низко опускать корпус и голову.")
-            addSlider(d, "CmbCrouchSpd", "Скорость приседа (Гц)", { "Combat", "CrouchSpeed" }, 1, 30, 0,
-                "Частота срабатывания спама приседом в секунду.")
-            addDropdown(d, "CmbCrouchWhen", "Когда приседать", { "Combat", "CrouchWhen" },
-                { "Всегда (Always)", "При стрельбе / Аимботе", "Только с Anti-Aim" },
-                "Включать присед постоянно, в момент стрельбы/аима или только с активным Anti-Aim.")
-            addToggle(d, "CmbCrouchNoShake", "Стабилизация камеры (1-е лицо)", { "Combat", "CrouchNoCamShake" },
-                "Компенсирует высоту камеры от 1-го лица, чтобы экран не дёргался при спаме приседом.")
+    end
+
+    do
+        CUR_GROUP = "Визуальный Anti-Aim"
+        local vaa = Tabs.RagePvP:AddRightGroupbox("Визуальный Anti-Aim")
+        addToggle(vaa, "CmbSpinOn", "SpinBot (визуальная крутилка)", { "Combat", "SpinEnabled" },
+            "Визуально вращает модель персонажа вокруг своей оси, не мешая камере и Desync.")
+        withDep(vaa, "CmbSpinOn", true, function(d)
+            addSlider(d, "CmbSpinSpd", "Скорость SpinBot", { "Combat", "SpinSpeed" }, 1, 80, 0,
+                "Скорость вращения модели (рад/сек).")
         end)
+        addDropdown(vaa, "CmbDesyncPitch", "Наклон взгляда (визуал)", { "Combat", "DesyncPitch" },
+            { "Нет", "Вниз (Down)", "Вверх (Up)" },
+            "Чисто визуальный наклон головы/корпуса вниз или вверх, без конфликта с камерой и Desync.")
     end
 
     do
@@ -148,10 +156,10 @@ do
             Text = "Цель вручную",
             Values = { "Авто / По бинду" },
             Default = "Авто / По бинду",
-            Tooltip = "Позволяет зафиксировать конкретного игрока на сервере для Strafe / LookAt / Melee.",
+            Tooltip = "Позволяет зафиксировать конкретного игрока на сервере для LookAt / Glue / Melee.",
             Callback = function(v) Combat.setTargetByName(v) end,
         })
-        regSearch("Цель вручную (CmbTargetPlayer)", "Выбор конкретного игрока для Strafe / LookAt / Glue")
+        regSearch("Цель вручную (CmbTargetPlayer)", "Выбор конкретного игрока для LookAt / Glue / Melee")
         addDropdown(tl, "CmbPart", "Кость цели", { "Combat", "TargetPart" },
             { "Head", "UpperTorso", "HumanoidRootPart", "LowerTorso" },
             "Часть тела цели для LookAt, Glue, Melee Back-TP и трейсера.")
@@ -194,89 +202,6 @@ do
         regSearch("Мгновенный ресет (Force Reset)", "Быстрый сброс персонажа в любой игре")
     end
 
-    do
-        CUR_GROUP = "Desync и Strafe (Anti-Aim)"
-        local ds = Tabs.RagePvP:AddRightGroupbox("Desync и Strafe (Anti-Aim)")
-        addToggle(ds, "CmbDesyncOn", "Включить Desync (Anti-Aim)", { "Combat", "DesyncEnabled" },
-            "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере, сбивая вражеские читы.")
-        ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyCmbDesync", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Desync AA",
-        })
-        regSearch("Клавиша Desync (KeyCmbDesync)", "Быстрое переключение Anti-Aim")
-        withDep(ds, "CmbDesyncOn", true, function(d)
-            addDropdown(d, "CmbDesyncMode", "Режим Desync", { "Combat", "DesyncMode" },
-                { "Void", "Spam Void", "Safe Jitter", "Orbit Desync", "Sky Flick", "Chaos", "Epilepsy", "Underground", "Custom" },
-                "Safe Jitter / Orbit / Sky Flick — сдвиги в ближней зоне без анти-войда; Void / Spam Void — увод в пустоту; Chaos/Epilepsy — хаос; Underground — под пол.")
-            addSlider(d, "CmbDesyncRange", "Радиус Safe / Orbit / Sky", { "Combat", "DesyncRange" }, 4, 150, 0,
-                "Амплитуда сдвига (в стадах) для режимов Safe Jitter, Orbit Desync и Sky Flick.")
-            addDropdown(d, "CmbDesyncPitch", "Наклон Pitch (Anti-Aim)", { "Combat", "DesyncPitch" },
-                { "Нет", "Вниз (Down)", "Вверх (Up)", "Случайный (Random)" },
-                "Ломает угол головы серверного хитбокса (вниз / вверх / случайно), сбивая хедшоты врагов.")
-            withDep(d, "CmbDesyncMode", "Spam Void", function(sd)
-                addSlider(sd, "CmbVoidTime", "Время в Void (с)", { "Combat", "VoidTime" }, 0.05, 2.0, 2, "Длительность фазы в пустоте.")
-                addSlider(sd, "CmbGroundTime", "Время на земле (с)", { "Combat", "GroundTime" }, 0.05, 2.0, 2, "Длительность возврата на место.")
-            end)
-            withDep(d, "CmbDesyncMode", "Custom", function(cd)
-                addSlider(cd, "CmbCustX", "Смещение X", { "Combat", "CustomX" }, -25, 25, 1, "Сдвиг по оси X.")
-                addSlider(cd, "CmbCustY", "Смещение Y", { "Combat", "CustomY" }, -25, 25, 1, "Сдвиг по оси Y.")
-                addSlider(cd, "CmbCustZ", "Смещение Z", { "Combat", "CustomZ" }, -25, 25, 1, "Сдвиг по оси Z.")
-            end)
-            addToggle(d, "CmbDesyncToolChk", "Пауза с оружием в руках", { "Combat", "DesyncToolCheck" },
-                "Временно отключает Desync, пока в руках предмет.")
-            addToggle(d, "CmbDesyncRig", "Подсветка фейк-модели (Rig)", { "Combat", "DesyncRig" },
-                "Показывает неоновую копию вашего серверного положения.")
-            withDep(d, "CmbDesyncRig", true, function(rd)
-                addColorPicker(rd, "CmbDesyncRigCol", "Цвет Rig", { "Combat", "DesyncRigColor" })
-                addSlider(rd, "CmbDesyncRigTr", "Прозрачность Rig", { "Combat", "DesyncRigTrans" }, 0, 0.95, 2, "Прозрачность визуала Desync.")
-            end)
-        end)
-        addToggle(ds, "CmbAutoVoidHit", "Авто-Void при уроне", { "Combat", "AutoVoidOnHit" },
-            "Автоматически уводит хитбокс в Void на несколько секунд при получении урона.")
-        withDep(ds, "CmbAutoVoidHit", true, function(d)
-            addSlider(d, "CmbAutoVoidDur", "Длительность Void (с)", { "Combat", "AutoVoidDuration" }, 0.3, 6.0, 1,
-                "Сколько секунд держать защиту после попадания по вам.")
-        end)
-        addToggle(ds, "CmbAutoVoidLowHP", "Авто-Void при низком HP", { "Combat", "AutoVoidLowHP" },
-            "Автоматически включает защиту в Void, пока ваше здоровье ниже выбранного порога (%).")
-        withDep(ds, "CmbAutoVoidLowHP", true, function(d)
-            addSlider(d, "CmbAutoVoidHP", "Порог HP для Auto-Void (%)", { "Combat", "AutoVoidHPThresh" }, 5, 95, 0,
-                "Процент здоровья, при котором срабатывает аварийный увод в Void.")
-        end)
-        addToggle(ds, "CmbStrafeOn", "Включить Target Strafe", { "Combat", "StrafeEnabled" },
-            "Движение/орбита вокруг захваченной цели с обходом попаданий.")
-        ds:AddLabel("Клавиша Strafe"):AddKeyPicker("KeyCmbStrafe", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Target Strafe",
-        })
-        regSearch("Клавиша Target Strafe (KeyCmbStrafe)", "Вкл/выкл орбиты вокруг цели")
-        withDep(ds, "CmbStrafeOn", true, function(d)
-            addDropdown(d, "CmbStrafeMode", "Режим стрейфа", { "Combat", "StrafeMode" },
-                { "Orbit", "Random", "Spiral", "ZigZag", "Void Shoot" },
-                "Orbit — круг; Random — хаотичный шум; Spiral — меняющийся радиус; ZigZag — синусоида по фронту; Void Shoot — прыжок в пустоту при стрельбе.")
-            addToggle(d, "CmbStrafeSpoof", "Спуф камеры (Spoof Strafe)", { "Combat", "StrafeSpoof" },
-                "Ваша камера остаётся на месте, пока сервер видит ваш персонаж летающим вокруг цели.")
-            addToggle(d, "CmbStrafeVis", "Визуал позиции стрейфа", { "Combat", "StrafeVis" },
-                "Показывает призрак там, где находится серверный хитбокс.")
-            withDep(d, "CmbStrafeVis", true, function(vd)
-                addColorPicker(vd, "CmbStrafeVisCol", "Цвет стрейфа", { "Combat", "StrafeVisColor" })
-            end)
-            addSlider(d, "CmbStrafeSpd", "Скорость вращения", { "Combat", "StrafeSpeed" }, 1, 30, 1, "Скорость орбиты вокруг цели.")
-            addSlider(d, "CmbStrafeDist", "Радиус орбиты", { "Combat", "StrafeDistance" }, 2, 30, 1, "Дистанция до цели в стадах.")
-            addSlider(d, "CmbStrafeH", "Высота (Offset Y)", { "Combat", "StrafeHeight" }, -10, 20, 1, "Смещение по высоте относительно цели.")
-        end)
-        addToggle(ds, "CmbSpinOn", "SpinBot (Вращение AA)", { "Combat", "SpinEnabled" },
-            "Быстро вращает модель персонажа вокруг своей оси для сбивания предикта и хедшотов врагов.")
-        withDep(ds, "CmbSpinOn", true, function(d)
-            addSlider(d, "CmbSpinSpd", "Скорость SpinBot", { "Combat", "SpinSpeed" }, 1, 80, 0,
-                "Скорость вращения модели (рад/сек).")
-        end)
-        addToggle(ds, "CmbJitterYaw", "Jitter Yaw (Дёргание AA)", { "Combat", "JitterYaw" },
-            "Быстро переключает угол разворота персонажа влево-вправо относительно камеры.")
-        withDep(ds, "CmbJitterYaw", true, function(d)
-            addSlider(d, "CmbJitterRange", "Амплитуда Jitter (°)", { "Combat", "JitterRange" }, 5, 180, 0,
-                "Угол разброса разворота в градусах (90-180° для HvH).")
-        end)
-    end
-
     local initList = { "Авто / По бинду" }
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP then tinsert(initList, plr.Name) end
@@ -285,4 +210,3 @@ do
         pcall(function() Options.CmbTargetPlayer:SetValues(initList) end)
     end
 end
-

@@ -163,18 +163,6 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         end
     end
     if gp then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Overlay.DragHUD then
-        local mp = UIS:GetMouseLocation()
-        for _, id in ipairs({ "th", "radar", "kb" }) do
-            local r = hudState.rects[id]
-            if r and mp.X >= r.x and mp.X <= r.x + r.w and mp.Y >= r.y and mp.Y <= r.y + r.h then
-                hudState.drag = id
-                hudState.offX = mp.X - r.x
-                hudState.offY = mp.Y - r.y
-                return
-            end
-        end
-    end
     if matchesBind(input, "MenuKey", "None") then return end
     if matchesBind(input, "KeyESP", "None") then
         cfg().ESP.Enabled = not cfg().ESP.Enabled safeSet("EspOn", cfg().ESP.Enabled)
@@ -184,8 +172,6 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         cfg().ESP.BoxType = t[i] safeSet("BoxType", t[i])
     elseif matchesBind(input, "KeySkel", "None") then
         cfg().ESP.Skeleton = not cfg().ESP.Skeleton safeSet("ShowSk", cfg().ESP.Skeleton)
-    elseif matchesBind(input, "KeyRadar", "None") then
-        cfg().Radar.Enabled = not cfg().Radar.Enabled safeSet("RadarOn", cfg().Radar.Enabled)
     elseif matchesBind(input, "KeyTP", "None") then
         cfg().ThirdPerson.Enabled = not cfg().ThirdPerson.Enabled safeSet("TpOn", cfg().ThirdPerson.Enabled)
     elseif matchesBind(input, "KeyFly", "None") then
@@ -220,10 +206,6 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local cm = cfg().Combat
         cm.DesyncEnabled = not cm.DesyncEnabled
         safeSet("CmbDesyncOn", cm.DesyncEnabled)
-    elseif matchesBind(input, "KeyCmbStrafe", "None") then
-        local cm = cfg().Combat
-        cm.StrafeEnabled = not cm.StrafeEnabled
-        safeSet("CmbStrafeOn", cm.StrafeEnabled)
     elseif matchesBind(input, "KeyCmbMelee", "None") then
         local cm = cfg().Combat
         cm.MeleeBackTP = not cm.MeleeBackTP
@@ -236,34 +218,14 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local cm = cfg().Combat
         cm.FakeLag = not cm.FakeLag
         safeSet("CmbFakeLag", cm.FakeLag)
-    elseif matchesBind(input, "KeyCmbLean", "None") then
-        local cm = cfg().Combat
-        cm.LeanEnabled = not cm.LeanEnabled
-        safeSet("CmbLeanOn", cm.LeanEnabled)
-    elseif matchesBind(input, "KeyCmbCrouch", "None") then
-        local cm = cfg().Combat
-        cm.CrouchEnabled = not cm.CrouchEnabled
-        safeSet("CmbCrouchOn", cm.CrouchEnabled)
     elseif cfg().Movement.ClickTPEnabled and (cfg().Movement.ClickTPMode == "По клавише" or cfg().Movement.ClickTPMode == "По клавише (T)") and matchesBind(input, "KeyClickTP", "None") then
         Movement.triggerClickTP()
-    elseif matchesBind(input, "KeyTimeSkip", "None") then
-        local g = cfg().Grind
-        g.TimeSkipEnabled = not g.TimeSkipEnabled
-        safeSet("GrindTimeSkipOn", g.TimeSkipEnabled)
     elseif matchesBind(input, "KeyAutoPickup", "None") then
         local g = cfg().Grind
         g.AutoPickupEnabled = not g.AutoPickupEnabled
         safeSet("GrindPickupOn", g.AutoPickupEnabled)
     elseif matchesBind(input, "KeyLookPickup", "None") then
         Grind.pickupLookOnce()
-    elseif matchesBind(input, "KeyAutoClick", "None") then
-        local g = cfg().Grind
-        g.AutoClickEnabled = not g.AutoClickEnabled
-        safeSet("GrindAutoClickOn", g.AutoClickEnabled)
-    elseif matchesBind(input, "KeyAutoFarm", "None") then
-        local g = cfg().Grind
-        g.AutoFarmEnabled = not g.AutoFarmEnabled
-        safeSet("GrindFarmOn", g.AutoFarmEnabled)
     elseif matchesBind(input, "KeyObjPick", "None") then
         local ob = cfg().Objects
         ob.PickMode = not ob.PickMode
@@ -278,26 +240,6 @@ end)
 
 Conns.inputChanged = UIS.InputChanged:Connect(function(input, gp)
     if isUnloaded then return end
-    if input.UserInputType == Enum.UserInputType.MouseMovement and hudState.drag and cfg().Overlay.DragHUD then
-        local cam = workspace.CurrentCamera
-        local vp = cam and cam.ViewportSize or v2(1920, 1080)
-        local mp = UIS:GetMouseLocation()
-        local nx, ny = mp.X - hudState.offX, mp.Y - hudState.offY
-        if hudState.drag == "radar" then
-            local half = (cfg().Radar.Size or 148) * 0.5
-            cfg().Radar.PosX = clamp(nx + half, half + 6, vp.X - half - 6)
-            cfg().Radar.PosY = clamp(ny + half, half + 6, vp.Y - half - 6)
-        elseif hudState.drag == "th" then
-            cfg().Overlay.TargetHUDX = clamp(nx, 6, max(6, vp.X - 270))
-            cfg().Overlay.TargetHUDY = clamp(ny, 6, max(6, vp.Y - 90))
-        elseif hudState.drag == "kb" then
-            local r = hudState.rects.kb
-            local kh = r and r.h or 60
-            cfg().Overlay.KeybindsX = clamp(nx, 6, max(6, vp.X - 216))
-            cfg().Overlay.KeybindsY = clamp(ny, 6, max(6, vp.Y - kh - 6))
-        end
-        return
-    end
     if not gp and input.UserInputType == Enum.UserInputType.MouseWheel then
         local T = cfg().ThirdPerson
         if T.Enabled and T.ScrollZoom then
@@ -347,8 +289,6 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("self chams", Fx.updateSelfChams)
     run("local effects", Fx.updateLocalEffects, dt)
     run("proximity alert", Aware.updateProximityAlert)
-    run("keybinds hud", HUD.updateKeybindsHUD)
-    run("radar", RadarFX.update)
     run("esp", ESPMain.update, dt)
     run("looking alert", Aware.updateLookingAlert)
     run("footstep rings", Aware.updateFootstepRings)
@@ -356,12 +296,9 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("vehicles esp", VehSys.update)
     run("grind", Grind.update)
     run("tags", TagsFX.update)
-    run("vignette", HUD.updateVignette, dt)
-    run("speed lines", HUD.updateSpeedLines, dt)
     run("crosshair", HUD.updateCrosshair, dt)
     run("hitmarker", HUD.updateHitmarker)
     run("speedometer", HUD.updateSpeedometer)
-    run("target hud", HUD.updateTargetHUD, dt)
     run("watermark", HUD.updateWatermark)
 
     if Window and Window._visible and Tabs then
@@ -375,7 +312,8 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
             end
             if Tabs.RagePvP and Tabs.RagePvP.SetActiveDot then
                 local c = p.Combat
-                Tabs.RagePvP:SetActiveDot(p.Aimbot.SilentAim or c.HitboxEnabled or c.DesyncEnabled or c.AutoVoidOnHit or c.AutoVoidLowHP or c.StrafeEnabled or c.MeleeBackTP or c.TargetGlue or c.LookAtTarget or c.AutoClosest or c.SpinEnabled or c.JitterYaw or c.LeanEnabled or c.CrouchEnabled)
+                local hasPitch = (c.DesyncPitch == "Вниз (Down)" or c.DesyncPitch == "Вверх (Up)")
+                Tabs.RagePvP:SetActiveDot(p.Aimbot.SilentAim or c.HitboxEnabled or c.DesyncEnabled or c.MeleeBackTP or c.TargetGlue or c.LookAtTarget or c.AutoClosest or c.SpinEnabled or hasPitch)
             end
             if Tabs.Weapon and Tabs.Weapon.SetActiveDot then
                 local w, c = p.Weapon, p.Combat
@@ -389,21 +327,21 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
             end
             if Tabs.Farm and Tabs.Farm.SetActiveDot then
                 local gr = p.Grind
-                Tabs.Farm:SetActiveDot(gr and (gr.TimeSkipEnabled or gr.AutoPickupEnabled or gr.PickupShowESP or gr.PromptAuraEnabled or gr.ClickAuraEnabled or gr.AutoClickEnabled or gr.AutoRebirth or gr.AutoCollectorPads or gr.AutoFarmEnabled))
+                Tabs.Farm:SetActiveDot(gr and (gr.AutoPickupEnabled or gr.PickupShowESP))
             end
             if Tabs.ESP and Tabs.ESP.SetActiveDot then
-                Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or p.Objects.PickMode or (p.Vehicles and p.Vehicles.Enabled) or p.Radar.Enabled or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
+                Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or p.Objects.PickMode or (p.Vehicles and p.Vehicles.Enabled) or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
             end
             if Tabs.SelfFX and Tabs.SelfFX.SetActiveDot then
-                Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.Afterimage.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled or p.PlayerAura.Enabled or p.Satellites.Enabled or p.JumpRings.Enabled or p.AnimeWings.Enabled)
+                Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled)
             end
             if Tabs.Overlay and Tabs.Overlay.SetActiveDot then
-                Tabs.Overlay:SetActiveDot(p.Overlay.Watermark or p.Overlay.Keybinds or p.Overlay.TargetHUD or p.Overlay.Speedometer or p.Overlay.SpeedLines or p.Crosshair.Enabled or p.Hitmarker.Enabled or p.Vignette.LowHP or p.Vignette.KillFlash)
+                Tabs.Overlay:SetActiveDot(p.Overlay.Watermark or p.Overlay.Speedometer or p.Crosshair.Enabled or p.Hitmarker.Enabled)
             end
             if Tabs.World and Tabs.World.SetActiveDot then
                 local w, o = p.World, p.Optimization
                 local optOn = o and (o.FPSBoostLevel ~= "Выкл (Off)")
-                Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.Shaders or w.AmbientEnabled or w.Grading or w.BloomEnabled or optOn)
+                Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.AmbientEnabled or w.Grading or w.BloomEnabled or optOn)
             end
         end
     end

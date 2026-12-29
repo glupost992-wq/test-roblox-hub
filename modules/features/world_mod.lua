@@ -663,26 +663,24 @@ local function restoreShaders()
 end
 
 local function updateShaders(W, cam)
-    if not W.Shaders then
+    local fpsLvl = cfg().Optimization and cfg().Optimization.FPSBoostLevel or "Выкл (Off)"
+    local wantAutoGloss = (W.Preset ~= nil and W.Preset ~= "None" and C.WORLD_PRESETS[W.Preset] ~= nil) and fpsLvl == "Выкл (Off)" and not W.NoEffects
+    if not wantAutoGloss then
         if worldOrig.shaderSpec ~= nil or shaderScanned or (sunRaysFx and sunRaysFx.Enabled) or (shaderBloomFx and shaderBloomFx.Enabled) then
             restoreShaders()
         end
         return
     end
 
-    local def = SHADER_DEFS[W.ShaderMode] or SHADER_DEFS["RTX Gloss"]
-    local inten = clamp(W.ShaderIntensity or 0.72, 0.1, 1.0)
-
     if worldOrig.shaderSpec == nil then
         worldOrig.shaderSpec = Lighting.EnvironmentSpecularScale
         worldOrig.shaderDiff = Lighting.EnvironmentDiffuseScale
         worldOrig.shaderSoft = Lighting.ShadowSoftness
     end
-    local targetSpec = clamp(def.spec * (0.45 + 0.55 * inten), 0, 1)
-    local targetDiff = clamp(def.diff * (0.55 + 0.45 * inten), 0, 1)
+    local targetSpec, targetDiff, targetSoft = 0.72, 0.58, 0.25
     if abs(Lighting.EnvironmentSpecularScale - targetSpec) > 0.01 then Lighting.EnvironmentSpecularScale = targetSpec end
     if abs(Lighting.EnvironmentDiffuseScale - targetDiff) > 0.01 then Lighting.EnvironmentDiffuseScale = targetDiff end
-    if abs(Lighting.ShadowSoftness - def.soft) > 0.01 then Lighting.ShadowSoftness = def.soft end
+    if abs(Lighting.ShadowSoftness - targetSoft) > 0.01 then Lighting.ShadowSoftness = targetSoft end
 
     local terrain = workspace.Terrain
     if terrain then
@@ -691,92 +689,16 @@ local function updateShaders(W, cam)
             worldOrig.waterTr = terrain.WaterTransparency
             worldOrig.waterWave = terrain.WaterWaveSize
         end
-        local wr = clamp(def.waterRefl * inten, 0, 1)
-        if abs(terrain.WaterReflectance - wr) > 0.01 then terrain.WaterReflectance = wr end
-        if abs(terrain.WaterTransparency - def.waterTr) > 0.01 then terrain.WaterTransparency = def.waterTr end
-        if abs(terrain.WaterWaveSize - def.waterWave) > 0.01 then terrain.WaterWaveSize = def.waterWave end
+        if abs(terrain.WaterReflectance - 0.65) > 0.01 then terrain.WaterReflectance = 0.65 end
+        if abs(terrain.WaterTransparency - 0.55) > 0.01 then terrain.WaterTransparency = 0.55 end
+        if abs(terrain.WaterWaveSize - 0.14) > 0.01 then terrain.WaterWaveSize = 0.14 end
     end
 
-    if W.ShaderSunRays then
-        if not sunRaysFx or not sunRaysFx.Parent then
-            sunRaysFx = Instance.new("SunRaysEffect")
-            sunRaysFx.Name = HttpSvc:GenerateGUID(false)
-            sunRaysFx.Parent = Lighting
-        end
-        if not sunRaysFx.Enabled then sunRaysFx.Enabled = true end
-        local srInt = clamp(def.rayInt * (0.4 + 0.8 * inten), 0.02, 0.45)
-        if abs(sunRaysFx.Intensity - srInt) > 0.01 then sunRaysFx.Intensity = srInt end
-        if abs(sunRaysFx.Spread - def.raySpr) > 0.01 then sunRaysFx.Spread = def.raySpr end
-    elseif sunRaysFx and sunRaysFx.Enabled then
-        sunRaysFx.Enabled = false
-    end
-
-    if not W.BloomEnabled then
-        if not shaderBloomFx or not shaderBloomFx.Parent then
-            shaderBloomFx = Instance.new("BloomEffect")
-            shaderBloomFx.Name = HttpSvc:GenerateGUID(false)
-            shaderBloomFx.Parent = Lighting
-        end
-        if not shaderBloomFx.Enabled then shaderBloomFx.Enabled = true end
-        local bInt = clamp(0.18 + inten * 0.30, 0.1, 0.65)
-        if abs(shaderBloomFx.Intensity - bInt) > 0.01 then shaderBloomFx.Intensity = bInt end
-        if shaderBloomFx.Size ~= 18 then shaderBloomFx.Size = 18 end
-        if shaderBloomFx.Threshold ~= 0.96 then shaderBloomFx.Threshold = 0.96 end
-    elseif shaderBloomFx and shaderBloomFx.Enabled then
-        shaderBloomFx.Enabled = false
-    end
-
-    if W.ShaderSurfaces then
-        local targetRefl = clamp(def.reflBase + def.reflScale * inten, 0.04, 0.92)
-        if not shaderScanned then
-            shaderScanned = true
-            worldOrig.shaderScanTok = (worldOrig.shaderScanTok or 0) + 1
-            local scanTok = worldOrig.shaderScanTok
-            shaderDescConn = workspace.DescendantAdded:Connect(function(inst)
-                if not inst:IsA("BasePart") or inst:IsA("Terrain") then return end
-                task.defer(function()
-                    if isUnloaded or not cfg().World.Shaders or not cfg().World.ShaderSurfaces then return end
-                    local curCam = workspace.CurrentCamera
-                    if isShaderPartEligible(inst, curCam) then
-                        local d = SHADER_DEFS[cfg().World.ShaderMode] or SHADER_DEFS["RTX Gloss"]
-                        local it = clamp(cfg().World.ShaderIntensity or 0.72, 0.1, 1.0)
-                        applyShaderToPart(inst, clamp(d.reflBase + d.reflScale * it, 0.04, 0.92), d.forceSmooth)
-                    end
-                end)
-            end)
-            task.spawn(function()
-                local list = workspace:GetDescendants()
-                local count = 0
-                for i = 1, #list do
-                    if isUnloaded or not shaderScanned or worldOrig.shaderScanTok ~= scanTok then return end
-                    local inst = list[i]
-                    local curW = cfg().World
-                    if not (curW.Shaders and curW.ShaderSurfaces) then return end
-                    local curDef = SHADER_DEFS[curW.ShaderMode] or def
-                    local curInt = clamp(curW.ShaderIntensity or 0.72, 0.1, 1.0)
-                    local curRefl = clamp(curDef.reflBase + curDef.reflScale * curInt, 0.04, 0.92)
-                    if isShaderPartEligible(inst, workspace.CurrentCamera) then
-                        applyShaderToPart(inst, curRefl, curDef.forceSmooth)
-                        count += 1
-                        if count >= 4500 then break end
-                    end
-                    if i % 2500 == 0 then task.wait() end
-                end
-            end)
-            lastShaderMode, lastShaderInten, lastShaderSurf = W.ShaderMode, inten, true
-        elseif lastShaderMode ~= W.ShaderMode or abs((lastShaderInten or -1) - inten) > 0.02 or lastShaderSurf ~= true then
-            lastShaderMode, lastShaderInten, lastShaderSurf = W.ShaderMode, inten, true
-            for p in pairs(shaderParts) do
-                if p and p.Parent then
-                    applyShaderToPart(p, targetRefl, def.forceSmooth)
-                else
-                    shaderParts[p] = nil
-                end
-            end
-        end
-    elseif shaderScanned then
+    if shaderScanned then
         restoreShaderParts()
     end
+    if sunRaysFx and sunRaysFx.Enabled then sunRaysFx.Enabled = false end
+    if shaderBloomFx and shaderBloomFx.Enabled then shaderBloomFx.Enabled = false end
 end
 
 local function update(dt)
@@ -818,9 +740,9 @@ local function update(dt)
     local fpsShadLock = updateFPSBoost(cfg().Optimization, cam)
 
     if not fpsShadLock then
-        if W.NoShadows or fbOn or W.Shaders then
+        if W.NoShadows or fbOn then
             if worldOrig.globalShadows == nil then worldOrig.globalShadows = Lighting.GlobalShadows end
-            local wantShadows = (not W.NoShadows) and (not fbOn) and (W.Shaders == true)
+            local wantShadows = (not W.NoShadows) and (not fbOn)
             if Lighting.GlobalShadows ~= wantShadows then Lighting.GlobalShadows = wantShadows end
         elseif worldOrig.globalShadows ~= nil then
             Lighting.GlobalShadows = worldOrig.globalShadows

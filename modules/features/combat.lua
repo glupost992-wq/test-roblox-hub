@@ -65,54 +65,20 @@ local Combat = (function()
         hvhState.camOffHum, hvhState.savedCamOff = nil, nil
     end
 
-    local function checkPostureWhen(whenMode, C, now)
-        if whenMode == "При стрельбе / Аимботе" then
-            local hasTgt = (Aimbot and Aimbot.getTarget and Aimbot.getTarget() ~= nil)
-            local lastSh = (Aimbot and Aimbot.getLastShotAt and Aimbot.getLastShotAt()) or 0
-            return hasTgt or ((now - lastSh) < 0.45) or UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-        elseif whenMode == "Только с Anti-Aim" then
-            return (C.DesyncEnabled == true) or (C.SpinEnabled == true) or (C.JitterYaw == true) or (C.StrafeEnabled == true)
-        end
+    local desyncCycle = { vt = 0.4, gt = 0.13, yawOff = 0, yOff = 0, flipAt = 0, flipState = false }
+
+    local function checkPostureWhen()
         return true
     end
 
     local function evalPosture(C, now)
-        local rollRad, pitchRad, drop, crouchRatio = 0, 0, 0, 0
-        if C.LeanEnabled and checkPostureWhen(C.LeanWhen or "Всегда (Always)", C, now) then
-            local ang = math.rad(clamp(C.LeanAngle or 45, 5, 85))
-            local spd = clamp(C.LeanSpeed or 12, 1, 30)
-            local mode = C.LeanMode or "Зигзаг (Jitter)"
-            if mode == "Влево (Left)" then
-                rollRad = ang
-            elseif mode == "Вправо (Right)" then
-                rollRad = -ang
-            elseif mode == "Зигзаг (Jitter)" then
-                rollRad = ((floor(now * spd) % 2 == 0) and 1 or -1) * ang
-            elseif mode == "Волна (Sway)" then
-                rollRad = sin(now * spd) * ang
-            else
-                rollRad = (math.random() * 2 - 1) * ang
-            end
-            pitchRad = math.rad(clamp(C.LeanForward or 20, -45, 70))
-        end
-        if C.CrouchEnabled and checkPostureWhen(C.CrouchWhen or "Всегда (Always)", C, now) then
-            local depth = clamp(C.CrouchDepth or 1.35, 0.2, 2.4)
-            local cSpd = clamp(C.CrouchSpeed or 10, 1, 30)
-            local cMode = C.CrouchMode or "Спам приседом (Fake Duck)"
-            if cMode == "Постоянный (Hold)" then
-                crouchRatio = 1
-            elseif cMode == "Спам приседом (Fake Duck)" then
-                crouchRatio = (floor(now * cSpd) % 2 == 0) and 1 or 0
-            else
-                crouchRatio = 0.35 + 0.65 * abs(sin(now * cSpd + math.noise(now * 4, 0, 0) * 2))
-            end
-            drop = depth * crouchRatio
-        end
-        return rollRad, pitchRad, drop, crouchRatio
+        return 0, 0, 0, 0
     end
 
+    -- Visual-only Pitch (head/waist tilt down or up) — never fights camera or Desync vector
     local function applyPosture(char, hum, root, C, now, menuOpen)
-        if menuOpen or (not C.LeanEnabled and not C.CrouchEnabled) then
+        local pitchMode = C.DesyncPitch or "Нет"
+        if menuOpen or (pitchMode ~= "Вниз (Down)" and pitchMode ~= "Вверх (Up)") then
             if next(hvhState.savedJoints) ~= nil or hvhState.camOffHum then
                 restorePosture()
             end
@@ -122,14 +88,7 @@ local Combat = (function()
             restorePosture()
             hvhState.postureChar = char
         end
-        local rollRad, pitchRad, drop, crouchRatio = evalPosture(C, now)
-        if rollRad == 0 and pitchRad == 0 and drop == 0 then
-            if next(hvhState.savedJoints) ~= nil or hvhState.camOffHum then
-                restorePosture()
-            end
-            return
-        end
-
+        local pitchRad = (pitchMode == "Вниз (Down)") and math.rad(75) or -math.rad(70)
         local function saveJoint(m)
             if not m or not m:IsA("Motor6D") then return nil end
             local orig = hvhState.savedJoints[m]
@@ -139,62 +98,31 @@ local Combat = (function()
             end
             return orig
         end
-
-        local lowerTorso = char:FindFirstChild("LowerTorso")
         local upperTorso = char:FindFirstChild("UpperTorso")
-        local lowerRoot = lowerTorso and lowerTorso:FindFirstChild("Root")
         local waist = upperTorso and upperTorso:FindFirstChild("Waist")
-
-        if lowerRoot or waist then
-            if lowerRoot then
-                local origR = saveJoint(lowerRoot)
-                if origR then
-                    lowerRoot.C0 = cfNew(origR.Position + v3(0, -drop, 0)) * (origR - origR.Position)
-                end
-            end
-            if waist then
-                local origW = saveJoint(waist)
-                if origW then
-                    waist.C0 = cfNew(origW.Position) * cfAng(-pitchRad, 0, rollRad) * (origW - origW.Position)
-                end
-            end
-            for _, hipSpec in ipairs({ { "LeftUpperLeg", "LeftHip" }, { "RightUpperLeg", "RightHip" } }) do
-                local leg = char:FindFirstChild(hipSpec[1])
-                local hip = leg and leg:FindFirstChild(hipSpec[2])
-                if hip then
-                    local origH = saveJoint(hip)
-                    if origH then
-                        if drop > 0 then
-                            hip.C0 = cfNew(origH.Position + v3(0, drop * 0.55, 0)) * cfAng(math.rad(32 * crouchRatio), 0, 0) * (origH - origH.Position)
-                        else
-                            hip.C0 = origH
-                        end
-                    end
-                end
+        if waist then
+            local origW = saveJoint(waist)
+            if origW then
+                waist.C0 = cfNew(origW.Position) * cfAng(-pitchRad * 0.6, 0, 0) * (origW - origW.Position)
             end
         else
             local rootJ = root:FindFirstChild("RootJoint")
             if rootJ then
                 local origRJ = saveJoint(rootJ)
                 if origRJ then
-                    rootJ.C0 = cfNew(origRJ.Position + v3(0, -drop, 0)) * cfAng(-pitchRad, 0, rollRad) * (origRJ - origRJ.Position)
+                    rootJ.C0 = cfNew(origRJ.Position) * cfAng(-pitchRad * 0.5, 0, 0) * (origRJ - origRJ.Position)
                 end
             end
         end
-
-        local tpOn = cfg().ThirdPerson and cfg().ThirdPerson.Enabled
-        if (not tpOn) and (C.CrouchNoCamShake ~= false) and drop > 0 then
-            if hvhState.camOffHum ~= hum then
-                if hvhState.camOffHum and hvhState.camOffHum.Parent and hvhState.savedCamOff ~= nil then
-                    pcall(function() hvhState.camOffHum.CameraOffset = hvhState.savedCamOff end)
-                end
-                hvhState.camOffHum = hum
-                hvhState.savedCamOff = hum.CameraOffset
+        local head = char:FindFirstChild("Head")
+        local neck = (head and head:FindFirstChild("Neck"))
+            or (upperTorso and upperTorso:FindFirstChild("Neck"))
+            or (char:FindFirstChild("Torso") and char.Torso:FindFirstChild("Neck"))
+        if neck and not C.LookAtTarget then
+            local origN = saveJoint(neck)
+            if origN then
+                neck.C0 = cfNew(origN.Position) * cfAng(-pitchRad * 0.45, 0, 0) * (origN - origN.Position)
             end
-            hum.CameraOffset = hvhState.savedCamOff + v3(0, drop, 0)
-        elseif hvhState.camOffHum and hvhState.camOffHum.Parent and hvhState.savedCamOff ~= nil then
-            pcall(function() hvhState.camOffHum.CameraOffset = hvhState.savedCamOff end)
-            hvhState.camOffHum, hvhState.savedCamOff = nil, nil
         end
     end
 
@@ -471,13 +399,17 @@ local Combat = (function()
     end
 
     local function syncGhost(slot, active, char, root, targetCF, col, trans)
-        if (not active) or (not char) or (not root) or (not targetCF) then
+        if not char then
             clearGhost(slot)
             return
         end
         local cam = workspace.CurrentCamera
         if not cam then clearGhost(slot) return end
         local g = ghostSlots[slot]
+        if (not active) then
+            if g then clearGhost(slot) end
+            return
+        end
         if (not g) or (g.char ~= char) or (not g.folder) or (not g.folder.Parent) then
             clearGhost(slot)
             local folder = Instance.new("Folder")
@@ -496,14 +428,24 @@ local Combat = (function()
                     vis.CastShadow = false
                     vis.Material = Enum.Material.Neon
                     vis.Color = col
-                    vis.Transparency = trans
+                    vis.Transparency = targetCF and trans or 1
                     vis.Parent = folder
                     parts[ch] = vis
                 end
             end
-            g = { folder = folder, char = char, parts = parts }
+            g = { folder = folder, char = char, parts = parts, vis = (targetCF ~= nil) }
             ghostSlots[slot] = g
         end
+        if not targetCF then
+            if g.vis then
+                for _, vis in pairs(g.parts) do
+                    if vis and vis.Parent then vis.Transparency = 1 end
+                end
+                g.vis = false
+            end
+            return
+        end
+        g.vis = true
         local rootInv = root.CFrame:Inverse()
         for src, vis in pairs(g.parts) do
             if src.Parent and vis and vis.Parent then
@@ -784,59 +726,57 @@ local Combat = (function()
         end
     end
 
-    local function computeDesyncCF(C, root, dt, now, forceVoid)
-        local mode = forceVoid and "Void" or (C.DesyncMode or "Void")
-        local baseCF = root.CFrame
+    local function computeDesyncCF(C, root, dt, now)
+        local mode = C.DesyncMode or "Safe Jitter"
         local pos = root.Position
         local rng = clamp(C.DesyncRange or 28, 4, 150)
+        local antiPred = C.DesyncAntiPredict ~= false
         local outCF = nil
-        if mode == "Void" then
-            outCF = cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
+
+        if mode == "Safe Jitter" then
+            local a = math.random() * math.pi * 2
+            local d = antiPred and (rng * (0.35 + math.random() * 0.65)) or rng
+            local yJit = antiPred and (-3.5 + math.random() * 9) or 0
+            outCF = cfNew(pos + v3(cos(a) * d, yJit, sin(a) * d)) * cfAng(0, math.random() * math.pi * 2, 0)
+        elseif mode == "Orbit Desync" then
+            local speed = antiPred and (14 + sin(now * 3.7) * 6) or 16
+            local a = (now * speed + (antiPred and desyncCycle.yawOff or 0)) % (math.pi * 2)
+            local rad = antiPred and clamp(rng * (0.7 + 0.3 * cos(now * 5.3)), 4, 150) or rng
+            local y = antiPred and (sin(now * 9.1) * 4.2 + (math.random() - 0.5) * 1.4) or (sin(now * 8) * 3)
+            outCF = cfNew(pos + v3(cos(a) * rad, y, sin(a) * rad)) * cfAng(0, -a + (antiPred and (math.random() - 0.5) * 0.8 or 0), 0)
+        elseif mode == "Sky Flick" then
+            if antiPred then
+                if now >= desyncCycle.flipAt then
+                    desyncCycle.flipState = not desyncCycle.flipState
+                    desyncCycle.flipAt = now + (0.028 + math.random() * 0.055)
+                    desyncCycle.yOff = rng * (0.65 + math.random() * 0.35)
+                end
+                outCF = desyncCycle.flipState and cfNew(pos + v3((math.random() - 0.5) * 6, desyncCycle.yOff, (math.random() - 0.5) * 6)) * cfAng(0, math.random() * math.pi * 2, 0) or nil
+            else
+                local flip = floor(now * 24) % 2 == 0
+                outCF = flip and cfNew(pos + v3(0, rng, 0)) or nil
+            end
         elseif mode == "Spam Void" then
             voidTimer += dt
-            local vt = clamp(C.VoidTime or 0.4, 0.05, 2)
-            local gt = clamp(C.GroundTime or 0.13, 0.05, 2)
+            local baseVt = clamp(C.VoidTime or 0.4, 0.05, 2)
+            local baseGt = clamp(C.GroundTime or 0.13, 0.05, 2)
+            local vt = antiPred and desyncCycle.vt or baseVt
+            local gt = antiPred and desyncCycle.gt or baseGt
             outCF = (voidTimer < vt)
                 and cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
                 or nil
-            if voidTimer >= vt + gt then voidTimer = 0 end
-        elseif mode == "Safe Jitter" then
-            local a = math.random() * math.pi * 2
-            local d = rng * (0.4 + math.random() * 0.6)
-            outCF = cfNew(pos + v3(cos(a) * d, -4 + math.random() * 10, sin(a) * d)) * cfAng(0, math.random() * math.pi * 2, 0)
-        elseif mode == "Orbit Desync" then
-            local a = (now * 16) % (math.pi * 2)
-            outCF = cfNew(pos + v3(cos(a) * rng, sin(now * 8) * 3, sin(a) * rng)) * cfAng(0, -a, 0)
-        elseif mode == "Sky Flick" then
-            local flip = floor(now * 24) % 2 == 0
-            outCF = flip and cfNew(pos + v3(0, rng, 0)) or baseCF
-        elseif mode == "Chaos" then
-            local t = now * 999
-            outCF = cfNew(pos + v3(sin(t) * 9e8, abs(cos(t * 1.3)) * 9e8, sin(t * 0.7) * 9e8))
-        elseif mode == "Epilepsy" then
-            local flip = floor(now * 60) % 2 == 0
-            outCF = flip and cfNew(pos + v3(9e8, 9e8, 9e8)) or cfNew(pos + v3(-9e8, -9e8, -9e8))
+            if voidTimer >= vt + gt then
+                voidTimer = 0
+                desyncCycle.vt = clamp(baseVt * (0.72 + math.random() * 0.56), 0.04, 2.2)
+                desyncCycle.gt = clamp(baseGt * (0.70 + math.random() * 0.60), 0.04, 2.2)
+                desyncCycle.yawOff = math.random() * math.pi * 2
+            end
+        elseif mode == "Void" then
+            outCF = cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
         elseif mode == "Underground" then
-            outCF = cfNew(pos - v3(0, 6, 0)) * cfAng(math.pi * 0.5, 0, 0)
+            outCF = cfNew(pos - v3(0, antiPred and (5.5 + math.random() * 1.6) or 6, 0)) * cfAng(math.pi * 0.5, 0, 0)
         elseif mode == "Custom" then
-            outCF = baseCF + v3(C.CustomX or 0, C.CustomY or 0, C.CustomZ or 0)
-        end
-        if outCF and mode ~= "Underground" then
-            local rollRad, pitchRad, drop = evalPosture(C, now)
-            if drop > 0 then
-                outCF = outCF - v3(0, drop, 0)
-            end
-            if rollRad ~= 0 or pitchRad ~= 0 then
-                outCF = outCF * cfAng(-pitchRad, 0, rollRad)
-            end
-            local pitchMode = C.DesyncPitch or "Нет"
-            if pitchMode == "Вниз (Down)" then
-                outCF = outCF * cfAng(-math.rad(89), 0, 0)
-            elseif pitchMode == "Вверх (Up)" then
-                outCF = outCF * cfAng(math.rad(89), 0, 0)
-            elseif pitchMode == "Случайный (Random)" then
-                outCF = outCF * cfAng(math.rad((math.random() * 178) - 89), 0, 0)
-            end
+            outCF = cfNew(pos + v3(C.CustomX or 0, C.CustomY or 0, C.CustomZ or 0))
         end
         return outCF
     end
@@ -939,31 +879,16 @@ local Combat = (function()
             end
         end
 
-        -- SpinBot & Jitter Yaw (Anti-Aim rotation)
-        if (C.SpinEnabled or C.JitterYaw) and not C.LookAtTarget and not meleeActive and not menuOpen then
+        -- Visual-only SpinBot (never touches camera or Desync offset)
+        if C.SpinEnabled and not C.LookAtTarget and not meleeActive and not menuOpen then
             if autoRotateHum ~= hum then
                 restoreAutoRotate()
                 autoRotateHum = hum
                 savedAutoRotate = hum.AutoRotate
             end
             if hum.AutoRotate then hum.AutoRotate = false end
-            local yaw = 0
-            if C.SpinEnabled then
-                spinAngle = (spinAngle + dt * clamp(C.SpinSpeed or 24, 1, 80)) % (math.pi * 2)
-                yaw = spinAngle
-            else
-                local cam = workspace.CurrentCamera
-                if cam then
-                    local lv = cam.CFrame.LookVector
-                    yaw = math.atan2(-lv.X, -lv.Z) + math.pi
-                end
-            end
-            if C.JitterYaw then
-                local jRad = math.rad(clamp(C.JitterRange or 75, 5, 180))
-                local stepFlip = (floor(now * 30) % 2 == 0) and 1 or -1
-                yaw = yaw + stepFlip * jRad
-            end
-            root.CFrame = cfNew(root.Position) * cfAng(0, yaw, 0)
+            spinAngle = (spinAngle + dt * clamp(C.SpinSpeed or 24, 1, 80)) % (math.pi * 2)
+            root.CFrame = cfNew(root.Position) * cfAng(0, spinAngle, 0)
         elseif autoRotateHum then
             restoreAutoRotate()
         end
@@ -1038,50 +963,8 @@ local Combat = (function()
             hvhState.peekTargetChar, hvhState.peekKillArmed = nil, false
         end
 
-        -- Target Strafe
-        local strafeCF = nil
-        if (not meleeActive) and C.StrafeEnabled and not menuOpen and targetAlive then
-            local tRoot = getRootPart(targetChar) or resolvePart(targetChar, "HumanoidRootPart")
-            if isPartValid(tRoot) then
-                strafeTime += dt
-                local tPos = partPos(tRoot)
-                local mode = C.StrafeMode or "Orbit"
-                if mode == "Orbit" then
-                    local spd = C.StrafeSpeed or 12
-                    local dst = C.StrafeDistance or 12
-                    local h = C.StrafeHeight or 4
-                    strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * spd) * dst, h, sin(strafeTime * spd) * dst), tPos)
-                elseif mode == "Random" then
-                    local t = strafeTime * clamp(C.StrafeSpeed or 12, 1, 40)
-                    local dst = C.StrafeDistance or 12
-                    local off = v3(math.noise(t, 0, 0) * dst * 1.4, C.StrafeHeight or 4, math.noise(0, 0, t) * dst * 1.4)
-                    strafeCF = CFrame.lookAt(tPos + off, tPos)
-                elseif mode == "Spiral" then
-                    local spd = C.StrafeSpeed or 12
-                    local dst = (C.StrafeDistance or 12) * (0.6 + 0.4 * abs(sin(strafeTime * 2.5)))
-                    local h = (C.StrafeHeight or 4) + sin(strafeTime * 4) * 3.5
-                    strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * spd) * dst, h, sin(strafeTime * spd) * dst), tPos)
-                elseif mode == "ZigZag" then
-                    local spd = C.StrafeSpeed or 12
-                    local dst = C.StrafeDistance or 12
-                    local h = C.StrafeHeight or 4
-                    local side = sin(strafeTime * spd) * dst
-                    local depth = cos(strafeTime * spd * 0.5) * (dst * 0.55)
-                    strafeCF = CFrame.lookAt(tPos + v3(side, h, depth), tPos)
-                elseif mode == "Void Shoot" then
-                    strafeVoidTimer += dt
-                    local lastSh = (Aimbot and Aimbot.getLastShotAt and Aimbot.getLastShotAt()) or 0
-                    local firing = (UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (now - lastSh) < 0.18) and char:FindFirstChildWhichIsA("Tool") ~= nil
-                    if firing then
-                        if strafeVoidTimer >= 0.13 then voidPhase = not voidPhase; strafeVoidTimer = 0 end
-                        strafeCF = voidPhase and cfNew(tPos + v3(0, 1000, 0)) or CFrame.lookAt(tPos + v3(0, 3, 3), tPos)
-                    else
-                        strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * 10) * 10, C.StrafeHeight or 4, sin(strafeTime * 10) * 10), tPos)
-                    end
-                end
-            end
-        end
-        currentStrafeCF = strafeCF
+        -- Target Strafe removed
+        currentStrafeCF = nil
 
         -- Fake Lag
         hvhState.activeLagCF = nil
@@ -1098,39 +981,23 @@ local Combat = (function()
             hvhState.fakeLagCF = nil
         end
 
-        -- Lean & Crouch Posture (Anti-Aim)
+        -- Visual-only Pitch (Head/Waist tilt down or up)
         applyPosture(char, hum, root, C, now, menuOpen)
 
-        -- Desync
-        local autoVoidActive = (C.AutoVoidOnHit or C.AutoVoidLowHP) and (now < autoVoidUntil)
-        local desyncWant = (C.DesyncEnabled or autoVoidActive) and (not menuOpen)
-        if desyncWant and C.DesyncToolCheck and not autoVoidActive and char:FindFirstChildWhichIsA("Tool") then
+        -- Upgraded Desync with optional auto-pause while shooting
+        local desyncWant = (C.DesyncEnabled == true) and (not menuOpen)
+        if desyncWant and C.DesyncToolCheck and char:FindFirstChildWhichIsA("Tool") then
             desyncWant = false
         end
-        local dCF = desyncWant and computeDesyncCF(C, root, dt, now, autoVoidActive and not C.DesyncEnabled) or nil
+        if desyncWant and (C.DesyncPauseOnShoot ~= false) then
+            local lastSh = (Aimbot and Aimbot.getLastShotAt and Aimbot.getLastShotAt()) or 0
+            local shootingNow = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or ((now - lastSh) < 0.08)
+            if shootingNow then desyncWant = false end
+        end
+        local dCF = desyncWant and computeDesyncCF(C, root, dt, now) or nil
         desyncTargetCF = dCF
 
-        if strafeCF then
-            if C.StrafeSpoof then
-                local realCF = root.CFrame
-                local cam = workspace.CurrentCamera
-                if cam and not spectateTargetName then cam.CameraSubject = getSetback(realCF) end
-                root.CFrame = dCF or strafeCF
-                spoofSavedCF, spoofRoot = realCF, root
-            else
-                root.CFrame = strafeCF
-                if dCF then
-                    local realCF = root.CFrame
-                    local cam = workspace.CurrentCamera
-                    if cam and not spectateTargetName then cam.CameraSubject = getSetback(realCF) end
-                    root.CFrame = dCF
-                    spoofSavedCF, spoofRoot = realCF, root
-                else
-                    local cam = workspace.CurrentCamera
-                    if cam and not spectateTargetName and setbackPart and cam.CameraSubject == setbackPart then cam.CameraSubject = hum end
-                end
-            end
-        elseif dCF then
+        if dCF then
             local realCF = root.CFrame
             local cam = workspace.CurrentCamera
             if cam and not spectateTargetName then cam.CameraSubject = getSetback(realCF) end
@@ -1163,7 +1030,7 @@ local Combat = (function()
     local function beginFrame()
         if isUnloaded then return end
         local C = cfg().Combat
-        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and C.StrafeSpoof) or (hvhState.activeLagCF ~= nil)
+        local keepCamSpoof = (desyncTargetCF ~= nil) or (hvhState.activeLagCF ~= nil)
         restoreSpoof(not keepCamSpoof)
     end
 
@@ -1176,30 +1043,13 @@ local Combat = (function()
         local root = char and char:FindFirstChild("HumanoidRootPart")
 
         local now = clock()
-        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and C.StrafeSpoof) or (hvhState.activeLagCF ~= nil)
+        local keepCamSpoof = (desyncTargetCF ~= nil) or (hvhState.activeLagCF ~= nil)
         restoreSpoof(not keepCamSpoof)
 
         local menuOpen = (Library and Library._window and Library._window._visible) == true
 
-        -- AutoVoidOnHit & AutoVoidLowHP health monitor
-        if char then
-            local hp, maxHp, alive = Module.getHealth(char, hum)
-            if alive and hp and hp > 0 then
-                if C.AutoVoidOnHit and lastSelfHealth ~= nil and hp < lastSelfHealth then
-                    autoVoidUntil = now + clamp(C.AutoVoidDuration or 2.0, 0.2, 8.0)
-                end
-                if C.AutoVoidLowHP and (hp / max(maxHp or 100, 1)) * 100 <= clamp(C.AutoVoidHPThresh or 35, 5, 95) then
-                    autoVoidUntil = max(autoVoidUntil, now + 0.35)
-                end
-                lastSelfHealth = hp
-            else
-                lastSelfHealth = nil
-                autoVoidUntil = 0
-            end
-        else
-            lastSelfHealth = nil
-            autoVoidUntil = 0
-        end
+        autoVoidUntil = 0
+        lastSelfHealth = nil
 
         -- Target validation & AutoClosest
         if lockedTarget and (lockedTarget.Parent ~= Players or lockedTarget == LP) then
@@ -1216,7 +1066,7 @@ local Combat = (function()
 
         updateHitboxes(C, now)
 
-        local needTarget = C.AutoClosest or C.StrafeEnabled or C.LookAtTarget or C.Tracer or C.TargetGlue or C.MeleeBackTP
+        local needTarget = C.AutoClosest or C.LookAtTarget or C.Tracer or C.TargetGlue or C.MeleeBackTP
         if C.AutoClosest and not manualTargetName and needTarget and cam and not menuOpen then
             if (not lockedTarget) or (now - (hvhState.lastClosePickAt or 0)) >= 0.08 then
                 hvhState.lastClosePickAt = now
@@ -1226,14 +1076,13 @@ local Combat = (function()
         end
 
         -- Ghost Visualizers & Auto-Peek Ring
-        syncGhost("desync", (C.DesyncEnabled or now < autoVoidUntil) and C.DesyncRig, char, root, desyncTargetCF, C.DesyncRigColor or rgb(90, 175, 255), C.DesyncRigTrans or 0.5)
-        syncGhost("strafe", C.StrafeEnabled and C.StrafeVis, char, root, currentStrafeCF, C.StrafeVisColor or rgb(255, 90, 120), 0.35)
+        syncGhost("desync", C.DesyncEnabled and C.DesyncRig, char, root, desyncTargetCF, C.DesyncRigColor or rgb(90, 175, 255), C.DesyncRigTrans or 0.5)
         syncGhost("fakelag", C.FakeLag and (C.FakeLagVis ~= false) and (hvhState.fakeLagCF ~= nil), char, root, hvhState.fakeLagCF, C.FakeLagColor or rgb(255, 165, 80), 0.45)
         syncPeekRing(cam, C, char, root)
 
-        local wantHb = (C.DesyncEnabled or ((C.AutoVoidOnHit or C.AutoVoidLowHP) and now < autoVoidUntil) or C.StrafeEnabled
-            or C.LookAtTarget or C.TargetGlue or C.MeleeBackTP or C.SpinEnabled or C.JitterYaw
-            or C.LeanEnabled or C.CrouchEnabled or C.AutoPeek or C.FakeLag)
+        local hasVisPitch = (C.DesyncPitch == "Вниз (Down)" or C.DesyncPitch == "Вверх (Up)")
+        local wantHb = (C.DesyncEnabled or C.LookAtTarget or C.TargetGlue or C.MeleeBackTP
+            or C.SpinEnabled or hasVisPitch or C.AutoPeek or C.FakeLag)
             and (hum ~= nil and hum.Health > 0)
         syncHb(wantHb)
         if not wantHb then

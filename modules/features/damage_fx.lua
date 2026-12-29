@@ -41,7 +41,7 @@ local function trackDamagePopup(plr, d, parts)
         return
     end
     local wantDmg = cfg().ESP.DamageNumbers
-    local wantHit = cfg().Hitmarker.Enabled or cfg().Hitmarker.KillEffect or cfg().Vignette.KillFlash
+    local wantHit = cfg().Hitmarker.Enabled
     if not wantDmg and not wantHit then
         d._lastHP = cur
         return
@@ -84,12 +84,6 @@ local function trackDamagePopup(plr, d, parts)
                 if cfg().Hitmarker.Enabled then
                     hitmarkerState.born = now
                     hitmarkerState.isKill = (cur <= 0)
-                end
-                if cfg().Vignette.KillFlash and cur <= 0 then
-                    hitmarkerState.killFlashBorn = now
-                end
-                if cfg().Hitmarker.KillEffect and cur <= 0 then
-                    spawnKillBurst(partPos(head), cfg().Hitmarker.KillColor)
                 end
             end
         end

@@ -47,22 +47,6 @@ do
         addColorPicker(d, "OutdoorCol", "На улице (Outdoor)", { "World", "OutdoorAmbient" })
     end)
 
-    CUR_GROUP = "Отражения и шейдеры"
-    local sh = Tabs.World:AddLeftGroupbox("Отражения (Шейдеры)")
-    addToggle(sh, "ShadersOn", "Шейдерные отражения", { "World", "Shaders" },
-        "Включает PBR-отражения окружения и неба, глянец поверхностей карты, отражения на воде и солнечные лучи (RTX/Shader-эффект).")
-    withDep(sh, "ShadersOn", true, function(d)
-        addDropdown(d, "ShaderMode", "Режим шейдера", { "World", "ShaderMode" },
-            { "RTX Gloss", "Wet / Rain", "Chrome Mirror", "Cinematic" },
-            "RTX Gloss — реалистичный глянец и блики; Wet / Rain — эффект мокрого пола; Chrome Mirror — зеркальный блеск; Cinematic — мягкие кино-шейдеры.")
-        addSlider(d, "ShaderIntensity", "Сила отражений", { "World", "ShaderIntensity" }, 0.1, 1.0, 2,
-            "Интенсивность отражения неба, глянца поверхностей, воды и световых лучей.")
-        addToggle(d, "ShaderSurfaces", "Глянец поверхностей карты", { "World", "ShaderSurfaces" },
-            "Добавляет зеркальное отражение неба на пол, стены и объекты карты (в режиме Wet / Rain делает поверхности мокрыми).")
-        addToggle(d, "ShaderSunRays", "Солнечные лучи (SunRays)", { "World", "ShaderSunRays" },
-            "Добавляет объёмные световые лучи (SunRaysEffect) от солнца или луны.")
-    end)
-
     CUR_GROUP = "Fullbright и видимость"
     local fb = Tabs.World:AddLeftGroupbox("Fullbright и видимость")
     addToggle(fb, "WorldFullbright", "Fullbright (фуллбрайт)", { "World", "Fullbright" },

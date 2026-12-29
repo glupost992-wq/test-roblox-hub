@@ -305,8 +305,7 @@ end
 local function updateESP(dt)
     if isUnloaded then return end
     local espOn = cfg().ESP.Enabled
-    local radarOn = cfg().Radar.Enabled
-    local needPlayers = espOn or radarOn or cfg().Overlay.TargetHUD or cfg().Hitmarker.Enabled or cfg().Hitmarker.KillEffect or cfg().Vignette.KillFlash or cfg().LookingAlert.Enabled or cfg().FootstepRings.Enabled
+    local needPlayers = espOn or cfg().Hitmarker.Enabled or cfg().LookingAlert.Enabled or cfg().FootstepRings.Enabled
     C.useRCF = C.HAS_RCF and cfg().ESP.SmoothCF
 
     if not needPlayers then
@@ -341,11 +340,7 @@ local function updateESP(dt)
                 hideESP(d)
                 d._espHidden = true
             end
-            local rd = renderData[plr]
-            if radarOn and rd and rd.inRadar and d.drawings then
-                d._allHidden = false
-                RadarFX.drawDot(d.drawings, rd)
-            elseif d.drawings and not d._radarHidden then
+            if d.drawings and not d._radarHidden then
                 ESPDraw.hideRadar(d.drawings)
                 d._radarHidden = true
             end
@@ -383,10 +378,7 @@ local function updateESP(dt)
                 hideESP(d)
                 d._espHidden = true
             end
-            if rd.inRadar then
-                d._radarHidden, d._allHidden = false, false
-                RadarFX.drawDot(dr, rd)
-            elseif not d._radarHidden then
+            if not d._radarHidden then
                 ESPDraw.hideRadar(dr)
                 d._radarHidden = true
             end

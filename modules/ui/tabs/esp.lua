@@ -268,33 +268,6 @@ do
     end
 
     do
-        CUR_GROUP = "Мини-радар (2D)"
-        local rd = Tabs.ESP:AddRightGroupbox("Мини-радар (2D)")
-        addToggle(rd, "RadarOn", "Включить радар", { "Radar", "Enabled" },
-            "Включает 2D мини-карту с позициями игроков вокруг вас. Горячую клавишу можно назначить в «Настройки UI».")
-        withDep(rd, "RadarOn", true, function(d)
-            addDropdown(d, "RadarPos", "Угол экрана", { "Radar", "Position" },
-                { "TopLeft", "TopRight", "BottomLeft", "BottomRight" },
-                "Угол экрана, в котором закрепляется окно радара (автоматически смещается ниже HUD, чтобы не перекрывать их).",
-                function()
-                    if not isSyncingUI then cfg().Radar.PosX = -1 cfg().Radar.PosY = -1 end
-                end)
-            addSlider(d, "RadarSize", "Размер радара", { "Radar", "Size" }, 80, 260, 0,
-                "Ширина и высота квадратного радара в пикселях.")
-            addSlider(d, "RadarRange", "Радиус (стады)", { "Radar", "Range" }, 50, 25000, 0,
-                "На какой дистанции игроки попадают в границы радара.")
-            addSlider(d, "RadarOpacity", "Плотность фона", { "Radar", "Opacity" }, 0.1, 1, 2,
-                "Насколько плотным будет тёмный фон мини-радара.")
-            addSlider(d, "RadarDot", "Размер точек", { "Radar", "DotSize" }, 2, 6, 0,
-                "Размер маркеров игроков на радаре.")
-            addToggle(d, "RadarLook", "Направление взгляда", { "Radar", "ShowLookDir" },
-                "Рисует короткую чёрточку от каждой точки на радаре в сторону, куда смотрит игрок.")
-            addToggle(d, "RadarSweep", "Луч радара (Sweep)", { "Radar", "Sweep" },
-                "Добавляет тактическую развёртку радара, кольца дистанции (33%/66%) и подсветку приоритетной цели.")
-        end)
-    end
-
-    do
         CUR_GROUP = "Поиск объектов (Object ESP)"
         local o = Tabs.ESP:AddRightGroupbox("Поиск объектов (Object ESP)")
         local function setObjFilterPreset(filterStr, enableOn)

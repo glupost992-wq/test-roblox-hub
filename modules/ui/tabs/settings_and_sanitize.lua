@@ -98,25 +98,18 @@ do
             if Window and Window.SyncMiniButton then Window:SyncMiniButton() end
         end)
     addToggle(ui, "UiChibiOn", "Чиби Эрис (маскот)", { "UI", "ChibiEris" },
-        "Анимированная Чиби Эрис в углу окна меню (можно перетаскивать по окну и нажимать для смены гифки и фраз).",
+        "Анимированная Чиби Эрис в углу окна меню (можно перетаскивать по окну и нажимать для фраз).",
         function()
             if UiBg and UiBg.applyChibi then UiBg.applyChibi() end
         end)
     withDep(ui, "UiChibiOn", true, function(d)
         addInput(d, "UiChibiId", "Гифка/Арт Чиби (URL/ID)", { "UI", "ChibiId" }, "eris:chibi, https://...gif или ID",
-            "По умолчанию eris:chibi (анимированные GIF Эрис с покадровым декодированием), либо прямая ссылка на .gif/.png/.jpg, ссылка Tenor/Giphy или Roblox ID.",
+            "По умолчанию одна встроенная GIF Эрис, либо прямая ссылка на .gif/.png/.jpg или Roblox ID.",
             function()
                 if isSyncingUI or (UiBg and UiBg._suppressChibiCb) then return end
                 if UiBg and UiBg.clearChibiFailures then UiBg.clearChibiFailures() end
                 if UiBg and UiBg.applyChibi then UiBg.applyChibi() end
             end)
-        d:AddButton({
-            Text = "Следующая гифка / арт Чиби",
-            Tooltip = "Переключает маскота на следующую анимированную гифку Эрис.",
-            Func = function()
-                if UiBg and UiBg.nextChibi then UiBg.nextChibi() end
-            end,
-        })
         addSlider(d, "UiChibiSize", "Размер Чиби (px)", { "UI", "ChibiSize" }, 64, 128, 0,
             "Размер рамки анимированной Чиби Эрис в окне меню.",
             function()
@@ -139,11 +132,6 @@ do
             end,
         })
     end)
-    addToggle(ui, "UiPreviewOn", "Окно превью ВХ", { "UI", "ShowPreview" },
-        "Пристыкованное справа окно с живым предпросмотром рамок, HP, скелета и плашек ВХ.",
-        function(v)
-            if Window and Window.SetPreviewVisible then Window:SetPreviewVisible(v) end
-        end)
     addDropdown(ui, "UiThemePreset", "Тема меню", { "UI", "Theme" },
         (Library and Library._themeOrder) or { "Crimson Eris", "Neverlose", "Obsidian Dark", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light" },
         "Готовые цветовые темы оформления для всего окна меню (по умолчанию — Crimson Eris).",
@@ -209,9 +197,8 @@ do
     kb:AddLabel("ВХ (ESP)"):AddKeyPicker("KeyESP", { Default = "None", Mode = "Toggle", NoUI = true, Text = "ВХ (ESP)" })
     kb:AddLabel("Тип рамки"):AddKeyPicker("KeyBox", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Тип рамки" })
     kb:AddLabel("Скелет"):AddKeyPicker("KeySkel", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Скелет" })
-    kb:AddLabel("Мини-радар"):AddKeyPicker("KeyRadar", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Мини-радар" })
     kb:AddLabel("3-е лицо"):AddKeyPicker("KeyTP", { Default = "None", Mode = "Toggle", NoUI = true, Text = "3-е лицо" })
-    regSearch("Горячие клавиши", "Бинды ВХ, рамки, скелета, радара и 3-го лица (по умолчанию None)")
+    regSearch("Горячие клавиши", "Бинды ВХ, рамки, скелета и 3-го лица (по умолчанию None)")
 
     local function applyStylePreset(name, patch)
         local root = cfg()
@@ -743,11 +730,19 @@ do
     local p = cfg()
     if p.ESP.UnlimitedDistance == nil then p.ESP.UnlimitedDistance = false end
     if p.ESP.BoxType == "Bracket" then p.ESP.BoxType = "3D Corner" end
-    local satMap = {
-        ["Cyber Drone"] = "Star", Shard = "Star", Seraph = "Sakura", Crystal = "Lotus",
-        Lantern = "Clover", Blade = "Crescent", Disc = "Snowflake", Diamond = "Star", Ring = "Planet", Orb = "Planet",
-    }
-    if satMap[p.Satellites.Shape] then p.Satellites.Shape = satMap[p.Satellites.Shape] end
+    if p.Combat then
+        local validD = { ["Safe Jitter"] = true, ["Orbit Desync"] = true, ["Sky Flick"] = true, ["Spam Void"] = true, Void = true, Underground = true, Custom = true }
+        if not validD[p.Combat.DesyncMode] then p.Combat.DesyncMode = "Safe Jitter" end
+        if p.Combat.DesyncPitch ~= "Вниз (Down)" and p.Combat.DesyncPitch ~= "Вверх (Up)" then p.Combat.DesyncPitch = "Нет" end
+        if p.Combat.DesyncAntiPredict == nil then p.Combat.DesyncAntiPredict = true end
+        if p.Combat.DesyncPauseOnShoot == nil then p.Combat.DesyncPauseOnShoot = true end
+        p.Combat.StrafeEnabled = false
+        p.Combat.LeanEnabled = false
+        p.Combat.CrouchEnabled = false
+        p.Combat.JitterYaw = false
+        p.Combat.AutoVoidOnHit = false
+        p.Combat.AutoVoidLowHP = false
+    end
     local scMap = { Glass = "Liquid Glass", ["Energy Rim"] = "Liquid Glass", Scanline = "Liquid Glass", ForceField = "Liquid Glass", Pulse = "Liquid Glass" }
     if scMap[p.SelfChams.Style] then p.SelfChams.Style = scMap[p.SelfChams.Style] end
     if Library and Library._legacyThemes and Library._legacyThemes[p.UI.Theme] then
@@ -759,10 +754,10 @@ do
     if type(p.UI.BgZoom) ~= "number" or p.UI.BgZoom < 1 then p.UI.BgZoom = 1.0 end
     if not p.UI.BgFxMode or p.UI.BgFxMode == "" then p.UI.BgFxMode = "Смешанный" end
     if type(p.UI.UiScale) ~= "number" or p.UI.UiScale < 0.8 or p.UI.UiScale > 1.3 then p.UI.UiScale = 1.00 end
-    if p.UI.MenuBlur == nil then p.UI.MenuBlur = true end
+    if p.UI.MenuBlur == nil then p.UI.MenuBlur = false end
     if p.UI.UiSounds == nil then p.UI.UiSounds = true end
     if p.UI.MiniButton == nil then p.UI.MiniButton = true end
-    if p.UI.ChibiEris == nil then p.UI.ChibiEris = true end
+    if p.UI.ChibiEris == nil then p.UI.ChibiEris = false end
     if type(p.UI.ChibiId) ~= "string" or p.UI.ChibiId == "" then p.UI.ChibiId = "eris:chibi" end
     if type(p.UI.ChibiSize) ~= "number" or p.UI.ChibiSize < 64 or p.UI.ChibiSize > 128 then p.UI.ChibiSize = 84 end
     if type(p.UI.ChibiSpeed) ~= "number" or p.UI.ChibiSpeed < 0.5 or p.UI.ChibiSpeed > 2.0 then p.UI.ChibiSpeed = 1.0 end

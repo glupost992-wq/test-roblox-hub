@@ -18,25 +18,7 @@ local UiBg = (function()
     local CHIBI_FRAMES_DIR = "glupost_hub/chibi_frames"
     local CACHE_EXTS = { ".png", ".jpg", ".jpeg", ".webp", ".gif" }
     local DEFAULT_ERIS_URL = "https://i0.wp.com/beneaththetangles.com/wp-content/uploads/2022/04/eris-boreas-greyrat-mushoku-tensei-art.jpg?resize=662%2C1024&ssl=1"
-    local CHIBI_PRESETS = {
-        "https://media.tenor.com/Zd3GFaJ_f6gAAAAM/eris-mushoku-tensei.gif",
-        "https://media.tenor.com/VnnYb_clsjwAAAAM/eris-mald.gif",
-        "https://media.tenor.com/amjG0T26598AAAAM/eris-mushoku-tensei.gif",
-        "https://media.tenor.com/nx0-0_QhHgIAAAAM/mushoku-tensei-eris.gif",
-        "https://media.tenor.com/VG7sXqxrbV0AAAAM/eris-mushoku-tensei.gif",
-        "https://media.tenor.com/IK8Jp7jaMnMAAAAM/eris-greyrat.gif",
-        "https://media.tenor.com/syoFqolv230AAAAM/eris-eris-boreas-greyrat.gif",
-        "https://media.tenor.com/t02NweN43-0AAAAM/eris-boreas-greyrat-mushoku-tensei.gif",
-        "https://media.tenor.com/kgCoKiHDrD8AAAAM/eris-greyrat-mushoku-tensei.gif",
-        "https://media.tenor.com/MecCyD9sGGsAAAAM/eris-boreas-greyrat-mushoku-tensei.gif",
-        "https://media.tenor.com/SOlubuFJa74AAAAM/eris-greyrat-mushoku-tensei.gif",
-        "https://media.tenor.com/5bG-KKkKfv8AAAAM/eris-mushoku-tensei.gif",
-    }
-    local CHIBI_STATIC_FALLBACKS = {
-        "https://safebooru.org/images/839/297dc93e6cf22de58c41382bf33620a1a15d514d.png",
-        "https://safebooru.org/images/516/f0dc28f0732f309c148aa1e850b1456790fb60bb.jpg",
-        "https://safebooru.org/images/3602/2a281b40718b5c98b165a318670a7b06c4b18410.png",
-    }
+    local DEFAULT_CHIBI_URL = "https://media.tenor.com/Zd3GFaJ_f6gAAAAM/eris-mushoku-tensei.gif"
 
     local screenGuiRef, mainFrameRef, bgLayer, bgImg, bgWash, bgWashGrad
     local bgAnimConn, bgSizeConn
@@ -45,8 +27,6 @@ local UiBg = (function()
     local urlAssetCache, urlPending, urlFailed = {}, {}, {}
     local erisUrls = {}
     local erisFetchFailedAt = 0
-    local chibiUrls = {}
-    local chibiFetchFailedAt = 0
     local chibiLastShownAsset = nil
     local chibiLastSourceKey = nil
     local chibiReqGen = 0
@@ -79,12 +59,7 @@ local UiBg = (function()
 
     local function diskKeyFor(key)
         if type(key) == "string" and key:match("^eris:chibi") then
-            local idx = tonumber(key:match("^eris:chibi:(%d+)$"))
-            local resolvedUrl = idx and (chibiUrls[idx] or CHIBI_PRESETS[idx])
-            if resolvedUrl then
-                return "chibi_v5:" .. resolvedUrl
-            end
-            return "chibi_v5:" .. key
+            return "chibi_v5:" .. DEFAULT_CHIBI_URL
         elseif type(key) == "string" and key:match("^eris:") then
             return "eris_v2:" .. key
         end
@@ -1048,60 +1023,6 @@ local UiBg = (function()
         return findCachedAsset(key)
     end
 
-    local function populateChibiList(allowNet)
-        local seen = {}
-        for _, u in ipairs(chibiUrls) do seen[u] = true end
-        for _, u in ipairs(CHIBI_PRESETS) do
-            if not seen[u] then
-                seen[u] = true
-                tinsert(chibiUrls, u)
-            end
-        end
-        if not allowNet or #chibiUrls > #CHIBI_PRESETS + 4 then return #chibiUrls > 0 end
-        if chibiFetchFailedAt > 0 and clock() - chibiFetchFailedAt < 12 then return #chibiUrls > 0 end
-
-        local added = 0
-        for _, searchUrl in ipairs({
-            "https://tenor.com/search/eris-greyrat-gifs",
-            "https://tenor.com/search/eris-mushoku-tensei-gifs",
-        }) do
-            local html = fetchUrlBytes(searchUrl, { ["Accept"] = "text/html" })
-            if html then
-                for gifU in html:gmatch("https://media%.tenor%.com/[%w%-%_]+/[^\"'<>%s]+%.gif") do
-                    local lowU = string.lower(gifU)
-                    if not seen[gifU] and lowU:find("eris", 1, true) and not lowU:find("epstein", 1, true) then
-                        seen[gifU] = true
-                        tinsert(chibiUrls, gifU)
-                        added += 1
-                        if added >= 10 then break end
-                    end
-                end
-            end
-            if added >= 10 then break end
-        end
-
-        if added == 0 then
-            local raw = fetchUrlBytes("https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+animated&limit=20&json=1", { ["Accept"] = "application/json" })
-            if raw then
-                local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, raw)
-                if ok and type(data) == "table" then
-                    for _, post in ipairs(data) do
-                        if type(post) == "table" then
-                            local u = normalizeNetUrl(post.file_url or post.sample_url)
-                            if u and not seen[u] and string.lower(u):match("%.gif$") then
-                                seen[u] = true
-                                tinsert(chibiUrls, u)
-                                added += 1
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        chibiFetchFailedAt = (added == 0) and clock() or 0
-        return #chibiUrls > 0
-    end
-
     local function resolveDirectMediaUrl(rawUrl, body)
         if type(body) ~= "string" then return nil end
         local head = string.lower(body:sub(1, 256))
@@ -1115,7 +1036,7 @@ local UiBg = (function()
         return normalizeNetUrl(cand)
     end
 
-    local function downloadChibiAsync(cacheKey, isChibiPool, chibiIdx, reqGen)
+    local function downloadChibiAsync(cacheKey, isDefaultChibi, _, reqGen)
         local failAt = urlFailed[cacheKey]
         if urlPending[cacheKey] then
             if reqGen then urlPending[cacheKey] = reqGen end
@@ -1133,51 +1054,15 @@ local UiBg = (function()
         end
         urlPending[cacheKey] = reqGen or true
         task.spawn(function()
-            local body, ext = nil, nil
-            local actualIdx, actualKey = chibiIdx, cacheKey
-            local usedFallback = false
-            if isChibiPool then
-                populateChibiList(chibiIdx > #CHIBI_PRESETS)
-                local n = #chibiUrls
-                if n > 0 then
-                    local tries = math.min(n, 6)
-                    for step = 0, tries - 1 do
-                        local idx = ((chibiIdx - 1 + step) % n) + 1
-                        local cand = chibiUrls[idx]
-                        local cFail = urlFailed[cand]
-                        if not (cFail and clock() - cFail < 10) then
-                            local b = fetchUrlBytes(cand)
-                            local e = b and detectImageExt(b, cand)
-                            if e then
-                                body, ext, actualIdx = b, e, idx
-                                actualKey = "eris:chibi:" .. tostring(idx)
-                                break
-                            else
-                                urlFailed[cand] = clock()
-                            end
-                        end
-                    end
-                end
-                if not ext then
-                    for _, fb in ipairs(CHIBI_STATIC_FALLBACKS) do
-                        local b = fetchUrlBytes(fb)
-                        local e = b and detectImageExt(b, fb)
-                        if e then
-                            body, ext, usedFallback = b, e, true
-                            break
-                        end
-                    end
-                end
-            else
-                body = fetchUrlBytes(cacheKey)
-                ext = body and detectImageExt(body, cacheKey)
-                if not ext and body then
-                    local directUrl = resolveDirectMediaUrl(cacheKey, body)
-                    if directUrl then
-                        local b2 = fetchUrlBytes(directUrl)
-                        local e2 = b2 and detectImageExt(b2, directUrl)
-                        if e2 then body, ext = b2, e2 end
-                    end
+            local fetchUrl = isDefaultChibi and DEFAULT_CHIBI_URL or cacheKey
+            local body = fetchUrlBytes(fetchUrl)
+            local ext = body and detectImageExt(body, fetchUrl)
+            if not ext and body and not isDefaultChibi then
+                local directUrl = resolveDirectMediaUrl(fetchUrl, body)
+                if directUrl then
+                    local b2 = fetchUrlBytes(directUrl)
+                    local e2 = b2 and detectImageExt(b2, directUrl)
+                    if e2 then body, ext = b2, e2 end
                 end
             end
 
@@ -1190,49 +1075,26 @@ local UiBg = (function()
                 return
             end
 
-            if isChibiPool and actualKey ~= cacheKey then
-                local existing = findCachedChibiAsset(actualKey)
-                local cur = cfg().UI
-                if isCurrentReq and cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
-                    cur.ChibiId = actualKey
-                    chibiLastSourceKey = actualKey
-                    UiBg._suppressChibiCb = true
-                    safeSet("UiChibiId", actualKey)
-                    UiBg._suppressChibiCb = false
-                end
-                if existing then
-                    if isCurrentReq then
-                        if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
-                        pcall(UiBg.applyChibi)
-                    end
-                    return
-                end
-            end
-
             ensureBgDir()
-            local diskName = usedFallback and ("chibi_fb_" .. hashUrl(actualKey)) or hashUrl(diskKeyFor(actualKey))
-            local path = BG_DIR .. "/" .. diskName .. ext
+            local path = BG_DIR .. "/" .. hashUrl(diskKeyFor(cacheKey)) .. ext
             local okW = pcall(writefile, path, body)
             local okA, assetId = false, nil
             if okW then okA, assetId = pcall(assetFn, path) end
             if okA and type(assetId) == "string" and assetId ~= "" then
-                if not usedFallback then
-                    urlFailed[actualKey] = nil
-                    urlFailed[cacheKey] = nil
-                end
-                if ext == ".gif" and decodeGifToFramesAsync(actualKey, body, assetId) then
+                urlFailed[cacheKey] = nil
+                if ext == ".gif" and decodeGifToFramesAsync(cacheKey, body, assetId) then
                     return
                 end
-                urlAssetCache[actualKey] = assetId
+                urlAssetCache[cacheKey] = assetId
                 local cur = cfg().UI
                 local curNorm = UiBg.normalizeChibiId(cur.ChibiId)
-                if isCurrentReq and cur.ChibiEris ~= false and curNorm == actualKey then
+                if isCurrentReq and cur.ChibiEris ~= false and curNorm == cacheKey then
                     pcall(UiBg.applyChibi)
                 elseif isCurrentReq and Window and Window.SetChibiLoading then
                     Window:SetChibiLoading(false)
                 end
             else
-                urlFailed[actualKey] = clock()
+                urlFailed[cacheKey] = clock()
                 if isCurrentReq and Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
             end
         end)
@@ -1607,30 +1469,7 @@ local UiBg = (function()
         end
     end
 
-    function UiBg.nextChibi()
-        populateChibiList(false)
-        local U = cfg().UI
-        local curNorm = UiBg.normalizeChibiId(U.ChibiId)
-        local curIdx = tonumber(curNorm and curNorm:match("^eris:chibi:(%d+)$")) or 0
-        local maxCycle = math.max(#chibiUrls, #CHIBI_PRESETS)
-        local nextIdx = (curIdx % maxCycle) + 1
-        local nextTok = "eris:chibi:" .. tostring(nextIdx)
-        U.ChibiEris = true
-        U.ChibiId = nextTok
-        urlFailed[nextTok] = nil
-        UiBg._suppressChibiCb = true
-        safeSet("UiChibiOn", true)
-        safeSet("UiChibiId", nextTok)
-        UiBg._suppressChibiCb = false
-        UiBg.applyChibi()
-        pcall(function()
-            Library:Notify({
-                Title = "Чиби Эрис",
-                Description = "Гифка #" .. tostring(nextIdx) .. " / " .. tostring(maxCycle),
-                Time = 2,
-            })
-        end)
-    end
+
 
     function UiBg.nextErisArt()
         local U = cfg().UI

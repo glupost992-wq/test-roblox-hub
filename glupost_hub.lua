@@ -726,9 +726,11 @@ local Profile = {
         MeleeDistance = 3,
         MeleeMaxDist = 250,
         DesyncEnabled = false,
-        DesyncMode = "Void",
+        DesyncMode = "Safe Jitter",
         DesyncRange = 28,
         DesyncPitch = "Нет",
+        DesyncAntiPredict = true,
+        DesyncPauseOnShoot = true,
         DesyncToolCheck = false,
         DesyncRig = false,
         DesyncRigColor = Color3.fromRGB(90, 175, 255),
@@ -812,7 +814,7 @@ local Profile = {
     Misc = { JoinLeave = false },
     UI = {
         Theme = "Crimson Eris",
-        BgEnabled = true,
+        BgEnabled = false,
         BgId = "https://i0.wp.com/beneaththetangles.com/wp-content/uploads/2022/04/eris-boreas-greyrat-mushoku-tensei-art.jpg?resize=662%2C1024&ssl=1",
         BgOpacity = 0.72,
         BgPanelOpacity = 0.68,
@@ -820,18 +822,18 @@ local Profile = {
         BgAlign = "Верх (Лица)",
         BgZoom = 1.0,
         BgTint = Color3.fromRGB(255, 255, 255),
-        Plexus = true,
+        Plexus = false,
         BgFxMode = "Смешанный",
-        MenuBlur = true,
+        MenuBlur = false,
         UiScale = 1.00,
         UiSounds = true,
         MiniButton = true,
-        ChibiEris = true,
+        ChibiEris = false,
         ChibiId = "eris:chibi",
         ChibiSize = 84,
         ChibiSpeed = 1.0,
         ChibiClearMode = "Авто",
-        ShowPreview = true,
+        ShowPreview = false,
         UiAccent = Color3.fromRGB(242, 66, 94),
     },
     ThreatWeights = { Visibility = 0.4, LookAtMe = 0.3, Distance = 0.2, Health = 0.1 },
@@ -1258,31 +1260,13 @@ local scHasSaved, scForceScan, scLastScan = false, true, 0
 local scLastChar, scLastStyle, scLastTools, scLastVM = nil, nil, nil, nil
 local scChildConn, scChildRemConn = nil, nil
 local vmActiveMap = {}
-local auraAttachment, auraEmitter, auraLight
 local trailObjects, trailAttachments, trailEmitters, trailOrbitPairs = {}, {}, {}, {}
 local trailModeCur, trailPatternCur, trailSparksCur, trailWidthCur = nil, nil, nil, nil
-local afterimages, afterArcLines = {}, {}
-local lastAfterimage = 0
 local lastEffectCharacter
-local auraDrawOuter, auraDrawGlow, auraDrawInner, auraDrawNodes = {}, {}, {}, {}
-local auraAngle = 0
 local hatLines, hatGlow, hatTris, hatNodes = {}, {}, {}, {}
 local hatPts, hatZ, hatOk, crownBasePts, crownTipPts = {}, {}, {}, {}, {}
 local lastHatShape = nil
-local jumpRings = {}
-local lastFloorMaterial = nil
-local lastJumpTime = 0
-local satItems, satShapeCur, satCountCur, satSizeCur = {}, nil, 0, 0
-local wingItems, wingShapeCur, wingSizeCur = {}, nil, 0
-local auraSeqC1, auraSeqC2, auraSeq = nil, nil, nil
 local trailSeqC1, trailSeqC2, trailSeq = nil, nil, nil
-local DOWN_14 = Vector3.new(0, -14, 0)
-local UP_005 = Vector3.new(0, 0.05, 0)
-local DEF_DROP = Vector3.new(0, 2.8, 0)
-local VEC3_ONE = Vector3.new(1, 1, 1)
-local groundParams = RaycastParams.new()
-groundParams.FilterType = visParams.FilterType
-local groundIgnore, lastGroundChar, lastGroundCam = {}, nil, nil
 
 local function colorDelta(a, b)
     return abs(a.R - b.R) + abs(a.G - b.G) + abs(a.B - b.B)
@@ -1393,27 +1377,6 @@ local function destroySelfChams()
     restoreSelfMaterials()
 end
 
-local function hideRingDrawings()
-    for _, o in ipairs(auraDrawGlow) do o.Visible = false end
-    for _, o in ipairs(auraDrawOuter) do o.Visible = false end
-    for _, o in ipairs(auraDrawInner) do o.Visible = false end
-    for _, o in ipairs(auraDrawNodes) do o.Visible = false end
-end
-
-local function clearAura()
-    safeDestroy(auraAttachment)
-    safeDestroy(auraLight)
-    auraAttachment, auraEmitter, auraLight = nil, nil, nil
-    auraSeqC1, auraSeqC2, auraSeq = nil, nil, nil
-    for _, o in ipairs(auraDrawGlow) do poolPut("Line", o) end
-    for _, o in ipairs(auraDrawOuter) do poolPut("Line", o) end
-    for _, o in ipairs(auraDrawInner) do poolPut("Line", o) end
-    for _, o in ipairs(auraDrawNodes) do poolPut("Circle", o) end
-    table.clear(auraDrawGlow)
-    table.clear(auraDrawOuter)
-    table.clear(auraDrawInner)
-    table.clear(auraDrawNodes)
-end
 
 local trailCoreObjects, trailCoreSeq = {}, nil
 
@@ -1431,14 +1394,6 @@ local function clearTrail()
     trailSeqC1, trailSeqC2, trailSeq, trailCoreSeq = nil, nil, nil, nil
 end
 
-local function clearAfterimages()
-    for _, item in ipairs(afterimages) do
-        safeDestroy(item.model)
-    end
-    table.clear(afterimages)
-    for _, ln in ipairs(afterArcLines) do poolPut("Line", ln) end
-    table.clear(afterArcLines)
-end
 
 local function clearHat()
     for _, o in ipairs(hatGlow) do poolPut("Line", o) end
@@ -1459,64 +1414,13 @@ local function hideHat()
     for _, o in ipairs(hatNodes) do o.Visible = false end
 end
 
-local function clearJumpRings()
-    for _, r in ipairs(jumpRings) do freeRing(r) end
-    tclear(jumpRings)
-end
-
-local function clearSatellites()
-    for _, item in ipairs(satItems) do
-        safeDestroy(item.part)
-    end
-    tclear(satItems)
-    satShapeCur, satCountCur, satSizeCur = nil, 0, 0
-end
-
-local function clearAnimeWings()
-    for _, seg in ipairs(wingItems) do
-        safeDestroy(seg.part)
-    end
-    tclear(wingItems)
-    wingItems._chains = nil
-    wingItems._trailCols = nil
-    wingItems._baseOrb = nil
-    wingShapeCur, wingSizeCur = nil, 0
-end
 
 local function clearLocalEffects()
-    clearAura()
     clearTrail()
-    clearAfterimages()
     clearHat()
-    clearJumpRings()
-    clearSatellites()
-    clearAnimeWings()
     lastEffectCharacter = nil
-    lastFloorMaterial = nil
 end
 
-local AURA_EM_DEF = {
-    Name = "GlupostAuraParticles", Rate = 22, LifeMin = 0.65, LifeMax = 1.25, SpdMin = 1.2, SpdMax = 3.0,
-    Accel = v3(0, 2.2, 0), Drag = 1.6,
-    Size = { {0, 0}, {0.25, 0.22}, {1, 0} }, Tr = { {0, 0.1}, {1, 1} },
-}
-local function ensureAuraParticles(root)
-    if auraAttachment and auraAttachment.Parent == root then return end
-    safeDestroy(auraAttachment)
-    auraSeq = nil
-    local att = Instance.new("Attachment")
-    att.Name, att.Position, att.Parent = "GlupostAuraAttachment", v3(0, 0.25, 0), root
-    auraAttachment = att
-    auraEmitter = makeEmitter(att, AURA_EM_DEF)
-end
-
-local function ensureAuraLight(root)
-    if auraLight and auraLight.Parent == root then return end
-    safeDestroy(auraLight)
-    local pl = Instance.new("PointLight")
-    pl.Name, pl.Shadows, pl.Brightness, pl.Range, pl.Parent = "GlupostAuraLight", false, 1.6, 10, root
-    auraLight = pl
-end
 
 local TRAIL_PATTERNS = {
     Smooth = {
@@ -1709,301 +1613,6 @@ local function ensureTrail(char, root, mode, pattern, width, lifetime, withSpark
     end
 end
 
-local SANDEVISTAN_STOPS = {
-    { 0.00, Color3.fromRGB(35, 255, 175) },
-    { 0.22, Color3.fromRGB(0, 215, 255) },
-    { 0.45, Color3.fromRGB(70, 95, 255) },
-    { 0.68, Color3.fromRGB(215, 45, 255) },
-    { 0.85, Color3.fromRGB(255, 50, 75) },
-    { 1.00, Color3.fromRGB(255, 185, 35) },
-}
-
-local function sandevistanColor(prog, style, customCol, spawnHue)
-    if style == "Sandevistan" then
-        for i = 1, #SANDEVISTAN_STOPS - 1 do
-            local a, b = SANDEVISTAN_STOPS[i], SANDEVISTAN_STOPS[i + 1]
-            if prog <= b[1] then
-                local span = math.max(b[1] - a[1], 0.001)
-                return a[2]:Lerp(b[2], clamp((prog - a[1]) / span, 0, 1))
-            end
-        end
-        return SANDEVISTAN_STOPS[#SANDEVISTAN_STOPS][2]
-    elseif style == "Phantom" then
-        if prog < 0.45 then
-            return Color3.fromRGB(235, 250, 255):Lerp(Color3.fromRGB(85, 225, 255), prog / 0.45)
-        end
-        return Color3.fromRGB(85, 225, 255):Lerp(Color3.fromRGB(30, 65, 145), (prog - 0.45) / 0.55)
-    elseif style == "Inferno" then
-        if prog < 0.4 then
-            return Color3.fromRGB(255, 235, 110):Lerp(Color3.fromRGB(255, 125, 25), prog / 0.4)
-        end
-        return Color3.fromRGB(255, 125, 25):Lerp(Color3.fromRGB(190, 20, 40), (prog - 0.4) / 0.6)
-    elseif style == "Void" then
-        return Color3.fromRGB(165, 90, 255):Lerp(Color3.fromRGB(255, 35, 165), prog)
-    elseif style == "Cyber" then
-        return Color3.fromRGB(0, 245, 255):Lerp(Color3.fromRGB(255, 35, 200), prog)
-    elseif style == "Rainbow" then
-        return Color3.fromHSV((spawnHue + prog * 0.45) % 1, 0.88, 1)
-    elseif style == "Sakura" then
-        return Color3.fromRGB(255, 225, 240):Lerp(Color3.fromRGB(255, 90, 165), prog)
-    elseif style == "Matrix" then
-        return Color3.fromRGB(145, 255, 180):Lerp(Color3.fromRGB(15, 185, 80), prog)
-    elseif style == "Sunset" then
-        return Color3.fromRGB(255, 215, 90):Lerp(Color3.fromRGB(230, 60, 145), prog)
-    elseif style == "Gold" then
-        return Color3.fromRGB(255, 245, 175):Lerp(Color3.fromRGB(245, 160, 25), prog)
-    elseif style == "Super Saiyan" then
-        return Color3.fromRGB(255, 252, 185):Lerp(Color3.fromRGB(255, 195, 25), prog)
-    elseif style == "Gojo Infinity" then
-        return Color3.fromRGB(70, 205, 255):Lerp(Color3.fromRGB(185, 65, 255), prog)
-    elseif style == "Domain" then
-        return Color3.fromRGB(235, 25, 60):Lerp(Color3.fromRGB(115, 15, 155), prog)
-    elseif style == "Ultra Instinct" then
-        return Color3.fromRGB(240, 248, 255):Lerp(Color3.fromRGB(105, 170, 255), prog)
-    end
-    return customCol or Color3.fromRGB(0, 255, 190)
-end
-
-local function cloneGhostPart(src, mat, col, tr, model, solidGlow)
-    if not isPartValid(src) or src.Transparency >= 1 then return nil end
-    local oldArch = src.Archivable
-    if not oldArch then pcall(function() src.Archivable = true end) end
-    local ok, ghost = pcall(function() return src:Clone() end)
-    if not oldArch then pcall(function() src.Archivable = oldArch end) end
-    if not ok or not ghost then return nil end
-    for _, child in ipairs(ghost:GetDescendants()) do
-        if not child:IsA("SpecialMesh") and not child:IsA("BlockMesh") and not child:IsA("CylinderMesh") then
-            safeDestroy(child)
-        elseif child:IsA("SpecialMesh") then
-            pcall(function()
-                child.TextureId = ""
-                child.VertexColor = Vector3.new(1, 1, 1)
-            end)
-        end
-    end
-    pcall(function() ghost.TextureID = "" end)
-    if solidGlow and ghost:IsA("MeshPart") then
-        local hasTex = false
-        pcall(function() hasTex = (ghost.TextureID ~= "") end)
-        if hasTex then
-            safeDestroy(ghost)
-            local box = Instance.new("Part")
-            box.Size = src.Size
-            ghost = box
-        end
-    end
-    ghost.Name = "GhostPart"
-    ghost.Anchored = true
-    ghost.CanCollide, ghost.CanTouch, ghost.CanQuery = false, false, false
-    ghost.CastShadow = false
-    ghost.Massless = true
-    pcall(function() ghost.LocalTransparencyModifier = 0 end)
-    ghost.Material = mat
-    ghost.Color = col
-    ghost.Transparency = tr
-    ghost.CFrame = partCF(src)
-    ghost.Parent = model
-    return ghost
-end
-
-local function makeAfterimage(char)
-    local e = cfg().Afterimage
-    local maxCopies = clamp(math.floor(e.MaxCopies or 16), 4, 24)
-    while #afterimages >= maxCopies do
-        local old = table.remove(afterimages, 1)
-        safeDestroy(old.model)
-    end
-
-    local model = Instance.new("Model")
-    model.Name = "GlupostSandevistanGhost"
-    local matMode = e.Material or "Neon"
-    local isWire = (matMode == "Wireframe")
-    local mat = Enum.Material.SmoothPlastic
-    if matMode == "Neon" then mat = Enum.Material.Neon
-    elseif matMode == "ForceField" or isWire then mat = Enum.Material.ForceField
-    elseif matMode == "Glass" then mat = Enum.Material.Glass
-    elseif e.SolidGlow and matMode ~= "SmoothPlastic" then mat = Enum.Material.Neon end
-
-    local baseTr = clamp(e.Transparency, 0.1, 0.92)
-    local partBaseTr = isWire and clamp(baseTr + 0.38, 0.62, 0.95) or baseTr
-    local spawnHue = (clock() * 0.55) % 1
-    local startCol = sandevistanColor(0, e.Style, e.Color, spawnHue)
-    local clonedParts, boxes = {}, {}
-
-    for _, src in ipairs(char:GetChildren()) do
-        if src:IsA("BasePart") and src.Name ~= "HumanoidRootPart" and #clonedParts < 18 then
-            local g = cloneGhostPart(src, mat, startCol, partBaseTr, model, e.SolidGlow)
-            if g then
-                table.insert(clonedParts, g)
-                if isWire and #boxes < 12 then
-                    local sb = Instance.new("SelectionBox")
-                    sb.Name = "GlupostWireGhost"
-                    sb.Adornee = g
-                    sb.Color3 = startCol
-                    sb.SurfaceColor3 = startCol
-                    sb.LineThickness = 0.025
-                    sb.SurfaceTransparency = 0.88
-                    sb.Transparency = baseTr
-                    sb.Parent = g
-                    table.insert(boxes, sb)
-                end
-            end
-        elseif e.IncludeAccessories and src:IsA("Accessory") and #clonedParts < 26 then
-            local handle = src:FindFirstChild("Handle")
-            if handle and handle:IsA("BasePart") then
-                local g = cloneGhostPart(handle, mat, startCol, partBaseTr, model, e.SolidGlow)
-                if g then table.insert(clonedParts, g) end
-            end
-        end
-    end
-
-    if #clonedParts == 0 then
-        safeDestroy(model)
-        return
-    end
-
-    model.Parent = workspace.CurrentCamera or workspace
-    local rootP = getRootPart(char)
-    local originPos = isPartValid(rootP) and partPos(rootP) or Vector3.new()
-    local baseCFs = {}
-    for idx, gp in ipairs(clonedParts) do
-        baseCFs[idx] = gp.CFrame
-    end
-    table.insert(afterimages, {
-        model = model,
-        parts = clonedParts,
-        boxes = boxes,
-        baseCFs = baseCFs,
-        originPos = originPos,
-        born = clock(),
-        life = clamp(e.Lifetime, 0.12, 2.0),
-        baseTr = baseTr,
-        isWire = isWire,
-        style = e.Style,
-        fadeMode = e.FadeMode or "Static",
-        customCol = e.Color,
-        spawnHue = spawnHue,
-        seed = math.random() * 10,
-    })
-end
-
-local function updateAfterimages(cam, root)
-    if #afterimages == 0 then
-        for _, ln in ipairs(afterArcLines) do ln.Visible = false end
-        return
-    end
-    local now = clock()
-    local e = cfg().Afterimage
-    for i = #afterimages, 1, -1 do
-        local item = afterimages[i]
-        local elapsed = now - item.born
-        if elapsed >= item.life or not item.model or not item.model.Parent then
-            safeDestroy(item.model)
-            table.remove(afterimages, i)
-        else
-            local prog = clamp(elapsed / item.life, 0, 1)
-            local tr = item.baseTr + (1 - item.baseTr) * (prog * prog)
-            local col = sandevistanColor(prog, item.style, item.customCol, item.spawnHue)
-            local fm = item.fadeMode
-            if fm == "Glitch" then
-                local flick = (math.sin(now * 58 + (item.seed or i) * 3.1) > 0.35) and 0.16 or 0
-                tr = clamp(tr + flick, item.baseTr, 0.98)
-            end
-            local partTr = item.isWire and clamp(tr + 0.38, 0.62, 0.99) or tr
-            for idx, p in ipairs(item.parts) do
-                if p and p.Parent then
-                    p.Color = col
-                    p.Transparency = partTr
-                    local bcf = item.baseCFs[idx]
-                    if bcf then
-                        if fm == "Ascend" then
-                            p.CFrame = bcf + Vector3.new(0, prog * 1.75, 0)
-                        elseif fm == "Expand" then
-                            local out = bcf.Position - item.originPos
-                            local push = out.Magnitude > 0.05 and out.Unit * (prog * 0.85) or Vector3.new()
-                            p.CFrame = bcf + push
-                        elseif fm == "Implode" then
-                            local out = bcf.Position - item.originPos
-                            p.CFrame = bcf - out * (prog * 0.65)
-                        elseif fm == "Glitch" then
-                            local jx = math.sin(now * 62 + idx * 5.7 + i) * 0.24 * prog
-                            local jz = math.cos(now * 54 + idx * 4.3 + i) * 0.24 * prog
-                            local jy = (math.sin(now * 41 + i * 2) > 0.5) and (0.14 * prog) or 0
-                            p.CFrame = bcf + Vector3.new(jx, jy, jz)
-                        elseif fm == "Spiral" then
-                            local out = bcf.Position - item.originPos
-                            local theta = prog * math.pi * 1.5
-                            local cs, sn = math.cos(theta), math.sin(theta)
-                            local rx = out.X * cs - out.Z * sn
-                            local rz = out.X * sn + out.Z * cs
-                            local targetPos = item.originPos + Vector3.new(rx, out.Y + prog * 1.25, rz)
-                            p.CFrame = (bcf - bcf.Position) + targetPos
-                        elseif fm == "Shunpo" then
-                            local dash = math.sin(now * 65 + idx * 3.2) * 0.08 * (1 - prog)
-                            p.CFrame = bcf * cfAng(0, prog * 0.4, 0) + Vector3.new(dash, prog * 0.65, 0)
-                            p.Color = col:Lerp(WHITE, (1 - prog) * 0.55)
-                        end
-                    end
-                end
-            end
-            if item.boxes then
-                for _, sb in ipairs(item.boxes) do
-                    if sb and sb.Parent then
-                        sb.Color3 = col
-                        sb.SurfaceColor3 = col
-                        sb.Transparency = tr
-                        sb.SurfaceTransparency = clamp(0.88 + prog * 0.12, 0.88, 1)
-                    end
-                end
-            end
-        end
-    end
-
-    local usedArc = 0
-    if e.ConnectArc and cam and isPartValid(root) and #afterimages >= 1 then
-        local rootSp = cam:WorldToViewportPoint(partPos(root))
-        local prevPt = (rootSp.Z > 0.1) and Vector2.new(rootSp.X, rootSp.Y) or nil
-        for i = #afterimages, 1, -1 do
-            local item = afterimages[i]
-            local sp = cam:WorldToViewportPoint(item.originPos)
-            local curPt = (sp.Z > 0.1) and Vector2.new(sp.X, sp.Y) or nil
-            if prevPt and curPt then
-                usedArc += 1
-                local ln = afterArcLines[usedArc]
-                if not ln then
-                    ln = poolGet("Line")
-                    pcall(function() ln.ZIndex = 4 end)
-                    afterArcLines[usedArc] = ln
-                end
-                local p = clamp((now - item.born) / item.life, 0, 1)
-                local c = sandevistanColor(p, item.style, item.customCol, item.spawnHue)
-                GuiOcclude.setLine(ln, prevPt, curPt, c, 1.8, (1 - p) * 0.88)
-            end
-            prevPt = curPt
-        end
-    end
-    for k = usedArc + 1, #afterArcLines do
-        afterArcLines[k].Visible = false
-    end
-end
-
-local function rayGroundPos(char, root)
-    local origin = partPos(root)
-    local cam = workspace.CurrentCamera
-    if char ~= lastGroundChar or cam ~= lastGroundCam then
-        lastGroundChar, lastGroundCam = char, cam
-        table.clear(groundIgnore)
-        groundIgnore[1] = char
-        if cam then groundIgnore[2] = cam end
-        groundParams.FilterDescendantsInstances = groundIgnore
-    end
-    local res = rawRay(origin, DOWN_14, groundParams)
-    if res then
-        return res.Position + UP_005
-    end
-    return origin - DEF_DROP
-end
-
 local function projW2(cam, wp)
     local sp = cam:WorldToViewportPoint(wp)
     return (sp.Z > 0.1) and v2(sp.X, sp.Y) or nil
@@ -2069,146 +1678,6 @@ local function drawWorldRing(cam, centerPos, radius, angleOff, segments, glowArr
     drawRing(cam, centerPos, false, radius, angleOff, segments, glowArr, lineArr, 0, col, glowCol, alpha, thick)
 end
 
-local function spawnJumpRing(pos)
-    local jr = cfg().JumpRings
-    if #jumpRings >= C.MAX_JUMP_RINGS then
-        freeRing(tremove(jumpRings, 1))
-    end
-    local col1, col2 = styleColors(jr.Style, jr.Color, 1)
-    local sparks = {}
-    if jr.Sparks ~= false then
-        for s = 1, 8 do
-            local ln = poolGet("Line")
-            pcall(function() ln.ZIndex = 4 end)
-            sparks[s] = {
-                ang = (s - 1) * (math.pi * 0.25) + (math.random() - 0.5) * 0.25,
-                rad = 0.65 + math.random() * 0.45,
-                ht = 1.6 + math.random() * 1.4,
-                line = ln,
-            }
-        end
-    end
-    tinsert(jumpRings, {
-        pos = pos, born = clock(), life = clamp(jr.Lifetime, 0.2, 2.0), maxR = clamp(jr.MaxRadius, 2, 12),
-        shape = jr.Shape or "Ring",
-        col = col1, glowCol = col2, glow = {}, lines = {}, glow2 = {}, lines2 = {}, sparks = sparks,
-    })
-end
-
-local function updateJumpRings(cam, char, root, humanoid)
-    local jr = cfg().JumpRings
-    if not jr.Enabled then
-        if #jumpRings > 0 then clearJumpRings() end
-        lastFloorMaterial = humanoid and humanoid.FloorMaterial or nil
-        return
-    end
-
-    local now = clock()
-    if humanoid and isPartValid(root) then
-        local curMat = humanoid.FloorMaterial
-        if lastFloorMaterial ~= nil then
-            local jumped = (lastFloorMaterial ~= Enum.Material.Air and curMat == Enum.Material.Air and humanoid:GetState() == Enum.HumanoidStateType.Jumping)
-            local landed = (lastFloorMaterial == Enum.Material.Air and curMat ~= Enum.Material.Air)
-            if (jumped or landed) and (now - lastJumpTime >= 0.18) then
-                lastJumpTime = now
-                spawnJumpRing(rayGroundPos(char, root))
-            end
-        end
-        lastFloorMaterial = curMat
-    end
-
-    for i = #jumpRings, 1, -1 do
-        local r = jumpRings[i]
-        local elapsed = now - r.born
-        if elapsed >= r.life then
-            freeRing(r)
-            tremove(jumpRings, i)
-        else
-            local t = elapsed / r.life
-            local ease = 1 - (1 - t) * (1 - t)
-            local curR = 0.45 + (r.maxR - 0.45) * ease
-            local alpha = (1 - t) * 0.92
-            local sh = r.shape or "Ring"
-            drawRing(cam, r.pos, false, curR, t * 1.4, C.RING_SEGMENTS, r.glow, r.lines, 0, r.col, r.glowCol, alpha, 1.8)
-            local used2 = 0
-            if sh == "Magic Seal" then
-                local rot = t * 2.2
-                local step = (math.pi * 2) / 6
-                local sr = curR * 0.94
-                for k = 1, 6 do
-                    local a1 = rot + (k - 1) * step
-                    local a2 = a1 + step * 2
-                    local p1 = projW2(cam, r.pos + v3(cos(a1) * sr, 0.04, sin(a1) * sr))
-                    local p2 = projW2(cam, r.pos + v3(cos(a2) * sr, 0.04, sin(a2) * sr))
-                    used2 += 1
-                    setRingPair(r.glow2, r.lines2, used2, p1, p2, p1 ~= nil and p2 ~= nil, r.glowCol, r.col, alpha * 0.92, 1.35)
-                end
-                local rIn = curR * 0.54
-                for k = 1, 4 do
-                    local a1 = -rot * 1.4 + (k - 1) * (math.pi * 0.5)
-                    local a2 = a1 + math.pi * 0.5
-                    local p1 = projW2(cam, r.pos + v3(cos(a1) * rIn, 0.06, sin(a1) * rIn))
-                    local p2 = projW2(cam, r.pos + v3(cos(a2) * rIn, 0.06, sin(a2) * rIn))
-                    used2 += 1
-                    setRingPair(r.glow2, r.lines2, used2, p1, p2, p1 ~= nil and p2 ~= nil, r.col, r.glowCol, alpha * 0.85, 1.2)
-                end
-            elseif sh == "Shuriken" then
-                local rot = t * 5.2
-                for k = 1, 4 do
-                    local a1 = rot + (k - 1) * (math.pi * 0.5)
-                    local pTip = projW2(cam, r.pos + v3(cos(a1) * curR * 1.05, 0.05, sin(a1) * curR * 1.05))
-                    local pL = projW2(cam, r.pos + v3(cos(a1 - 0.36) * curR * 0.42, 0.05, sin(a1 - 0.36) * curR * 0.42))
-                    local pR = projW2(cam, r.pos + v3(cos(a1 + 0.36) * curR * 0.42, 0.05, sin(a1 + 0.36) * curR * 0.42))
-                    used2 += 1
-                    setRingPair(r.glow2, r.lines2, used2, pL, pTip, pL ~= nil and pTip ~= nil, r.glowCol, r.col, alpha * 0.92, 1.45)
-                    used2 += 1
-                    setRingPair(r.glow2, r.lines2, used2, pTip, pR, pTip ~= nil and pR ~= nil, r.glowCol, r.col, alpha * 0.92, 1.45)
-                end
-            elseif sh == "Sakura" then
-                local rot = t * 1.8
-                local pStep = (math.pi * 2) / 5
-                for k = 1, 5 do
-                    local a = rot + (k - 1) * pStep
-                    local pBase = projW2(cam, r.pos + v3(cos(a) * curR * 0.25, 0.05, sin(a) * curR * 0.25))
-                    local pL = projW2(cam, r.pos + v3(cos(a - 0.28) * curR * 0.72, 0.06, sin(a - 0.28) * curR * 0.72))
-                    local pTip = projW2(cam, r.pos + v3(cos(a) * curR * 0.96, 0.07, sin(a) * curR * 0.96))
-                    local pR = projW2(cam, r.pos + v3(cos(a + 0.28) * curR * 0.72, 0.06, sin(a + 0.28) * curR * 0.72))
-                    used2 += 1
-                    setRingPair(r.glow2, r.lines2, used2, pBase, pL, pBase ~= nil and pL ~= nil, r.glowCol, r.col, alpha * 0.88, 1.35)
-                    used2 += 1
-                    setRingPair(r.glow2, r.lines2, used2, pL, pTip, pL ~= nil and pTip ~= nil, r.glowCol, r.col, alpha * 0.88, 1.35)
-                    used2 += 1
-                    setRingPair(r.glow2, r.lines2, used2, pTip, pR, pTip ~= nil and pR ~= nil, r.glowCol, r.col, alpha * 0.88, 1.35)
-                end
-            elseif jr.Sparks ~= false then
-                local r2 = 0.3 + (r.maxR * 0.66 - 0.3) * min(ease * 1.15, 1)
-                drawRing(cam, r.pos + v3(0, 0.25 * ease, 0), false, r2, -t * 1.9, C.RING_SEGMENTS, r.glow2, r.lines2, 0, r.glowCol, r.col, alpha * 0.72, 1.1)
-                used2 = C.RING_SEGMENTS
-            end
-            for k = used2 + 1, #r.glow2 do r.glow2[k].Visible = false end
-            for k = used2 + 1, #r.lines2 do r.lines2[k].Visible = false end
-
-            if jr.Sparks ~= false then
-                for _, sp in ipairs(r.sparks) do
-                    local dRad = (0.4 + sp.rad * curR * 0.48) * (1 + ease * 0.16)
-                    local yB = sp.ht * (t * 0.72)
-                    local yT = yB + sp.ht * 0.56 * (1 - t * 0.55)
-                    local cx, sz = cos(sp.ang), sin(sp.ang)
-                    local p1 = cam:WorldToViewportPoint(r.pos + v3(cx * dRad, yB, sz * dRad))
-                    local p2 = cam:WorldToViewportPoint(r.pos + v3(cx * (dRad * (1.12 + ease * 0.18)), yT, sz * (dRad * (1.12 + ease * 0.18))))
-                    if p1.Z > 0.1 and p2.Z > 0.1 then
-                        local sparkCol = (t < 0.25) and WHITE:Lerp(r.glowCol, t / 0.25) or r.glowCol
-                        GuiOcclude.setLine(sp.line, v2(p1.X, p1.Y), v2(p2.X, p2.Y), sparkCol, 1.6, alpha)
-                    else
-                        sp.line.Visible = false
-                    end
-                end
-            else
-                for _, sp in ipairs(r.sparks) do sp.line.Visible = false end
-            end
-        end
-    end
-end
 
 local hatSegOrder = {}
 for i = 1, C.HAT_SEGMENTS do
@@ -2723,462 +2192,6 @@ local function updateChinaHat(cam, char)
     for n = 2, #hatNodes do hatNodes[n].Visible = false end
 end
 
-local function setAuraSeg(idx, p1, p2, col, glowCol, alpha, thick)
-    setRingPair(auraDrawGlow, auraDrawOuter, idx, p1, p2, p1 ~= nil and p2 ~= nil, col, glowCol, alpha, thick)
-end
-
-local function setAuraInner(idx, p1, p2, col, alpha, thick)
-    local ln = auraDrawInner[idx]
-    if not ln then ln = poolGet("Line") pcall(function() ln.ZIndex = 3 end) auraDrawInner[idx] = ln end
-    if p1 and p2 then
-        GuiOcclude.setLine(ln, p1, p2, col, thick, alpha)
-    else
-        ln.Visible = false
-    end
-end
-
-local function setAuraNode(idx, worldPos, cam, rad, col, alpha)
-    local nd = auraDrawNodes[idx]
-    if not nd then nd = poolGet("Circle") pcall(function() nd.ZIndex = 4 end) auraDrawNodes[idx] = nd end
-    local sp = cam:WorldToViewportPoint(worldPos)
-    if sp.Z > 0.1 then
-        GuiOcclude.setCircle(nd, v2(sp.X, sp.Y), rad, 10, true, col, alpha)
-    else
-        nd.Visible = false
-    end
-end
-
-local function updateAuraShape(cam, char, root, dt, aura)
-    local t = clock()
-    auraAngle = auraAngle + clamp(dt or 0.016, 0, 0.1) * 1.45
-    local c1, c2 = styleColors(aura.Style, aura.Color, 1)
-    local pulse = 1 + sin(t * 2.8) * 0.05
-    local tr = clamp(aura.Transparency or 0.72, 0.1, 0.95)
-    local alpha = clamp(((1 - tr) ^ 0.55) * 0.85 + 0.12, 0.12, 0.95)
-    local bodyCenter = partPos(root) + v3(0, 0.15, 0)
-    local shape = aura.Shape or "Orbitals"
-    local isCustom = (aura.Style == "Custom")
-    local usedSegs, usedInner, usedNodes = 0, 0, 0
-
-    if shape == "Orbitals" then
-        local r = aura.Size * pulse
-        local cf1 = cfNew(bodyCenter) * cfAng(0.66, auraAngle, 0.24)
-        local cf2 = cfNew(bodyCenter) * cfAng(-0.66, -auraAngle * 1.18, -0.24)
-        local cf3 = cfNew(bodyCenter) * cfAng(sin(t * 1.4) * 0.28, auraAngle * 0.72, cos(t * 1.1) * 0.22)
-        drawRing(cam, cf1, true, r, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha, 1.7)
-        drawRing(cam, cf2, true, r * 0.88, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS, c2, c1, alpha * 0.9, 1.45)
-        drawRing(cam, cf3, true, r * 1.10, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS * 2, c1:Lerp(c2, 0.5), c2, alpha * 0.78, 1.2)
-        usedSegs = C.RING_SEGMENTS * 3
-        local eqStep, eqR = (math.pi * 2) / 16, r * 1.02
-        for i = 1, 16 do
-            local a1 = -auraAngle * 0.75 + (i - 1) * eqStep
-            local p1 = projW2(cam, bodyCenter + v3(cos(a1) * eqR, 0, sin(a1) * eqR))
-            local p2 = projW2(cam, bodyCenter + v3(cos(a1 + eqStep * 0.52) * eqR, 0, sin(a1 + eqStep * 0.52) * eqR))
-            setAuraInner(i, p1, p2, (i % 2 == 0) and c1 or c2, alpha * 0.58, 1.15)
-        end
-        usedInner = 16
-        for n = 1, 6 do
-            local ringIdx = ((n - 1) % 3) + 1
-            local ringCF = (ringIdx == 1) and cf1 or ((ringIdx == 2) and cf2 or cf3)
-            local rad = (ringIdx == 1) and r or ((ringIdx == 2) and r * 0.88 or r * 1.10)
-            local na = auraAngle * (1.45 + ringIdx * 0.25) + (n > 3 and math.pi or 0)
-            local nodePulse = (sin(t * 4.2 + n * 1.3) + 1) * 0.5
-            setAuraNode(n, ringCF:PointToWorldSpace(v3(cos(na) * rad, 0, sin(na) * rad)), cam, 2.3 + nodePulse * 0.9, WHITE:Lerp(ringIdx == 2 and c1 or c2, 0.35), alpha)
-        end
-        local poleOff = r * 0.86 + sin(t * 2.8) * 0.14
-        setAuraNode(7, bodyCenter + v3(0, poleOff, 0), cam, 2.8, WHITE:Lerp(c2, 0.3), alpha * 0.92)
-        setAuraNode(8, bodyCenter - v3(0, poleOff, 0), cam, 2.8, WHITE:Lerp(c1, 0.3), alpha * 0.92)
-        usedNodes = 8
-    elseif shape == "Helix" then
-        local steps = 30
-        local radBase = aura.Size * 0.68 * pulse
-        for strand = 0, 1 do
-            local prevPt = nil
-            for s = 0, steps do
-                local f = s / steps
-                local y = -2.6 + f * 4.9
-                local taper = 0.62 + 0.38 * sin(f * math.pi)
-                local ang = auraAngle * 2.15 + f * (math.pi * 4.2) + strand * math.pi
-                local pt = projW2(cam, bodyCenter + v3(cos(ang) * radBase * taper, y, sin(ang) * radBase * taper))
-                if s > 0 then
-                    usedSegs += 1
-                    local sc, sr = c1, c2
-                    if not isCustom then sc, sr = styleColors(aura.Style, aura.Color, 1, f * 2.4 + strand * 0.8) end
-                    setAuraSeg(usedSegs, prevPt, pt, sc, sr, alpha * (0.35 + 0.65 * sin(f * math.pi)), 1.85)
-                end
-                prevPt = pt
-            end
-        end
-        for r = 1, 8 do
-            local f = r / 9
-            local y = -2.6 + f * 4.9
-            local rad = radBase * (0.62 + 0.38 * sin(f * math.pi))
-            local ang = auraAngle * 2.15 + f * (math.pi * 4.2)
-            local p1 = projW2(cam, bodyCenter + v3(cos(ang) * rad, y, sin(ang) * rad))
-            local p2 = projW2(cam, bodyCenter + v3(-cos(ang) * rad, y, -sin(ang) * rad))
-            setAuraInner(r, p1, p2, c1:Lerp(c2, f), alpha * 0.52 * sin(f * math.pi), 1.2)
-        end
-        local baseStep, baseR = (math.pi * 2) / 16, radBase * 0.95
-        for i = 1, 16 do
-            local a1 = -auraAngle * 0.9 + (i - 1) * baseStep
-            local a2 = a1 + baseStep * 0.68
-            local p1 = projW2(cam, bodyCenter + v3(cos(a1) * baseR, -2.55, sin(a1) * baseR))
-            local p2 = projW2(cam, bodyCenter + v3(cos(a2) * baseR, -2.55, sin(a2) * baseR))
-            setAuraInner(8 + i, p1, p2, (i % 2 == 0) and c1 or c2, alpha * 0.65, 1.3)
-        end
-        usedInner = 24
-        for n = 1, 6 do
-            local strand = (n <= 3) and 0 or 1
-            local f = ((t * 0.42 + (n - 1) / 6) % 1)
-            local y = -2.6 + f * 4.9
-            local rad = radBase * (0.62 + 0.38 * sin(f * math.pi))
-            local ang = auraAngle * 2.15 + f * (math.pi * 4.2) + strand * math.pi
-            local fade = sin(f * math.pi)
-            setAuraNode(n, bodyCenter + v3(cos(ang) * rad, y, sin(ang) * rad), cam, 2.1 + fade * 1.0, WHITE:Lerp(strand == 0 and c1 or c2, 0.35), alpha * fade)
-        end
-        usedNodes = 6
-    elseif shape == "Crown" then
-        local cSegs = 8
-        local cStep = (math.pi * 2) / cSegs
-        local rBase = aura.Size * 0.88 * pulse
-        local rMid = rBase * 0.82
-        local spin = auraAngle * 0.65
-        local yBot = -0.35 + sin(t * 2.2) * 0.08
-        local yMid = 0.85 + sin(t * 2.2 + 0.4) * 0.08
-        drawRing(cam, bodyCenter + v3(0, yBot, 0), false, rBase, spin, 16, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha * 0.82, 1.45)
-        drawRing(cam, bodyCenter + v3(0, yMid, 0), false, rMid, spin, 16, auraDrawGlow, auraDrawOuter, 16, c2, c1, alpha * 0.92, 1.6)
-        usedSegs = 32
-        for i = 1, cSegs do
-            local a1 = spin + (i - 1) * cStep
-            local a2 = a1 + cStep
-            local ta = a1 + cStep * 0.5
-            local isMajor = (i % 2 == 1)
-            local tipY = yMid + (isMajor and 1.48 or 0.82) + sin(t * 3.1 + i) * 0.06
-            local tipR = isMajor and (rMid * 1.16) or (rMid * 1.06)
-            local p1 = projW2(cam, bodyCenter + v3(cos(a1) * rMid, yMid, sin(a1) * rMid))
-            local p2 = projW2(cam, bodyCenter + v3(cos(a2) * rMid, yMid, sin(a2) * rMid))
-            local wTip = bodyCenter + v3(cos(ta) * tipR, tipY, sin(ta) * tipR)
-            local pTip = projW2(cam, wTip)
-            local sc, sr = c1, c2
-            if not isCustom then sc, sr = styleColors(aura.Style, aura.Color, 1, (i - 1) * 0.4) end
-            usedSegs += 1; setAuraSeg(usedSegs, p1, pTip, sr, sc, alpha, isMajor and 1.65 or 1.3)
-            usedSegs += 1; setAuraSeg(usedSegs, p2, pTip, sr, sc, alpha, isMajor and 1.65 or 1.3)
-            local pB1 = projW2(cam, bodyCenter + v3(cos(a1) * rBase, yBot, sin(a1) * rBase))
-            local pB2 = projW2(cam, bodyCenter + v3(cos(ta) * rBase * 0.92, (yBot + yMid) * 0.5, sin(ta) * rBase * 0.92))
-            setAuraInner(i * 2 - 1, pB1, p1, sc, alpha * 0.62, 1.15)
-            setAuraInner(i * 2, pB2, pTip, sr, alpha * 0.42, 1.0)
-            local jewelPulse = (sin(t * 3.8 + i * 0.8) + 1) * 0.5
-            setAuraNode(i, wTip + v3(0, 0.14, 0), cam, (isMajor and 2.6 or 1.9) + jewelPulse * 0.6, WHITE:Lerp(isMajor and sr or sc, 0.38), alpha)
-        end
-        usedInner = 16
-        usedNodes = cSegs
-    elseif shape == "Sigil" then
-        local gPos = rayGroundPos(char, root)
-        local rOut = aura.Size * pulse
-        local rIn = rOut * 0.74
-        drawRing(cam, gPos, false, rOut, auraAngle * 0.5, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha, 1.65)
-        drawRing(cam, gPos + v3(0, 0.04, 0), false, rIn, -auraAngle * 0.7, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS, c2, c1, alpha * 0.85, 1.25)
-        usedSegs = C.RING_SEGMENTS * 2
-        local starStep = (math.pi * 2) / 6
-        local starR = rOut * 0.96
-        for k = 1, 6 do
-            local a1 = auraAngle * 0.55 + (k - 1) * starStep
-            local a2 = a1 + starStep * 2
-            local w1 = gPos + v3(cos(a1) * starR, 0.02, sin(a1) * starR)
-            local p1 = projW2(cam, w1)
-            local p2 = projW2(cam, gPos + v3(cos(a2) * starR, 0.02, sin(a2) * starR))
-            usedSegs += 1
-            setAuraSeg(usedSegs, p1, p2, c1:Lerp(c2, 0.45), c2, alpha * 0.9, 1.45)
-            local pOut = projW2(cam, gPos + v3(cos(a1) * (rOut * 1.24), 0.02, sin(a1) * (rOut * 1.24)))
-            setAuraInner(16 + k, p1, pOut, c2, alpha * 0.78, 1.3)
-            setAuraNode(k, w1, cam, 2.5 + sin(t * 3.5 + k) * 0.45, WHITE:Lerp(c2, 0.35), alpha)
-        end
-        local diaStep, diaR = math.pi * 0.5, rIn * 0.94
-        for k = 1, 4 do
-            local a1 = -auraAngle * 0.95 + (k - 1) * diaStep
-            local a2 = a1 + diaStep
-            local w1 = gPos + v3(cos(a1) * diaR, 0.05, sin(a1) * diaR)
-            local p1 = projW2(cam, w1)
-            local p2 = projW2(cam, gPos + v3(cos(a2) * diaR, 0.05, sin(a2) * diaR))
-            usedSegs += 1
-            setAuraSeg(usedSegs, p1, p2, c2, c1, alpha * 0.85, 1.25)
-            setAuraNode(6 + k, w1, cam, 2.0, WHITE:Lerp(c1, 0.35), alpha * 0.9)
-        end
-        local haloStep, haloR = (math.pi * 2) / 16, rOut * 1.13
-        for i = 1, 16 do
-            local a1 = -auraAngle * 0.4 + (i - 1) * haloStep
-            local p1 = projW2(cam, gPos + v3(cos(a1) * haloR, 0.02, sin(a1) * haloR))
-            local p2 = projW2(cam, gPos + v3(cos(a1 + haloStep * 0.56) * haloR, 0.02, sin(a1 + haloStep * 0.56) * haloR))
-            setAuraInner(i, p1, p2, (i % 2 == 0) and c1 or c2, alpha * 0.65, 1.2)
-        end
-        usedInner = 22
-        usedNodes = 10
-    elseif shape == "Galaxy" then
-        local r = aura.Size * pulse
-        local cf1 = cfNew(bodyCenter) * cfAng(0.38, auraAngle * 0.65, 0.22)
-        local cf2 = cfNew(bodyCenter) * cfAng(-0.32, -auraAngle * 1.1, -0.18)
-        local cf3 = cfNew(bodyCenter) * cfAng(0.08, auraAngle * 1.4, -0.1)
-        drawRing(cam, cf1, true, r * 1.24, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha * 0.92, 1.7)
-        drawRing(cam, cf2, true, r * 0.72, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS, c2, c1, alpha * 0.85, 1.35)
-        drawRing(cam, cf3, true, r * 0.96, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS * 2, c1:Lerp(c2, 0.5), c2, alpha * 0.7, 1.1)
-        usedSegs = C.RING_SEGMENTS * 3
-        local armIdx = 0
-        for arm = 0, 1 do
-            local prevPt = nil
-            for s = 0, 12 do
-                local f = s / 12
-                local sr = r * (0.32 + f * 0.96)
-                local sa = auraAngle * 0.85 + arm * math.pi + f * 2.6
-                local pt = projW2(cam, cf1:PointToWorldSpace(v3(cos(sa) * sr, 0, sin(sa) * sr)))
-                if s > 0 then
-                    armIdx += 1
-                    setAuraInner(armIdx, prevPt, pt, c1:Lerp(c2, f), alpha * (0.25 + 0.7 * sin(f * math.pi)), 1.35)
-                end
-                prevPt = pt
-            end
-        end
-        usedInner = armIdx
-        for n = 1, 8 do
-            local isOuter = (n <= 4)
-            local ringCF = isOuter and cf1 or ((n <= 6) and cf2 or cf3)
-            local rad = isOuter and (r * 1.24) or ((n <= 6) and (r * 0.72) or (r * 0.96))
-            local na = auraAngle * (isOuter and 0.9 or -1.4) + n * 1.57
-            local nodePulse = (sin(t * 4.2 + n * 1.1) + 1) * 0.5
-            setAuraNode(n, ringCF:PointToWorldSpace(v3(cos(na) * rad, 0, sin(na) * rad)), cam, (isOuter and 2.5 or 2.0) + nodePulse * 0.85, WHITE:Lerp(isOuter and c2 or c1, 0.35), alpha * (0.6 + 0.4 * nodePulse))
-        end
-        usedNodes = 8
-    elseif shape == "Vortex" then
-        local rBase = aura.Size * pulse
-        for k = 0, 3 do
-            local prog = ((t * 0.72 + k * 0.25) % 1)
-            local yOff = -2.2 + prog * 4.3
-            local rad = rBase * (0.34 + (prog ^ 0.85) * 0.92)
-            local fade = sin(prog * math.pi)
-            local cf = cfNew(bodyCenter + v3(0, yOff, 0)) * cfAng(sin(t * 1.35 + k * 1.57) * 0.14, auraAngle * 1.45 + k * 0.8, cos(t * 1.1 + k * 1.57) * 0.08)
-            drawRing(cam, cf, true, rad, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, k * C.RING_SEGMENTS, k % 2 == 0 and c1 or c2, c2, alpha * fade, 1.55)
-        end
-        usedSegs = C.RING_SEGMENTS * 4
-        local ribIdx = 0
-        for strand = 0, 1 do
-            local prevPt = nil
-            for s = 0, 14 do
-                local f = s / 14
-                local y = -2.2 + f * 4.3
-                local rad = rBase * (0.36 + (f ^ 0.85) * 0.88)
-                local ang = auraAngle * 2.6 + f * (math.pi * 3.4) + strand * math.pi
-                local pt = projW2(cam, bodyCenter + v3(cos(ang) * rad, y, sin(ang) * rad))
-                if s > 0 then
-                    ribIdx += 1
-                    setAuraInner(ribIdx, prevPt, pt, strand == 0 and c1 or c2, alpha * 0.65 * sin(f * math.pi), 1.3)
-                end
-                prevPt = pt
-            end
-        end
-        usedInner = ribIdx
-        for n = 1, 8 do
-            local prog = ((t * 0.72 + (n - 1) / 8) % 1)
-            local yOff = -2.2 + prog * 4.3
-            local rad = rBase * (0.38 + (prog ^ 0.85) * 0.84)
-            local na = auraAngle * 2.6 + prog * (math.pi * 3.4) + (n % 2) * math.pi
-            local fade = sin(prog * math.pi)
-            setAuraNode(n, bodyCenter + v3(cos(na) * rad, yOff, sin(na) * rad), cam, 2.0 + fade * 0.9, WHITE:Lerp(n % 2 == 0 and c1 or c2, 0.35), alpha * fade)
-        end
-        usedNodes = 8
-    elseif shape == "Atom" then
-        local r = aura.Size * 0.98 * pulse
-        local tilt1 = cfNew(bodyCenter) * cfAng(0.68, auraAngle * 0.4, 0.25)
-        local tilt2 = cfNew(bodyCenter) * cfAng(-0.68, -auraAngle * 0.4, 0.85)
-        local tilt3 = cfNew(bodyCenter) * cfAng(0.18, auraAngle * 0.5, -0.95)
-        drawRing(cam, tilt1, true, r, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha * 0.9, 1.45)
-        drawRing(cam, tilt2, true, r, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS, c2, c1, alpha * 0.9, 1.45)
-        drawRing(cam, tilt3, true, r, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS * 2, c1:Lerp(c2, 0.5), c2, alpha * 0.85, 1.35)
-        usedSegs = C.RING_SEGMENTS * 3
-        local nucR, nucStep = r * 0.24, (math.pi * 2) / 12
-        local ncf1 = cfNew(bodyCenter) * cfAng(0.5, auraAngle * 2.8, 0.4)
-        local ncf2 = cfNew(bodyCenter) * cfAng(-0.5, -auraAngle * 3.2, 1.1)
-        for i = 1, 12 do
-            local a1, a2 = (i - 1) * nucStep, i * nucStep
-            setAuraInner(i, projW2(cam, ncf1:PointToWorldSpace(v3(cos(a1) * nucR, 0, sin(a1) * nucR))), projW2(cam, ncf1:PointToWorldSpace(v3(cos(a2) * nucR, 0, sin(a2) * nucR))), c2, alpha * 0.88, 1.25)
-            setAuraInner(12 + i, projW2(cam, ncf2:PointToWorldSpace(v3(cos(a1) * nucR, 0, sin(a1) * nucR))), projW2(cam, ncf2:PointToWorldSpace(v3(cos(a2) * nucR, 0, sin(a2) * nucR))), c1, alpha * 0.88, 1.25)
-        end
-        usedInner = 24
-        for n = 1, 6 do
-            local orbitIdx = ((n - 1) % 3) + 1
-            local ringCF = (orbitIdx == 1) and tilt1 or ((orbitIdx == 2) and tilt2 or tilt3)
-            local na = auraAngle * 2.4 + (n > 3 and math.pi or 0) + orbitIdx * 1.1
-            setAuraNode(n, ringCF:PointToWorldSpace(v3(cos(na) * r, 0, sin(na) * r)), cam, 2.9, WHITE:Lerp(orbitIdx == 2 and c1 or c2, 0.35), alpha)
-        end
-        setAuraNode(7, bodyCenter, cam, 3.6 + sin(t * 5.0) * 0.7, WHITE:Lerp(c1, 0.25), alpha * 0.95)
-        usedNodes = 7
-    elseif shape == "Ki Burst" then
-        local gPos = rayGroundPos(char, root)
-        local rBase = aura.Size * 0.92 * pulse
-        drawRing(cam, gPos, false, rBase, auraAngle * 1.2, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha * 0.92, 1.7)
-        usedSegs = C.RING_SEGMENTS
-        for k = 1, 8 do
-            local baseAng = auraAngle * 0.9 + (k - 1) * (math.pi * 0.25)
-            local flicker = ((t * 1.85 + k * 0.37) % 1)
-            local rad = rBase * (0.58 + 0.38 * (1 - flicker * 0.6))
-            local prevPt = nil
-            for s = 0, 4 do
-                local f = s / 4
-                local y = -2.4 + (f + flicker * 0.45) * 4.8
-                local twist = baseAng + sin(t * 7.5 + k + f * 3.0) * 0.28
-                local rAt = rad * (1 - f * 0.42)
-                local pt = projW2(cam, bodyCenter + v3(cos(twist) * rAt, y, sin(twist) * rAt))
-                if s > 0 then
-                    usedSegs += 1
-                    local sc, sr = c1, c2
-                    if not isCustom then sc, sr = styleColors(aura.Style, aura.Color, 1.4, k * 0.3 + f) end
-                    setAuraSeg(usedSegs, prevPt, pt, sc, sr, alpha * (1 - f * 0.45), 1.8 - f * 0.6)
-                end
-                prevPt = pt
-            end
-            local boltTop = bodyCenter + v3(cos(baseAng) * (rBase * 0.82), -1.8 + flicker * 4.6, sin(baseAng) * (rBase * 0.82))
-            local boltBot = boltTop - v3(0, 1.15, 0)
-            usedInner += 1
-            setAuraInner(usedInner, projW2(cam, boltBot), projW2(cam, boltTop), WHITE:Lerp(c2, 0.35), alpha * sin(flicker * math.pi), 1.45)
-            usedNodes += 1
-            setAuraNode(usedNodes, boltTop, cam, 2.3 + sin(t * 6 + k) * 0.6, WHITE:Lerp(c1, 0.25), alpha * sin(flicker * math.pi))
-        end
-    elseif shape == "Magic Circle" then
-        local gPos = rayGroundPos(char, root)
-        local rOut = aura.Size * 1.12 * pulse
-        local rMid = rOut * 0.78
-        local rIn = rOut * 0.52
-        drawRing(cam, gPos, false, rOut, auraAngle * 0.55, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha, 1.65)
-        drawRing(cam, gPos + v3(0, 0.03, 0), false, rIn, -auraAngle * 0.9, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS, c2, c1, alpha * 0.88, 1.3)
-        usedSegs = C.RING_SEGMENTS * 2
-        local hStep = (math.pi * 2) / 6
-        for k = 1, 6 do
-            local a1 = auraAngle * 0.55 + (k - 1) * hStep
-            local a2 = a1 + hStep * 2
-            local w1 = gPos + v3(cos(a1) * rOut * 0.97, 0.02, sin(a1) * rOut * 0.97)
-            local w2 = gPos + v3(cos(a2) * rOut * 0.97, 0.02, sin(a2) * rOut * 0.97)
-            usedSegs += 1
-            setAuraSeg(usedSegs, projW2(cam, w1), projW2(cam, w2), c1:Lerp(c2, 0.4), c2, alpha * 0.92, 1.45)
-            usedInner += 1
-            setAuraInner(usedInner, projW2(cam, w1), projW2(cam, w1 + v3(0, 1.4 + sin(t * 3 + k) * 0.4, 0)), c2, alpha * 0.52, 1.15)
-            usedNodes += 1
-            setAuraNode(usedNodes, w1, cam, 2.7 + sin(t * 4 + k) * 0.4, WHITE:Lerp(c2, 0.3), alpha)
-        end
-        for k = 1, 4 do
-            local a1 = -auraAngle * 0.85 + (k - 1) * (math.pi * 0.5)
-            local a2 = a1 + math.pi * 0.5
-            usedSegs += 1
-            setAuraSeg(usedSegs, projW2(cam, gPos + v3(cos(a1) * rMid, 0.04, sin(a1) * rMid)), projW2(cam, gPos + v3(cos(a2) * rMid, 0.04, sin(a2) * rMid)), c2, c1, alpha * 0.85, 1.25)
-        end
-    elseif shape == "Sakura Storm" then
-        local rBase = aura.Size * 0.95 * pulse
-        local gPos = rayGroundPos(char, root)
-        drawRing(cam, gPos, false, rBase * 0.95, auraAngle * 0.8, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha * 0.72, 1.3)
-        usedSegs = C.RING_SEGMENTS
-        for k = 1, 12 do
-            local prog = ((t * 0.36 + (k - 1) / 12) % 1)
-            local fade = sin(prog * math.pi)
-            local ang = auraAngle * 1.8 + k * 0.52 + prog * 3.8
-            local rad = rBase * (0.68 + 0.42 * sin(prog * math.pi + k))
-            local cy = -2.2 + prog * 4.5
-            local center = bodyCenter + v3(cos(ang) * rad, cy, sin(ang) * rad)
-            local pCF = cfNew(center) * cfAng(t * 2.2 + k, ang + t * 1.4, sin(t * 2.5 + k) * 0.9)
-            local sc, sr = c1, c2
-            if not isCustom then sc, sr = styleColors(aura.Style, aura.Color, 1, k * 0.35) end
-            local pTop = projW2(cam, pCF:PointToWorldSpace(v3(0, 0.22, 0)))
-            local pBot = projW2(cam, pCF:PointToWorldSpace(v3(0, -0.22, 0)))
-            local pL = projW2(cam, pCF:PointToWorldSpace(v3(-0.14, 0, 0)))
-            local pR = projW2(cam, pCF:PointToWorldSpace(v3(0.14, 0, 0)))
-            usedSegs += 1; setAuraSeg(usedSegs, pTop, pL, sc, sr, alpha * fade, 1.35)
-            usedSegs += 1; setAuraSeg(usedSegs, pL, pBot, sc, sr, alpha * fade, 1.35)
-            usedSegs += 1; setAuraSeg(usedSegs, pBot, pR, sr, sc, alpha * fade, 1.35)
-            usedInner += 1; setAuraInner(usedInner, pR, pTop, sr, alpha * fade, 1.25)
-            usedNodes += 1; setAuraNode(usedNodes, center, cam, 2.0 + fade * 0.7, WHITE:Lerp(sr, 0.35), alpha * fade * 0.85)
-        end
-    elseif shape == "Domain Sphere" then
-        local r = aura.Size * 1.08 * pulse
-        local cf1 = cfNew(bodyCenter) * cfAng(0.45, auraAngle * 0.55, 0.15)
-        local cf2 = cfNew(bodyCenter) * cfAng(-0.55, -auraAngle * 0.65, 0.92)
-        local cf3 = cfNew(bodyCenter) * cfAng(0.95, auraAngle * 0.45, -0.65)
-        drawRing(cam, cf1, true, r, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha * 0.88, 1.5)
-        drawRing(cam, cf2, true, r, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS, c2, c1, alpha * 0.85, 1.4)
-        drawRing(cam, cf3, true, r, 0, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS * 2, c1:Lerp(c2, 0.5), c2, alpha * 0.78, 1.3)
-        usedSegs = C.RING_SEGMENTS * 3
-        for m = 1, 6 do
-            local ma = auraAngle * 0.4 + (m - 1) * (math.pi / 3)
-            local pN = projW2(cam, bodyCenter + v3(0, r * 0.96, 0))
-            local pE = projW2(cam, bodyCenter + v3(cos(ma) * r * 0.96, 0, sin(ma) * r * 0.96))
-            local pS = projW2(cam, bodyCenter + v3(0, -r * 0.96, 0))
-            usedInner += 1; setAuraInner(usedInner, pN, pE, (m % 2 == 0) and c1 or c2, alpha * 0.48, 1.1)
-            usedInner += 1; setAuraInner(usedInner, pE, pS, (m % 2 == 0) and c2 or c1, alpha * 0.48, 1.1)
-        end
-        for n = 1, 8 do
-            local rIdx = ((n - 1) % 3) + 1
-            local rCF = (rIdx == 1) and cf1 or ((rIdx == 2) and cf2 or cf3)
-            local na = auraAngle * 1.4 + n * 0.9
-            setAuraNode(n, rCF:PointToWorldSpace(v3(cos(na) * r, 0, sin(na) * r)), cam, 2.6 + sin(t * 4.5 + n) * 0.5, WHITE:Lerp(rIdx == 2 and c1 or c2, 0.35), alpha)
-        end
-        usedNodes = 8
-    else
-        local gPos = rayGroundPos(char, root)
-        local outerR = aura.Size * pulse
-        local innerR = outerR * 0.56
-        drawRing(cam, gPos, false, outerR, auraAngle * 0.65, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, 0, c1, c2, alpha, 1.65)
-        drawRing(cam, gPos + v3(0, 0.03, 0), false, innerR, -auraAngle * 1.15, C.RING_SEGMENTS, auraDrawGlow, auraDrawOuter, C.RING_SEGMENTS, c2, c1, alpha * 0.82, 1.25)
-        usedSegs = C.RING_SEGMENTS * 2
-        local midStep, midR = (math.pi * 2) / 16, outerR * 0.78
-        for i = 1, 16 do
-            local a1 = -auraAngle * 0.9 + (i - 1) * midStep
-            local p1 = projW2(cam, gPos + v3(cos(a1) * midR, 0.02, sin(a1) * midR))
-            local p2 = projW2(cam, gPos + v3(cos(a1 + midStep * 0.58) * midR, 0.02, sin(a1 + midStep * 0.58) * midR))
-            setAuraInner(i, p1, p2, (i % 2 == 0) and c1 or c2, alpha * 0.72, 1.25)
-        end
-        local tickStep = (math.pi * 2) / 8
-        for k = 1, 8 do
-            local ta = auraAngle * 0.65 + (k - 1) * tickStep
-            local cx, cz = cos(ta), sin(ta)
-            local ext = 1.02 + 0.1 * sin(t * 3.4 + k * 0.8)
-            local p1 = projW2(cam, gPos + v3(cx * (innerR * 0.94), 0.02, cz * (innerR * 0.94)))
-            local p2 = projW2(cam, gPos + v3(cx * (outerR * ext), 0.02, cz * (outerR * ext)))
-            setAuraInner(16 + k, p1, p2, c1:Lerp(c2, 0.5), alpha * 0.62, 1.2)
-        end
-        usedInner = 24
-        for n = 1, 4 do
-            local na = auraAngle * 0.65 + (n - 1) * (math.pi * 0.5)
-            setAuraNode(n, gPos + v3(cos(na) * outerR, 0.03, sin(na) * outerR), cam, 2.7, WHITE:Lerp(c2, 0.35), alpha)
-        end
-        for n = 1, 2 do
-            local na = -auraAngle * 1.9 + (n - 1) * math.pi
-            setAuraNode(4 + n, gPos + v3(cos(na) * innerR, 0.04, sin(na) * innerR), cam, 2.2, WHITE:Lerp(c1, 0.35), alpha * 0.92)
-        end
-        usedNodes = 6
-    end
-
-    for k = usedSegs + 1, #auraDrawGlow do auraDrawGlow[k].Visible = false end
-    for k = usedSegs + 1, #auraDrawOuter do auraDrawOuter[k].Visible = false end
-    for k = usedInner + 1, #auraDrawInner do auraDrawInner[k].Visible = false end
-    for k = usedNodes + 1, #auraDrawNodes do auraDrawNodes[k].Visible = false end
-
-    if aura.Particles then
-        ensureAuraParticles(root)
-        auraEmitter.Enabled = true
-        if not auraSeq or colorDelta(c1, auraSeqC1) > 0.015 or colorDelta(c2, auraSeqC2) > 0.015 then
-            auraSeqC1, auraSeqC2 = c1, c2
-            auraSeq = ColorSequence.new(c1, c2)
-            auraEmitter.Color = auraSeq
-        end
-    elseif auraEmitter then
-        auraEmitter.Enabled = false
-    end
-
-    if aura.GlowLight then
-        ensureAuraLight(root)
-        auraLight.Enabled = true
-        auraLight.Color = c1
-        auraLight.Range = clamp(aura.Size * 3.8, 6, 26)
-        auraLight.Brightness = 1.6
-    elseif auraLight then
-        auraLight.Enabled = false
-    end
-end
 
 local function updateLocalEffects(dt)
     local cam = workspace.CurrentCamera
@@ -3193,18 +2206,7 @@ local function updateLocalEffects(dt)
         lastEffectCharacter = char
     end
 
-    local humanoid = char:FindFirstChildOfClass("Humanoid")
 
-    local aura = cfg().PlayerAura
-    if aura.Enabled then
-        updateAuraShape(cam, char, root, dt, aura)
-    else
-        hideRingDrawings()
-        if auraEmitter then auraEmitter.Enabled = false end
-        if auraLight then auraLight.Enabled = false end
-    end
-
-    local after = cfg().Afterimage
     local trail = cfg().ParticleTrail
     if trail.Enabled then
         local life = clamp(trail.Lifetime, 0.1, 2)
@@ -3321,767 +2323,7 @@ local function updateLocalEffects(dt)
         clearTrail()
     end
 
-    if after.Enabled then
-        local alive = not humanoid or humanoid.Health > 0
-        if alive then
-            local vel = root.AssemblyLinearVelocity or root.Velocity
-            local spd = vel.Magnitude
-            local minSpd = clamp(after.MinSpeed or 4, 0, 50)
-            local mode = after.TriggerMode or "Moving"
-            local shouldSpawn = false
-            if mode == "Always" then
-                shouldSpawn = true
-            elseif mode == "Dash/Air" then
-                local airborne = humanoid and humanoid.FloorMaterial == Enum.Material.Air
-                shouldSpawn = airborne or (spd >= math.max(minSpd, 20))
-            else
-                shouldSpawn = (minSpd > 0 and spd >= minSpd)
-                    or (minSpd == 0 and (spd > 0.6 or (humanoid and humanoid.MoveDirection.Magnitude > 0.05)))
-            end
-            local nowAfter = clock()
-            if shouldSpawn and nowAfter - lastAfterimage >= clamp(after.Interval, 0.03, 0.8) then
-                lastAfterimage = nowAfter
-                makeAfterimage(char)
-            end
-        end
-        updateAfterimages(cam, root)
-    elseif #afterimages > 0 or #afterArcLines > 0 then
-        clearAfterimages()
-    end
-
     updateChinaHat(cam, char)
-    updateJumpRings(cam, char, root, humanoid)
-
-    local sat = cfg().Satellites
-    if sat.Enabled and (not humanoid or humanoid.Health > 0) then
-        local cnt = clamp(floor(sat.Count or 3), 1, 6)
-        local shape = sat.Shape or "Star"
-        if shape == "Cyber Drone" or shape == "Shard" then shape = "Star"
-        elseif shape == "Seraph" then shape = "Sakura"
-        elseif shape == "Crystal" then shape = "Lotus"
-        elseif shape == "Lantern" then shape = "Clover"
-        elseif shape == "Blade" then shape = "Crescent"
-        elseif shape == "Disc" then shape = "Snowflake"
-        elseif shape == "Orb" then shape = "Planet" end
-        local sz = clamp(sat.Size or 0.45, 0.2, 1.2)
-        local needBuild = (#satItems ~= cnt or satShapeCur ~= shape or abs(satSizeCur - sz) > 0.005)
-        if not needBuild then
-            for _, item in ipairs(satItems) do
-                if not item.part or not item.part.Parent then needBuild = true break end
-            end
-        end
-        local rootPos = partPos(root)
-        if needBuild then
-            clearSatellites()
-            satShapeCur, satCountCur, satSizeCur = shape, cnt, sz
-            local par = workspace.CurrentCamera or workspace
-            local function mkOrb(parent, size, kind, mat, tr, mode, offset, anim, ax, ay, az)
-                local sp = Instance.new("Part")
-                sp.Name, sp.Anchored, sp.CastShadow, sp.Massless = "GlupostSatSub", true, false, true
-                sp.CanCollide, sp.CanTouch, sp.CanQuery = false, false, false
-                sp.Material = mat or Enum.Material.Neon
-                sp.Transparency = tr or 0.1
-                if kind == "ball" then
-                    sp.Shape = Enum.PartType.Ball
-                elseif kind == "wedge" then
-                    sp.Shape = Enum.PartType.Wedge
-                elseif kind == "cyl" then
-                    sp.Shape = Enum.PartType.Cylinder
-                else
-                    sp.Shape = Enum.PartType.Block
-                end
-                sp.Size = size
-                if kind == "sphere" then
-                    local sm = Instance.new("SpecialMesh")
-                    sm.MeshType = Enum.MeshType.Sphere
-                    sm.Parent = sp
-                end
-                sp.Parent = parent
-                return { part = sp, offset = offset or cfNew(), mode = mode or 1, baseTr = tr or 0.1, anim = anim, ax = ax, ay = ay, az = az }
-            end
-            for i = 1, cnt do
-                local p = Instance.new("Part")
-                p.Name, p.Anchored, p.CastShadow, p.Massless = "GlupostSatellite", true, false, true
-                p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
-                p.Material, p.Transparency = Enum.Material.Neon, 0.1
-                local subs = {}
-                local rootMode = 1
-                local rootBaseTr = 0.1
-
-                if shape == "Star" then
-                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.24, sz * 0.24, sz * 0.24)
-                    rootMode, rootBaseTr = "blade", 0.02
-                    for k = 1, 4 do
-                        local pa = (k - 1) * (math.pi * 0.5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.14, sz * 0.11, sz * 0.78), "sphere", Enum.Material.Neon, 0.04, 1, cfAng(0, pa, 0) * cfNew(0, 0, -0.38 * sz))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.06, sz * 0.74), "sphere", Enum.Material.Neon, 0.02, "blade", cfAng(0, pa, 0) * cfNew(0, 0.03 * sz, -0.39 * sz))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.09, sz * 0.08, sz * 0.48), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0, -0.26 * sz))
-                    end
-                    for k = 1, 12 do
-                        local ra = (k - 1) * (math.pi * 2 / 12)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.035, sz * 0.045), "sphere", Enum.Material.Neon, 0.16, 2, cfAng(0.28, 0, -0.18) * cfAng(0, ra, 0) * cfNew(0, 0, 0.80 * sz), "spinY", ra, 0.80 * sz)
-                    end
-                elseif shape == "Sakura" then
-                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.24, sz * 0.18, sz * 0.24)
-                    do local sm = Instance.new("SpecialMesh") sm.MeshType = Enum.MeshType.Sphere sm.Parent = p end
-                    rootMode, rootBaseTr = "blade", 0.04
-                    for k = 1, 5 do
-                        local pa = (k - 1) * (math.pi * 2 / 5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.26, sz * 0.05, sz * 0.58), "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, 0.16, 0), "petal", pa, 0.39 * sz, 0.22)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.26, sz * 0.05, sz * 0.58), "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, -0.16, 0), "petal", pa, 0.39 * sz, 0.22)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.07, sz * 0.07), "ball", Enum.Material.Neon, 0.05, 2, cfAng(0, pa + 0.31, 0) * cfNew(0, 0.09 * sz, -0.22 * sz))
-                    end
-                elseif shape == "Lotus" then
-                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.28, sz * 0.24, sz * 0.28)
-                    do local sm = Instance.new("SpecialMesh") sm.MeshType = Enum.MeshType.Sphere sm.Parent = p end
-                    rootMode, rootBaseTr = "blade", 0.04
-                    for k = 1, 6 do
-                        local pa = (k - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.68), "sphere", Enum.Material.Neon, 0.14, 1, cfNew(), "petal", pa, 0.44 * sz, 0.52)
-                    end
-                    for k = 1, 6 do
-                        local pa = (k - 1) * (math.pi / 3) + 0.52
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.20, sz * 0.05, sz * 0.48), "sphere", Enum.Material.Neon, 0.10, 2, cfNew(), "petal", pa, 0.30 * sz, 0.94)
-                    end
-                elseif shape == "Clover" then
-                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.20, sz * 0.18, sz * 0.20)
-                    do local sm = Instance.new("SpecialMesh") sm.MeshType = Enum.MeshType.Sphere sm.Parent = p end
-                    rootMode, rootBaseTr = "blade", 0.04
-                    for k = 1, 4 do
-                        local pa = (k - 1) * (math.pi * 0.5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.52), "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, 0.30, 0), "petal", pa, 0.36 * sz, 0.14)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.05, sz * 0.52), "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, -0.30, 0), "petal", pa, 0.36 * sz, 0.14)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.07, sz * 0.07), "ball", Enum.Material.Neon, 0.08, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0.05 * sz, -0.44 * sz))
-                    end
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.05, sz * 0.44), "sphere", Enum.Material.Neon, 0.12, 2, cfNew(0, -0.02 * sz, 0.28 * sz) * cfAng(0.28, 0.22, 0))
-                elseif shape == "Crescent" then
-                    p.Shape, p.Size, p.Transparency = Enum.PartType.Block, v3(sz * 0.12, sz * 0.12, sz * 0.12), 1
-                    rootMode, rootBaseTr = "none", 1
-                    for k = -6, 6 do
-                        local f = k / 6
-                        local ca = f * 1.46
-                        local taper = max(0.08, (1 - f * f) ^ 0.72)
-                        local belly = (0.025 + taper * 0.20) * sz
-                        local segLen = 0.22 * sz
-                        local rad = 0.58 * sz
-                        subs[#subs + 1] = mkOrb(p, v3(belly, segLen, sz * 0.075), "sphere", Enum.Material.Neon, 0.03, (abs(k) >= 4) and 2 or 1,
-                            cfNew(cos(ca) * rad - 0.14 * sz, sin(ca) * rad, 0) * cfAng(0, 0, ca))
-                        if abs(k) <= 3 then
-                            subs[#subs + 1] = mkOrb(p, v3(belly * 0.46, segLen * 0.96, sz * 0.09), "sphere", Enum.Material.Neon, 0.02, "blade",
-                                cfNew(cos(ca) * (rad + belly * 0.14) - 0.14 * sz, sin(ca) * (rad + belly * 0.14), 0) * cfAng(0, 0, ca))
-                        end
-                    end
-                    -- Razor upper & lower moon horns
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.04, sz * 0.22, sz * 0.045), "sphere", Enum.Material.Neon, 0.02, "blade",
-                        cfNew(cos(1.52) * 0.58 * sz - 0.14 * sz, sin(1.52) * 0.58 * sz, 0) * cfAng(0, 0, 1.72))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.04, sz * 0.22, sz * 0.045), "sphere", Enum.Material.Neon, 0.02, "blade",
-                        cfNew(cos(-1.52) * 0.58 * sz - 0.14 * sz, sin(-1.52) * 0.58 * sz, 0) * cfAng(0, 0, -1.72))
-                    -- Crisp inner 4-point star charm & hanging moonstone drop
-                    local starPos = cfNew(0.24 * sz, 0.04 * sz, 0)
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.055, sz * 0.38, sz * 0.055), "sphere", Enum.Material.Neon, 0.02, "blade", starPos)
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.34, sz * 0.055, sz * 0.055), "sphere", Enum.Material.Neon, 0.02, "blade", starPos)
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.11, sz * 0.11, sz * 0.11), "ball", Enum.Material.Neon, 0.02, 2, starPos)
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.22, sz * 0.03), "sphere", Enum.Material.Neon, 0.16, 2, cfNew(0.02 * sz, -0.66 * sz, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.09, sz * 0.13, sz * 0.09), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(0.02 * sz, -0.80 * sz, 0))
-                elseif shape == "Snowflake" then
-                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.18, sz * 0.14, sz * 0.18)
-                    do local sm = Instance.new("SpecialMesh") sm.MeshType = Enum.MeshType.Sphere sm.Parent = p end
-                    rootMode, rootBaseTr = "blade", 0.04
-                    for k = 1, 3 do
-                        local sa = (k - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.07, sz * 0.04, sz * 1.48), "sphere", Enum.Material.Neon, 0.06, 1, cfAng(0, sa, 0))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.045, sz * 0.035, sz * 0.36), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.42 * sz) * cfAng(0, 0.78, 0) * cfNew(0, 0, 0.15 * sz))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.045, sz * 0.035, sz * 0.36), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.42 * sz) * cfAng(0, -0.78, 0) * cfNew(0, 0, 0.15 * sz))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.045, sz * 0.035, sz * 0.36), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.42 * sz) * cfAng(0, 0.78, 0) * cfNew(0, 0, -0.15 * sz))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.045, sz * 0.035, sz * 0.36), "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.42 * sz) * cfAng(0, -0.78, 0) * cfNew(0, 0, -0.15 * sz))
-                    end
-                    for k = 1, 6 do
-                        local ha = (k - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.04, sz * 0.04), "sphere", Enum.Material.Neon, 0.08, "blade", cfAng(0, ha, 0) * cfNew(0, 0, 0.22 * sz))
-                    end
-                elseif shape == "Butterfly" then
-                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.10, sz * 0.10, sz * 0.76)
-                    do
-                        local bm = Instance.new("SpecialMesh")
-                        bm.MeshType = Enum.MeshType.Sphere
-                        bm.Parent = p
-                    end
-                    rootMode, rootBaseTr = "blade", 0.05
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.03, sz * 0.34), "sphere", Enum.Material.Neon, 0.08, 2, cfNew(-0.08 * sz, 0.10 * sz, -0.44 * sz) * cfAng(0.45, 0.35, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.03, sz * 0.34), "sphere", Enum.Material.Neon, 0.08, 2, cfNew(0.08 * sz, 0.10 * sz, -0.44 * sz) * cfAng(0.45, -0.35, 0))
-                    -- Forewings + glowing inner veins + swept tip plumes
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.88, sz * 0.04, sz * 0.56), "sphere", Enum.Material.Neon, 0.20, 1, cfNew(-0.46 * sz, 0, -0.15 * sz) * cfAng(0, 0.22, 0), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.54, sz * 0.05, sz * 0.30), "sphere", Enum.Material.Neon, 0.06, 2, cfNew(-0.42 * sz, 0.02 * sz, -0.16 * sz) * cfAng(0, 0.24, 0), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.04, sz * 0.16), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(-0.82 * sz, 0.01 * sz, -0.26 * sz) * cfAng(0, 0.55, 0), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.88, sz * 0.04, sz * 0.56), "sphere", Enum.Material.Neon, 0.20, 1, cfNew(0.46 * sz, 0, -0.15 * sz) * cfAng(0, -0.22, 0), "wingR")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.54, sz * 0.05, sz * 0.30), "sphere", Enum.Material.Neon, 0.06, 2, cfNew(0.42 * sz, 0.02 * sz, -0.16 * sz) * cfAng(0, -0.24, 0), "wingR")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.30, sz * 0.04, sz * 0.16), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(0.82 * sz, 0.01 * sz, -0.26 * sz) * cfAng(0, -0.55, 0), "wingR")
-                    -- Hindwings + eyespots
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.56, sz * 0.04, sz * 0.48), "sphere", Enum.Material.Neon, 0.22, 2, cfNew(-0.32 * sz, 0, 0.30 * sz) * cfAng(0, -0.26, 0), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.05, sz * 0.16), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(-0.36 * sz, 0.02 * sz, 0.32 * sz), "wingL")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.56, sz * 0.04, sz * 0.48), "sphere", Enum.Material.Neon, 0.22, 2, cfNew(0.32 * sz, 0, 0.30 * sz) * cfAng(0, 0.26, 0), "wingR")
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.05, sz * 0.16), "sphere", Enum.Material.Neon, 0.04, "blade", cfNew(0.36 * sz, 0.02 * sz, 0.32 * sz), "wingR")
-                elseif shape == "Kunai" then
-                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.08, sz * 0.08, sz * 0.48)
-                    rootMode, rootBaseTr = 1, 0.06
-                    -- Razor diamond spearhead wedges (flat -Y faces meet at center X=0, bevels angle outward)
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.19, sz * 0.90), "wedge", Enum.Material.Neon, 0.03, "blade", cfNew(-0.095 * sz, 0, -0.69 * sz) * cfAng(0, 0, math.pi * 0.5))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.19, sz * 0.90), "wedge", Enum.Material.Neon, 0.03, "blade", cfNew(0.095 * sz, 0, -0.69 * sz) * cfAng(0, 0, -math.pi * 0.5))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.08, sz * 0.84), "block", Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0, -0.65 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.22, sz * 0.10, sz * 0.06), "block", Enum.Material.Neon, 0.04, 2, cfNew(0, 0, -0.24 * sz))
-                    -- Hollow 6-segment pommel ring
-                    for rk = 1, 6 do
-                        local ra = (rk - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.12, sz * 0.05, sz * 0.05), "block", Enum.Material.Neon, 0.04, 2,
-                            cfNew(0, 0, 0.36 * sz) * cfAng(0, ra, 0) * cfNew(0, 0, 0.12 * sz))
-                    end
-                    -- Fluttering glowing ofuda / chakra tag
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.14, sz * 0.02, sz * 0.38), "block", Enum.Material.Neon, 0.12, 2, cfNew(0, 0, 0.66 * sz), "tag", 0.48 * sz, 0.18 * sz)
-                elseif shape == "Shuriken" then
-                    p.Shape, p.Size, p.Transparency = Enum.PartType.Block, v3(sz * 0.16, sz * 0.08, sz * 0.16), 1
-                    rootMode, rootBaseTr = "none", 1
-                    for rk = 1, 6 do
-                        local ra = (rk - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.15, sz * 0.06, sz * 0.05), "block", Enum.Material.Neon, 0.05, 2,
-                            cfAng(0, ra, 0) * cfNew(0, 0, 0.15 * sz))
-                    end
-                    for k = 1, 4 do
-                        local ba = (k - 1) * (math.pi * 0.5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.22, sz * 0.70), "wedge", Enum.Material.SmoothPlastic, 0.02, 1,
-                            cfAng(0, ba, 0) * cfNew(0.14 * sz, 0, -0.44 * sz) * cfAng(0, -0.38, 0) * cfAng(0, 0, -math.pi * 0.5))
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.03, sz * 0.10, sz * 0.68), "wedge", Enum.Material.Neon, 0.03, "blade",
-                            cfAng(0, ba, 0) * cfNew(0.20 * sz, 0, -0.46 * sz) * cfAng(0, -0.38, 0) * cfAng(0, 0, -math.pi * 0.5))
-                    end
-                elseif shape == "Spirit Flame" then
-                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.28, sz * 0.38, sz * 0.28)
-                    do
-                        local bm = Instance.new("SpecialMesh")
-                        bm.MeshType = Enum.MeshType.Sphere
-                        bm.Parent = p
-                    end
-                    rootMode, rootBaseTr = "blade", 0.02
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.44, sz * 0.62, sz * 0.44), "sphere", Enum.Material.Neon, 0.34, 1, cfNew(0, 0.08 * sz, 0))
-                    for fk = 1, 6 do
-                        local fa = (fk - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.13, sz * 0.62, sz * 0.13), "sphere", Enum.Material.Neon, 0.14, (fk % 2 == 1) and 1 or 2,
-                            cfNew(), "flame", fa, 0.15 * sz, 0.28 * sz)
-                    end
-                    for sk = 1, 4 do
-                        local sa = (sk - 1) * (math.pi * 0.5)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.08, sz * 0.11, sz * 0.08), "sphere", Enum.Material.Neon, 0.04, "blade",
-                            cfNew(), "spark", sa, 0.34 * sz, 0.46 * sz)
-                    end
-                elseif shape == "Katana" then
-                    p.Shape, p.Size = Enum.PartType.Block, v3(sz * 0.08, sz * 0.11, sz * 0.52)
-                    rootMode, rootBaseTr = 1, 0.04
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.10, sz * 0.13, sz * 0.08), "block", Enum.Material.Neon, 0.03, 2, cfNew(0, 0, 0.28 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.24, sz * 0.05), "block", Enum.Material.Neon, 0.04, 2, cfNew(0, 0, -0.27 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.24, sz * 0.04), "block", Enum.Material.Neon, 0.04, "blade", cfNew(0, 0, -0.27 * sz) * cfAng(0, 0, math.pi * 0.25))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.06, sz * 0.12, sz * 0.10), "block", Enum.Material.Neon, 0.03, 2, cfNew(0, 0, -0.34 * sz))
-                    -- Spine (mune), glowing edge (ha), and crisp kissaki tip (flat back +Z flush with blade, tip at -Z)
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.04, sz * 0.07, sz * 1.48), "block", Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0.03 * sz, -1.03 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.025, sz * 0.06, sz * 1.48), "block", Enum.Material.Neon, 0.02, "blade", cfNew(0, -0.02 * sz, -1.03 * sz))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.035, sz * 0.11, sz * 0.36), "wedge", Enum.Material.Neon, 0.02, "blade", cfNew(0, 0.01 * sz, -1.94 * sz) * cfAng(0, 0, math.pi))
-                elseif shape == "Magic Card" then
-                    p.Shape, p.Size, p.Material = Enum.PartType.Block, v3(sz * 0.56, sz * 0.88, sz * 0.03), Enum.Material.Glass
-                    rootMode, rootBaseTr = 1, 0.24
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.60, sz * 0.05, sz * 0.05), nil, Enum.Material.Neon, 0.04, 2, cfNew(0, 0.44 * sz, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.60, sz * 0.05, sz * 0.05), nil, Enum.Material.Neon, 0.04, 2, cfNew(0, -0.44 * sz, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.90, sz * 0.05), nil, Enum.Material.Neon, 0.04, 2, cfNew(0.28 * sz, 0, 0))
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.05, sz * 0.90, sz * 0.05), nil, Enum.Material.Neon, 0.04, 2, cfNew(-0.28 * sz, 0, 0))
-                    for ck = 1, 4 do
-                        local sx = (ck <= 2) and -1 or 1
-                        local sy = (ck % 2 == 1) and -1 or 1
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.10, sz * 0.10, sz * 0.06), nil, Enum.Material.Neon, 0.04, "blade",
-                            cfNew(sx * 0.24 * sz, sy * 0.39 * sz, 0) * cfAng(0, 0, math.pi * 0.25))
-                    end
-                    for rk = 1, 6 do
-                        local ra = (rk - 1) * (math.pi / 3)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.19, sz * 0.035, sz * 0.04), nil, Enum.Material.Neon, 0.05, "blade",
-                            cfNew(), "spinZ", ra, 0.18 * sz, 0.05 * sz)
-                    end
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.16, sz * 0.16, sz * 0.05), nil, Enum.Material.Neon, 0.05, 2, cfNew(0, 0, 0.04 * sz), "spinZ", 0, 0, 0.05 * sz)
-                else -- "Planet"
-                    p.Shape, p.Size = Enum.PartType.Ball, v3(sz * 0.58, sz * 0.58, sz * 0.58)
-                    rootMode, rootBaseTr = 1, 0.06
-                    for k = 1, 14 do
-                        local ra = (k - 1) * (math.pi * 2 / 14)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.24, sz * 0.03, sz * 0.08), "sphere", Enum.Material.Neon, 0.12, 2,
-                            cfAng(0.36, 0, -0.22) * cfAng(0, ra, 0) * cfNew(0, 0, 0.56 * sz))
-                    end
-                    for k = 1, 12 do
-                        local ra = (k - 1) * (math.pi * 2 / 12)
-                        subs[#subs + 1] = mkOrb(p, v3(sz * 0.22, sz * 0.025, sz * 0.04), "sphere", Enum.Material.Neon, 0.24, "blade",
-                            cfAng(-0.28, 0, 0.30) * cfAng(0, ra, 0) * cfNew(0, 0, 0.72 * sz))
-                    end
-                    subs[#subs + 1] = mkOrb(p, v3(sz * 0.18, sz * 0.18, sz * 0.18), "ball", Enum.Material.Neon, 0.03, "blade", cfNew(0.88 * sz, 0, 0), "moon", 0.88 * sz)
-                end
-
-                local ta0 = Instance.new("Attachment")
-                ta0.Position, ta0.Parent = v3(0, sz * 0.14, 0), p
-                local ta1 = Instance.new("Attachment")
-                ta1.Position, ta1.Parent = v3(0, -sz * 0.14, 0), p
-                local sTr = Instance.new("Trail")
-                sTr.Name, sTr.Enabled = "GlupostSatTrail", false
-                sTr.Attachment0, sTr.Attachment1 = ta0, ta1
-                sTr.FaceCamera, sTr.LightEmission, sTr.Lifetime, sTr.MinLength = true, 1, 0.36, 0.03
-                sTr.WidthScale = numSeq({ {0, 1}, {0.5, 0.55}, {1, 0} })
-                sTr.Transparency = numSeq({ {0, 0.12}, {1, 1} })
-                sTr.Parent = p
-
-                p.CFrame = cfNew(rootPos)
-                p.Parent = par
-                satItems[i] = {
-                    part = p, subs = subs, trail = sTr, rootMode = rootMode, rootBaseTr = rootBaseTr,
-                    phase = (i - 1) * ((math.pi * 2) / cnt),
-                    tilt = ((i % 2 == 0) and 1 or -1) * (0.28 + (i % 3) * 0.12),
-                }
-            end
-        end
-        local spd = clamp(sat.Speed or 1.4, 0.2, 4.0)
-        local radBase = clamp(sat.Radius or 3.2, 1.2, 8.0)
-        local hOff = clamp(sat.Height or 0.8, -3.0, 5.0)
-        local tNow = clock()
-        local wantTrail = sat.Trail == true
-        for _, item in ipairs(satItems) do
-            local ang = tNow * spd * 1.85 + item.phase
-            local r = radBase + sin(tNow * 2.1 + item.phase) * 0.22
-            local oy = hOff + sin(ang + item.phase) * r * sin(item.tilt) + cos(tNow * 2.6 + item.phase) * 0.2
-            local pos = rootPos + v3(cos(ang) * r, oy, sin(ang) * r)
-            local c1, c2 = styleColors(sat.Style, sat.Color, spd, item.phase * 0.6)
-            local shimmer = (sin(tNow * 3.4 + item.phase) + 1) * 0.5
-            local cBlade = c2:Lerp(WHITE, 0.42)
-
-            if item.rootMode == 1 then
-                item.part.Color = c1
-                item.part.Transparency = item.rootBaseTr + shimmer * 0.10
-            elseif item.rootMode == 2 then
-                item.part.Color = c2
-                item.part.Transparency = item.rootBaseTr + shimmer * 0.08
-            elseif item.rootMode == "blade" then
-                item.part.Color = cBlade
-                item.part.Transparency = item.rootBaseTr
-            end
-            if item.trail then
-                if item.trail.Enabled ~= wantTrail then item.trail.Enabled = wantTrail end
-                if wantTrail then
-                    if not item.seq or colorDelta(c1, item.seqC1) > 0.015 or colorDelta(c2, item.seqC2) > 0.015 then
-                        item.seqC1, item.seqC2 = c1, c2
-                        item.seq = ColorSequence.new(c1, c2)
-                        item.trail.Color = item.seq
-                    end
-                end
-            end
-
-            local baseCF
-            if shape == "Butterfly" or shape == "Kunai" or shape == "Katana" then
-                local tx, tz = -sin(ang), cos(ang)
-                local ty = cos(ang + item.phase) * sin(item.tilt) * 0.65
-                baseCF = cfNew(pos, pos + v3(tx, ty, tz)) * cfAng(0, 0, (shape == "Katana") and (0.35 * sin(tNow * 2 + item.phase)) or (item.tilt * 0.6))
-            elseif shape == "Shuriken" then
-                baseCF = cfNew(pos) * cfAng(0.28 * sin(tNow * 1.6 + item.phase), tNow * 9.5 + item.phase, 0.18)
-            elseif shape == "Spirit Flame" then
-                baseCF = cfNew(pos) * cfAng(0.08 * sin(tNow * 4 + item.phase), tNow * 1.5, 0.08 * cos(tNow * 3.5 + item.phase))
-            elseif shape == "Magic Card" then
-                baseCF = cfNew(pos) * cfAng(0.18 * sin(tNow * 2.2 + item.phase), tNow * 1.4 + item.phase, 0.12 * cos(tNow * 1.8 + item.phase))
-            elseif shape == "Crescent" then
-                baseCF = cfNew(pos) * cfAng(0.16 * sin(tNow * 1.8 + item.phase), tNow * 1.15 + item.phase, 0.12)
-            elseif shape == "Planet" then
-                baseCF = cfNew(pos) * cfAng(0.24, tNow * 1.6 + item.phase, 0.12)
-            else -- Star, Sakura, Lotus, Clover, Snowflake
-                baseCF = cfNew(pos) * cfAng(0.48 + 0.16 * sin(tNow * 1.7 + item.phase), tNow * 1.55 + item.phase, 0.16 * cos(tNow * 1.4 + item.phase))
-            end
-            item.part.CFrame = baseCF
-
-            for _, sub in ipairs(item.subs) do
-                if sub.mode == 1 then
-                    sub.part.Color = c1
-                    sub.part.Transparency = sub.baseTr + shimmer * 0.08
-                elseif sub.mode == 2 then
-                    sub.part.Color = c2
-                    sub.part.Transparency = sub.baseTr + shimmer * 0.06
-                elseif sub.mode == "blade" then
-                    sub.part.Color = cBlade
-                end
-                local anim = sub.anim
-                if anim == "wingL" then
-                    local flap = sin(tNow * 9.5 + item.phase) * 0.60
-                    sub.part.CFrame = baseCF * cfAng(0, 0, -flap) * sub.offset
-                elseif anim == "wingR" then
-                    local flap = sin(tNow * 9.5 + item.phase) * 0.60
-                    sub.part.CFrame = baseCF * cfAng(0, 0, flap) * sub.offset
-                elseif anim == "petal" then
-                    local openAng = sub.az + sin(tNow * 2.4 + item.phase) * 0.14
-                    sub.part.CFrame = baseCF * cfAng(0, sub.ax, 0) * cfAng(openAng, 0, 0) * cfNew(0, 0, -sub.ay) * sub.offset
-                elseif anim == "moon" then
-                    local ma = tNow * 3.6 + item.phase
-                    sub.part.CFrame = baseCF * cfAng(0.34, ma, -0.22) * cfNew(sub.ax, 0, 0)
-                elseif anim == "spinY" then
-                    sub.part.CFrame = baseCF * cfAng(0.28, tNow * 2.6 + sub.ax, -0.18) * cfNew(0, 0, sub.ay)
-                elseif anim == "spinZ" then
-                    local ra = tNow * 2.2 + sub.ax + item.phase
-                    sub.part.CFrame = baseCF * cfNew(cos(ra) * sub.ay, sin(ra) * sub.ay, sub.az) * cfAng(0, 0, ra + math.pi * 0.5)
-                elseif anim == "flame" then
-                    local fa = sub.ax + tNow * 4.4 + item.phase
-                    local rise = (sin(tNow * 5.0 + sub.ax * 2) + 1) * 0.5
-                    sub.part.CFrame = baseCF * cfNew(cos(fa) * sub.ay * (1 - rise * 0.45), sub.az + rise * sub.ay * 0.85, sin(fa) * sub.ay * (1 - rise * 0.45))
-                        * cfAng(0, -fa, 0) * cfAng(-0.18 - rise * 0.14, 0, 0)
-                elseif anim == "spark" then
-                    local sa = sub.ax + tNow * 3.8 + item.phase
-                    local sy = ((tNow * 1.4 + sub.ax * 0.4) % 1) * sub.az
-                    sub.part.CFrame = baseCF * cfNew(cos(sa) * sub.ay, -sub.az * 0.3 + sy, sin(sa) * sub.ay)
-                elseif anim == "tag" then
-                    local wave = sin(tNow * 8.0 + item.phase) * 0.32
-                    sub.part.CFrame = baseCF * cfNew(0, 0, sub.ax) * cfAng(wave, 0, wave * 0.5) * cfNew(0, 0, sub.ay)
-                else
-                    sub.part.CFrame = baseCF * sub.offset
-                end
-            end
-        end
-    elseif #satItems > 0 then
-        clearSatellites()
-    end
-
-    local aw = cfg().AnimeWings
-    local torsoPart = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or root
-    local headPart = char:FindFirstChild("Head")
-    local hideWingsFP = aw.HideFirstPerson and (
-        (isPartValid(headPart) and (cam.CFrame.Position - partPos(headPart)).Magnitude < 2.4)
-        or (isPartValid(torsoPart) and (cam.CFrame.Position - partPos(torsoPart)).Magnitude < 2.8)
-    )
-    if aw.Enabled and isPartValid(torsoPart) and not hideWingsFP and (not humanoid or humanoid.Health > 0) then
-        local wShape = aw.Shape or "Seraph"
-        local wSz = clamp(aw.Size or 1.15, 0.5, 2.2)
-        local needW = (#wingItems == 0 or wingShapeCur ~= wShape or abs(wingSizeCur - wSz) > 0.005)
-        if not needW then
-            for _, seg in ipairs(wingItems) do
-                if not seg.part or not seg.part.Parent then needW = true break end
-            end
-        end
-        if needW then
-            clearAnimeWings()
-            wingShapeCur, wingSizeCur = wShape, wSz
-            local par = workspace.CurrentCamera or workspace
-            local function addWSeg(size, kind, mode, meta, mat)
-                local wp = Instance.new("Part")
-                wp.Name, wp.Anchored, wp.CastShadow, wp.Massless = "GlupostAnimeWing", true, false, true
-                wp.CanCollide, wp.CanTouch, wp.CanQuery = false, false, false
-                wp.Material = mat or Enum.Material.Neon
-                if kind == "ball" then
-                    wp.Shape = Enum.PartType.Ball
-                elseif kind == "wedge" then
-                    wp.Shape = Enum.PartType.Wedge
-                else
-                    wp.Shape = Enum.PartType.Block
-                end
-                wp.Size = size
-                if kind == "sphere" then
-                    local sm = Instance.new("SpecialMesh")
-                    sm.MeshType = Enum.MeshType.Sphere
-                    sm.Parent = wp
-                end
-                wp.Parent = par
-                local entry = { part = wp, mode = mode }
-                if meta then for k, v in pairs(meta) do entry[k] = v end end
-                wingItems[#wingItems + 1] = entry
-                return entry
-            end
-            if wShape == "Seraph" then
-                for side = -1, 1, 2 do
-                    for tier = 1, 3 do
-                        for f = 1, 4 do
-                            local len = (1.72 - (tier - 1) * 0.24 - (f - 1) * 0.18) * wSz
-                            addWSeg(v3(len, 0.095 * wSz, 0.34 * wSz), "sphere", (f == 1) and 1 or 2, { side = side, tier = tier, seg = f, len = len })
-                        end
-                    end
-                end
-            elseif wShape == "Demon" then
-                for side = -1, 1, 2 do
-                    addWSeg(v3(2.2 * wSz, 0.14 * wSz, 0.14 * wSz), "sphere", 1, { side = side, role = "arm" })
-                    for rib = 1, 4 do
-                        local rLen = (1.92 - (rib - 1) * 0.25) * wSz
-                        addWSeg(v3(0.08 * wSz, rLen, 0.08 * wSz), "sphere", (rib == 1) and 1 or 2, { side = side, role = "rib", rib = rib, len = rLen })
-                        if rib < 4 then
-                            addWSeg(v3(0.03 * wSz, rLen * 0.78, 0.64 * wSz), "wedge", 2, { side = side, role = "mem", rib = rib, len = rLen })
-                        end
-                    end
-                end
-            elseif wShape == "Kagune" then
-                local chains = {}
-                local segCount = 16
-                for k = 1, 4 do
-                    local side = (k <= 2) and -1 or 1
-                    local tier = (k % 2 == 1) and 1 or -1
-                    local chain = { side = side, tier = tier, idx = k, segs = {}, cores = {}, spikes = {}, pts = {} }
-                    for s = 1, segCount do
-                        local f = (s - 0.5) / segCount
-                        local rad = (0.095 + sin((f ^ 0.85) * math.pi) * 0.115) * (1 - f * 0.58) * wSz
-                        if s == segCount then rad = 0.032 * wSz end
-                        local outer = addWSeg(v3(rad * 1.48, rad * 1.18, 0.48 * wSz), "sphere", 1, { chain = true, f = f, rad = rad }, Enum.Material.SmoothPlastic)
-                        chain.segs[s] = outer
-                        if s >= 2 and s <= segCount - 1 then
-                            chain.cores[s] = addWSeg(v3(rad * 0.62, rad * 0.52, 0.46 * wSz), "sphere", 2, { chain = true, f = f, rad = rad * 0.55 })
-                        end
-                        if s == 4 or s == 7 or s == 10 or s == 13 then
-                            chain.spikes[#chain.spikes + 1] = {
-                                segIdx = s,
-                                entry = addWSeg(v3(rad * 0.52, rad * 1.65, 0.46 * wSz), "wedge", 2, { chain = true, f = f }),
-                            }
-                        end
-                        if s == segCount then
-                            chain.tipC = addWSeg(v3(0.045 * wSz, 0.055 * wSz, 0.68 * wSz), "sphere", 3, { chain = true })
-                            chain.tipL = addWSeg(v3(0.035 * wSz, 0.085 * wSz, 0.54 * wSz), "sphere", 3, { chain = true })
-                            chain.tipR = addWSeg(v3(0.035 * wSz, 0.085 * wSz, 0.54 * wSz), "sphere", 3, { chain = true })
-                            local ta0 = Instance.new("Attachment")
-                            ta0.Position, ta0.Parent = v3(0, 0.07 * wSz, 0), outer.part
-                            local ta1 = Instance.new("Attachment")
-                            ta1.Position, ta1.Parent = v3(0, -0.07 * wSz, 0), outer.part
-                            local tr = Instance.new("Trail")
-                            tr.Name, tr.Attachment0, tr.Attachment1 = "GlupostWingTipTrail", ta0, ta1
-                            tr.FaceCamera, tr.LightEmission, tr.LightInfluence = true, 1, 0
-                            tr.Lifetime, tr.MinLength, tr.Brightness = 0.34, 0.02, 4.5
-                            tr.WidthScale = numSeq({ {0, 1}, {0.5, 0.45}, {1, 0} })
-                            tr.Transparency = numSeq({ {0, 0.22}, {1, 1} })
-                            tr.Parent = outer.part
-                            chain.trail = tr
-                        end
-                    end
-                    chains[k] = chain
-                end
-                wingItems._chains = chains
-            elseif wShape == "Nine Tails" then
-                local chains = {}
-                local segCount = 18
-                wingItems._baseOrb = addWSeg(v3(0.32 * wSz, 0.26 * wSz, 0.30 * wSz), "sphere", 3, { role = "rootcrest" })
-                for k = 1, 9 do
-                    local rank = k - 5
-                    local chain = { rank = rank, idx = k, segs = {}, cores = {}, tufts = {}, pts = {} }
-                    for s = 1, segCount do
-                        local f = (s - 0.5) / segCount
-                        local profile = 0.052 + (sin((f ^ 0.80) * math.pi) ^ 1.2) * 0.165 + (1 - f) * 0.020
-                        local rad = profile * wSz
-                        local outer = addWSeg(v3(rad * 1.56, rad * 1.44, 0.46 * wSz), "sphere", (s >= segCount - 2) and 2 or 1, { chain = true, f = f, rad = rad })
-                        chain.segs[s] = outer
-                        if s >= 3 and s <= segCount - 3 then
-                            chain.cores[s] = addWSeg(v3(rad * 0.72, rad * 0.66, 0.44 * wSz), "sphere", 3, { chain = true, f = f, rad = rad * 0.42 })
-                        end
-                        if s == 5 or s == 9 or s == 13 then
-                            chain.tufts[#chain.tufts + 1] = {
-                                segIdx = s,
-                                left = addWSeg(v3(0.05 * wSz, rad * 0.86, 0.40 * wSz), "sphere", 2, { chain = true, f = f }),
-                                right = addWSeg(v3(0.05 * wSz, rad * 0.86, 0.40 * wSz), "sphere", 2, { chain = true, f = f }),
-                            }
-                        end
-                        if s == segCount then
-                            chain.tipC = addWSeg(v3(0.055 * wSz, 0.055 * wSz, 0.72 * wSz), "sphere", 3, { chain = true })
-                            chain.tipL = addWSeg(v3(0.045 * wSz, 0.075 * wSz, 0.54 * wSz), "sphere", 3, { chain = true })
-                            chain.tipR = addWSeg(v3(0.045 * wSz, 0.075 * wSz, 0.54 * wSz), "sphere", 3, { chain = true })
-                            local ta0 = Instance.new("Attachment")
-                            ta0.Position, ta0.Parent = v3(0, 0.07 * wSz, 0), outer.part
-                            local ta1 = Instance.new("Attachment")
-                            ta1.Position, ta1.Parent = v3(0, -0.07 * wSz, 0), outer.part
-                            local tr = Instance.new("Trail")
-                            tr.Name, tr.Attachment0, tr.Attachment1 = "GlupostTailTipTrail", ta0, ta1
-                            tr.FaceCamera, tr.LightEmission, tr.LightInfluence = true, 1, 0
-                            tr.Lifetime, tr.MinLength, tr.Brightness = 0.36, 0.02, 4.2
-                            tr.WidthScale = numSeq({ {0, 1}, {0.45, 0.45}, {1, 0} })
-                            tr.Transparency = numSeq({ {0, 0.26}, {1, 1} })
-                            tr.Parent = outer.part
-                            chain.trail = tr
-                        end
-                    end
-                    chains[k] = chain
-                end
-                wingItems._chains = chains
-            else -- Cyber Mecha
-                for side = -1, 1, 2 do
-                    for b = 1, 4 do
-                        addWSeg(v3(0.16 * wSz, (1.95 - b * 0.22) * wSz, 0.34 * wSz), nil, (b % 2 == 1) and 1 or 2, { side = side, seg = b })
-                        addWSeg(v3(0.06 * wSz, (1.65 - b * 0.18) * wSz, 0.40 * wSz), nil, 2, { side = side, seg = b, core = true })
-                    end
-                end
-            end
-        end
-
-        local tNow = clock()
-        local fSpd = clamp(aw.FlapSpeed or 1.4, 0.2, 4.0)
-        local baseTr = clamp(aw.Transparency or 0.18, 0.02, 0.9)
-        local tCF = torsoPart.CFrame
-        local c1, c2 = styleColors(aw.Style, aw.Color, fSpd)
-        local cCore = c2:Lerp(WHITE, 0.52)
-        local chains = wingItems._chains
-
-        if (wShape == "Nine Tails" or wShape == "Kagune") and chains then
-            local tipCol = c2:Lerp(WHITE, 0.46)
-            local darkArmor = c1:Lerp(BLACK, 0.52)
-            local trailSeq = ColorSequence.new(c1, tipCol)
-            local baseRoot = char:FindFirstChild("LowerTorso") or torsoPart
-            local anchorCF = (wShape == "Nine Tails" and isPartValid(baseRoot)) and baseRoot.CFrame or tCF
-            local tailBaseY = (baseRoot ~= torsoPart) and -0.06 or -0.32
-
-            if wingItems._baseOrb and wingItems._baseOrb.part then
-                wingItems._baseOrb.part.CFrame = anchorCF * cfNew(0, tailBaseY, 0.32)
-                wingItems._baseOrb.part.Color = cCore
-                wingItems._baseOrb.part.Transparency = clamp(baseTr, 0.04, 0.65)
-            end
-
-            for _, ch in ipairs(chains) do
-                local pts = ch.pts
-                local n = #ch.segs
-                if wShape == "Nine Tails" then
-                    local rank = ch.rank
-                    local fanYaw = rank * 0.25
-                    local fanPitch = 0.16 + (4 - abs(rank)) * 0.08
-                    local segStep = 0.25 * wSz
-                    local rootLocal = v3(sin(fanYaw) * 0.08, tailBaseY + (4 - abs(rank)) * 0.02, 0.34)
-                    local p = anchorCF:PointToWorldSpace(rootLocal)
-                    pts[0] = p
-                    for s = 1, n do
-                        local f = s / n
-                        local swayWave = sin(tNow * 2.4 * fSpd - f * 4.0 + ch.idx * 0.68) * (0.12 + f * 0.38)
-                        local bobWave = cos(tNow * 1.9 * fSpd - f * 3.4 + ch.idx * 0.52) * (0.05 + f * 0.22)
-                        local yaw = fanYaw * (0.52 + f * 0.58) + swayWave
-                        local pitch = fanPitch + sin(f * math.pi * 0.85) * 0.58 - (f > 0.72 and (f - 0.72) * 1.38 or 0) + bobWave
-                        local dirLocal = v3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-                        p = p + anchorCF:VectorToWorldSpace(dirLocal * segStep)
-                        pts[s] = p
-                    end
-                else -- Kagune
-                    local side, tier = ch.side, ch.tier
-                    local segStep = 0.30 * wSz
-                    local rootLocal = v3(side * 0.14, tier > 0 and 0.20 or -0.22, 0.42)
-                    local p = anchorCF:PointToWorldSpace(rootLocal)
-                    pts[0] = p
-                    for s = 1, n do
-                        local f = s / n
-                        local writheA = sin(tNow * 2.9 * fSpd - f * 4.6 + ch.idx * 1.15) * (0.14 + f * 0.34)
-                        local writheB = cos(tNow * 2.3 * fSpd - f * 4.0 + ch.idx * 0.85) * (0.10 + f * 0.26)
-                        local yaw = side * (0.66 - f * 0.34 + (f > 0.66 and (f - 0.66) * -1.45 or 0)) + writheA
-                        local pitch = (tier > 0 and 0.64 or -0.16) - f * 0.76 + writheB
-                        local dirLocal = v3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-                        p = p + anchorCF:VectorToWorldSpace(dirLocal * segStep)
-                        pts[s] = p
-                    end
-                end
-
-                for s = 1, n do
-                    local entry = ch.segs[s]
-                    local p0, p1 = pts[s - 1], pts[s]
-                    local span = p1 - p0
-                    local dist = max(0.05, span.Magnitude)
-                    local mid = (p0 + p1) * 0.5
-                    local segCF = (span.Magnitude > 1e-4) and cfNew(mid, p1) or ((anchorCF - anchorCF.Position) + mid)
-                    local r = entry.rad
-                    local f = entry.f
-
-                    if wShape == "Nine Tails" then
-                        entry.part.Size = v3(r * 1.56, r * 1.44, dist * 1.88)
-                        entry.part.CFrame = segCF
-                        entry.part.Color = (f < 0.58) and c1:Lerp(c2, f / 0.58) or c2:Lerp(tipCol, (f - 0.58) / 0.42)
-                        entry.part.Transparency = clamp(baseTr * 0.42 + (f > 0.82 and (f - 0.82) * 0.45 or 0), 0.02, 0.78)
-                        local core = ch.cores[s]
-                        if core then
-                            core.part.Size = v3(r * 0.72, r * 0.66, dist * 1.82)
-                            core.part.CFrame = segCF
-                            core.part.Color = cCore
-                            core.part.Transparency = clamp(baseTr * 0.25, 0.02, 0.40)
-                        end
-                    else
-                        entry.part.Size = v3(r * 1.48, r * 1.18, dist * 1.78)
-                        entry.part.CFrame = segCF
-                        entry.part.Color = darkArmor:Lerp(c1, f * 0.55)
-                        entry.part.Transparency = clamp(baseTr * 0.45, 0.02, 0.55)
-                        local core = ch.cores[s]
-                        if core then
-                            core.part.Size = v3(r * 0.62, r * 0.52, dist * 1.74)
-                            core.part.CFrame = segCF * cfNew(0, r * 0.36, 0)
-                            core.part.Color = (f > 0.7) and tipCol or c2
-                            core.part.Transparency = 0.03
-                        end
-                    end
-                end
-
-                if ch.tufts then
-                    for _, tf in ipairs(ch.tufts) do
-                        local si = tf.segIdx
-                        local p0, p1 = pts[si - 1], pts[si]
-                        local mid = (p0 + p1) * 0.5
-                        local segCF = ((p1 - p0).Magnitude > 1e-4) and cfNew(mid, p1) or ((anchorCF - anchorCF.Position) + mid)
-                        local r = ch.segs[si].rad
-                        local f = ch.segs[si].f
-                        local tfCol = (f < 0.6) and c1:Lerp(c2, f / 0.6) or c2:Lerp(tipCol, (f - 0.6) / 0.4)
-                        tf.left.part.CFrame = segCF * cfNew(-r * 0.55, 0, -0.04 * wSz) * cfAng(0, 0.42, 0)
-                        tf.right.part.CFrame = segCF * cfNew(r * 0.55, 0, -0.04 * wSz) * cfAng(0, -0.42, 0)
-                        tf.left.part.Color, tf.right.part.Color = tfCol, tfCol
-                        tf.left.part.Transparency = clamp(baseTr * 0.5, 0.02, 0.72)
-                        tf.right.part.Transparency = tf.left.part.Transparency
-                    end
-                end
-                if ch.spikes then
-                    for _, sp in ipairs(ch.spikes) do
-                        local si = sp.segIdx
-                        local p0, p1 = pts[si - 1], pts[si]
-                        local mid = (p0 + p1) * 0.5
-                        local segCF = ((p1 - p0).Magnitude > 1e-4) and cfNew(mid, p1) or ((anchorCF - anchorCF.Position) + mid)
-                        local r = ch.segs[si].rad
-                        sp.entry.part.CFrame = segCF * cfNew(0, r * 0.85, -0.04 * wSz) * cfAng(-0.38, 0, 0)
-                        sp.entry.part.Color = c2
-                        sp.entry.part.Transparency = 0.04
-                    end
-                end
-                if ch.tipL and ch.tipR then
-                    local pPrev, pEnd = pts[n - 1], pts[n]
-                    local tipDelta = pEnd - pPrev
-                    local tipCF = (tipDelta.Magnitude > 1e-4) and cfNew(pEnd, pEnd + tipDelta) or ((anchorCF - anchorCF.Position) + pEnd)
-                    if ch.tipC then
-                        ch.tipC.part.CFrame = tipCF * cfNew(0, 0, -0.24 * wSz)
-                        ch.tipC.part.Color = tipCol
-                        ch.tipC.part.Transparency = clamp(baseTr * 0.3, 0.02, 0.5)
-                    end
-                    ch.tipL.part.CFrame = tipCF * cfNew(-0.04 * wSz, 0, -0.18 * wSz) * cfAng(0, 0.22, 0)
-                    ch.tipR.part.CFrame = tipCF * cfNew(0.04 * wSz, 0, -0.18 * wSz) * cfAng(0, -0.22, 0)
-                    ch.tipL.part.Color, ch.tipR.part.Color = tipCol, tipCol
-                    ch.tipL.part.Transparency = clamp(baseTr * 0.35, 0.02, 0.55)
-                    ch.tipR.part.Transparency = ch.tipL.part.Transparency
-                end
-                if ch.trail and ch.trail.Parent then
-                    ch.trail.Color = trailSeq
-                end
-            end
-        else
-            for _, seg in ipairs(wingItems) do
-                local col = (seg.mode == 2) and c2 or (seg.core and cCore or c1)
-                seg.part.Color = col
-                seg.part.Transparency = clamp(baseTr + (seg.role == "mem" and 0.28 or (seg.mode == 2 and 0.06 or 0)), 0.02, 0.92)
-                if wShape == "Seraph" then
-                    local flap = sin(tNow * 2.8 * fSpd - seg.tier * 0.45 - seg.seg * 0.18) * 0.28
-                    local pitch = (2 - seg.tier) * 0.38 - (seg.seg - 1) * 0.16
-                    local anchor = tCF * cfNew(seg.side * 0.45, 0.55 - (seg.tier - 1) * 0.42, 0.52)
-                    seg.part.CFrame = anchor * cfAng(0, seg.side * (-0.38 - flap), seg.side * pitch) * cfNew(seg.side * (seg.len * 0.5 + seg.seg * 0.12 * wSz), -seg.seg * 0.12 * wSz, 0)
-                elseif wShape == "Demon" then
-                    local flap = sin(tNow * 2.6 * fSpd) * 0.24
-                    if seg.role == "arm" then
-                        seg.part.CFrame = tCF * cfNew(seg.side * 0.35, 0.45, 0.52) * cfAng(0.18, seg.side * (-0.42 - flap), seg.side * 0.48) * cfNew(seg.side * 1.1 * wSz, 0, 0)
-                    elseif seg.role == "mem" then
-                        local fan = -0.18 + (seg.rib - 1) * 0.34
-                        local rootArm = tCF * cfNew(seg.side * 0.35, 0.45, 0.52) * cfAng(0.18, seg.side * (-0.42 - flap), seg.side * 0.48) * cfNew(seg.side * (0.82 + seg.rib * 0.35) * wSz, 0, 0)
-                        seg.part.CFrame = rootArm * cfAng(0, 0, seg.side * fan) * cfNew(0, -seg.len * 0.40, 0) * cfAng(0, -seg.side * math.pi * 0.5, 0) * cfAng(0, 0, math.pi)
-                    else
-                        local fan = -0.35 + (seg.rib - 1) * 0.34
-                        local rootArm = tCF * cfNew(seg.side * 0.35, 0.45, 0.52) * cfAng(0.18, seg.side * (-0.42 - flap), seg.side * 0.48) * cfNew(seg.side * (0.65 + seg.rib * 0.35) * wSz, 0, 0)
-                        seg.part.CFrame = rootArm * cfAng(0, 0, seg.side * fan) * cfNew(0, -seg.len * 0.48, 0)
-                    end
-                else -- Cyber Mecha
-                    local pulse = sin(tNow * 3.2 * fSpd + seg.seg * 0.5) * 0.14
-                    local angleZ = -seg.side * (0.28 + seg.seg * 0.24 + pulse)
-                    local anchor = tCF * cfNew(seg.side * (0.55 + seg.seg * 0.28 * wSz), 0.72 - seg.seg * 0.14 * wSz, 0.58 + seg.seg * 0.08)
-                    seg.part.CFrame = anchor * cfAng(-0.22, seg.side * -0.25, angleZ) * cfNew(0, 0.55 * wSz, 0)
-                end
-            end
-        end
-    elseif #wingItems > 0 then
-        clearAnimeWings()
-    end
 end
 
 local function syncVMHighlights(cam, e, fill, outline, ft, ot)
@@ -6576,7 +4818,7 @@ local function trackDamagePopup(plr, d, parts)
         return
     end
     local wantDmg = cfg().ESP.DamageNumbers
-    local wantHit = cfg().Hitmarker.Enabled or cfg().Hitmarker.KillEffect or cfg().Vignette.KillFlash
+    local wantHit = cfg().Hitmarker.Enabled
     if not wantDmg and not wantHit then
         d._lastHP = cur
         return
@@ -6619,12 +4861,6 @@ local function trackDamagePopup(plr, d, parts)
                 if cfg().Hitmarker.Enabled then
                     hitmarkerState.born = now
                     hitmarkerState.isKill = (cur <= 0)
-                end
-                if cfg().Vignette.KillFlash and cur <= 0 then
-                    hitmarkerState.killFlashBorn = now
-                end
-                if cfg().Hitmarker.KillEffect and cur <= 0 then
-                    spawnKillBurst(partPos(head), cfg().Hitmarker.KillColor)
                 end
             end
         end
@@ -6754,171 +4990,6 @@ local function hideGroup(prefix)
         if name:sub(1, #prefix) == prefix then o.Visible = false end
     end
 end
-
-local RadarFX = (function()
-local radarCX, radarCY = 0, 0
-local radarFwd, radarRight = Vector3.new(0, 0, -1), Vector3.new(1, 0, 0)
-local radarReady = false
-
-local function updateRadarFrame()
-    local R = cfg().Radar
-    local O = cfg().Overlay
-    local cam = workspace.CurrentCamera
-    if not R.Enabled or not cam then
-        if ovState.rd then hideGroup("rd") ovState.rd = false end
-        radarReady = false
-        hudState.rects.radar = nil
-        return
-    end
-    ovState.rd = true
-
-    local vp = cam.ViewportSize
-    local half = R.Size / 2
-    local m = 18
-    local cx, cy
-    if R.PosX and R.PosX >= 0 and R.PosY and R.PosY >= 0 then
-        cx = clamp(R.PosX, half + 6, vp.X - half - 6)
-        cy = clamp(R.PosY, half + 6, vp.Y - half - 6)
-    elseif R.Position == "TopLeft" then
-        local topY = 14 + (O.Watermark and 34 or 0) + ((O.Keybinds and hudState.kbHeight > 0) and (hudState.kbHeight + 8) or 0)
-        cx, cy = m + half, math.min(topY + half, vp.Y - half - 8)
-    elseif R.Position == "TopRight" then cx, cy = vp.X - m - half, 60 + half
-    elseif R.Position == "BottomRight" then cx, cy = vp.X - m - half, vp.Y - m - half
-    else cx, cy = m + half, vp.Y - m - half end
-    radarCX, radarCY = cx, cy
-    setHudRect("radar", cx - half, cy - half, R.Size, R.Size)
-
-    local look = cameraCF.LookVector
-    local f = v3(look.X, 0, look.Z)
-    if f.Magnitude < 0.01 then f = v3(0, 0, -1) end
-    radarFwd = f.Unit
-    radarRight = radarFwd:Cross(Vector3.yAxis)
-    radarReady = true
-
-    local center, acc = v2(cx, cy), O.Accent
-
-    local bgOut = ov("rdBgOut", "Circle", 0)
-    bgOut.Position, bgOut.Radius, bgOut.NumSides, bgOut.Filled, bgOut.Thickness = center, half + 1.5, 48, false, 2
-    bgOut.Color, bgOut.Transparency, bgOut.Visible = BLACK, 0.75, true
-
-    local bg = ov("rdBg", "Circle", 1)
-    bg.Position, bg.Radius, bg.NumSides, bg.Filled = center, half, 48, true
-    bg.Color, bg.Transparency, bg.Visible = rgb(12, 13, 18), R.Opacity, true
-
-    local midRing = ov("rdMid", "Circle", 2)
-    midRing.Position, midRing.Radius, midRing.NumSides, midRing.Filled, midRing.Thickness = center, half * 0.66, 40, false, 1
-    midRing.Color, midRing.Transparency, midRing.Visible = C.GRAY, 0.14, true
-
-    local innerRing = ov("rdIn", "Circle", 2)
-    innerRing.Position, innerRing.Radius, innerRing.NumSides, innerRing.Filled, innerRing.Thickness = center, half * 0.33, 36, false, 1
-    innerRing.Color, innerRing.Transparency, innerRing.Visible = C.GRAY, 0.12, true
-
-    local bd = ov("rdBd", "Circle", 2)
-    bd.Position, bd.Radius, bd.NumSides, bd.Filled, bd.Thickness = center, half, 48, false, O.DragHUD and 2 or 1.5
-    bd.Color, bd.Transparency, bd.Visible = acc, O.DragHUD and 1 or 0.9, true
-
-    local lh = ov("rdH", "Line", 2)
-    lh.From, lh.To = center - v2(half - 2, 0), center + v2(half - 2, 0)
-    lh.Color, lh.Thickness, lh.Transparency, lh.Visible = C.GRAY, 1, 0.16, true
-    local lv = ov("rdV", "Line", 2)
-    lv.From, lv.To = center - v2(0, half - 2), center + v2(0, half - 2)
-    lv.Color, lv.Thickness, lv.Transparency, lv.Visible = C.GRAY, 1, 0.16, true
-
-    local s, c = sin(math.rad(38)) * half, cos(math.rad(38)) * half
-    local c1 = ov("rdC1", "Line", 3)
-    c1.From, c1.To = center, center + v2(-s, -c)
-    c1.Color, c1.Thickness, c1.Transparency, c1.Visible = acc, 1, 0.45, true
-    local c2 = ov("rdC2", "Line", 3)
-    c2.From, c2.To = center, center + v2(s, -c)
-    c2.Color, c2.Thickness, c2.Transparency, c2.Visible = acc, 1, 0.45, true
-
-    for k = 1, 4 do
-        local ang = (k - 1) * (math.pi * 0.5)
-        local ca, sa = cos(ang), sin(ang)
-        local tk = ov("rdTk" .. k, "Line", 3)
-        tk.From, tk.To = center + v2(ca * (half - 5), sa * (half - 5)), center + v2(ca * half, sa * half)
-        tk.Color, tk.Thickness, tk.Transparency, tk.Visible = acc, 1.5, 0.75, true
-    end
-
-    if R.Sweep ~= false then
-        local swAng = (clock() * 2.1) % (math.pi * 2)
-        for sw = 1, 3 do
-            local a = swAng - (sw - 1) * 0.14
-            local swLn = ov("rdSw" .. sw, "Line", 3)
-            swLn.From, swLn.To = center, center + v2(cos(a) * (half - 2), sin(a) * (half - 2))
-            swLn.Color, swLn.Thickness, swLn.Transparency, swLn.Visible = acc, (sw == 1) and 1.6 or 1.2, 0.45 - (sw - 1) * 0.14, true
-        end
-    else
-        for sw = 1, 3 do
-            local swLn = overlayObjs["rdSw" .. sw]
-            if swLn then swLn.Visible = false end
-        end
-    end
-
-    local meOut = ov("rdMeOut", "Circle", 4)
-    meOut.Position, meOut.Radius, meOut.NumSides, meOut.Filled = center, 4.2, 12, true
-    meOut.Color, meOut.Transparency, meOut.Visible = BLACK, 0.85, true
-
-    local me = ov("rdMe", "Circle", 5)
-    me.Position, me.Radius, me.NumSides, me.Filled = center, 3, 12, true
-    me.Color, me.Transparency, me.Visible = acc, 1, true
-end
-
-local function drawRadarDot(d, rd)
-    local R = cfg().Radar
-    local hrp = rd.parts and rd.parts.HumanoidRootPart
-    local rPos = isPartValid(hrp) and partPos(hrp) or rd.pivotPos
-    if not R.Enabled or not radarReady or not rPos then
-        ESPDraw.hideRadar(d) return
-    end
-
-    local rel = rPos - cameraPos
-    local lim = R.Size / 2 - 5
-    local scale = lim / max(R.Range, 1)
-    local px, py = rel:Dot(radarRight) * scale, -rel:Dot(radarFwd) * scale
-    local mag = sqrt(px * px + py * py)
-    if mag > lim then px, py = px / mag * lim, py / mag * lim end
-
-    local dotPos, col = v2(radarCX + px, radarCY + py), boxColor(rd)
-
-    local bg = ESPDraw.ensure(d, "radarbg", 1)[1]
-    bg.Position, bg.Radius, bg.NumSides, bg.Filled = dotPos, R.DotSize + 1.3, 12, true
-    bg.Color, bg.Transparency, bg.Visible = BLACK, 0.85, true
-
-    local dot = ESPDraw.ensure(d, "radar", 1)[1]
-    dot.Position, dot.Radius, dot.NumSides, dot.Filled = dotPos, R.DotSize, 12, true
-    dot.Color, dot.Transparency, dot.Visible = col, 1, true
-
-    if rd.priority then
-        local pr = ESPDraw.ensure(d, "radarprio", 1)[1]
-        local pScale = 1 + sin(clock() * 6.5) * 0.25
-        pr.Position, pr.Radius, pr.NumSides, pr.Filled, pr.Thickness = dotPos, (R.DotSize + 3.2) * pScale, 14, false, 1.3
-        pr.Color, pr.Transparency, pr.Visible = cfg().ESP.Colors.Priority, 0.9, true
-    else
-        ESPDraw.hideKey(d, "radarprio")
-    end
-
-    if R.ShowLookDir then
-        local lv = partCF(hrp).LookVector
-        local lx, ly = lv:Dot(radarRight), -lv:Dot(radarFwd)
-        local lmag = sqrt(lx * lx + ly * ly)
-        if lmag > 0.01 then
-            local rlook = ESPDraw.ensure(d, "radarlook", 1)[1]
-            rlook.From, rlook.To = dotPos, dotPos + v2(lx / lmag, ly / lmag) * (R.DotSize + 4)
-            rlook.Color, rlook.Thickness, rlook.Transparency, rlook.Visible = col, 1.5, 0.9, true
-        else
-            ESPDraw.hideKey(d, "radarlook")
-        end
-    else
-        ESPDraw.hideKey(d, "radarlook")
-    end
-end
-
-return {
-    update = updateRadarFrame,
-    drawDot = drawRadarDot,
-}
-end)()
 
 local Aware = (function()
 local proximityState = {}
@@ -7302,13 +5373,9 @@ for i = 1, 8 do
     XH_O[i], XH_L[i] = "xhO" .. i, "xhL" .. i
     HM_O[i], HM_L[i] = "hmO" .. i, "hmL" .. i
 end
+local SP_SEGS = 10
 local SP_B, SP_L = {}, {}
-for i = 1, 18 do SP_B[i], SP_L[i] = "spB" .. i, "spL" .. i end
-local KB_L, KB_R = {}, {}
-for i = 1, 24 do KB_L[i], KB_R[i] = "kbL" .. i, "kbR" .. i end
-local SL_COUNT = 20
-local SL_KEYS = {}
-for i = 1, SL_COUNT do SL_KEYS[i] = "sl" .. i end
+for i = 1, SP_SEGS do SP_B[i], SP_L[i] = "spB" .. i, "spL" .. i end
 
 local XH_VDIRS = { v2(-1, 0), v2(1, 0), v2(0, -1), v2(0, 1) }
 local HM_UDIRS = { v2(-1, -1).Unit, v2(1, -1).Unit, v2(-1, 1).Unit, v2(1, 1).Unit }
@@ -7316,6 +5383,15 @@ local xhDynGap = 0
 local xhSpinAng = 0
 local function readHudTB(o) return o.TextBounds end
 local hudTbCache = {}
+local sessionStart = clock()
+local shortJobId = ""
+do
+    local jid = ""
+    pcall(function() jid = tostring(game.JobId or "") end)
+    if jid ~= "" then
+        shortJobId = jid:gsub("-", ""):sub(1, 6):upper()
+    end
+end
 
 local function rotV(vx, vy, cosA, sinA)
     return v2(vx * cosA - vy * sinA, vx * sinA + vy * cosA)
@@ -7504,10 +5580,10 @@ local function updateHitmarker()
     if style == "Circle" then
         local r = 3 + prog * (sz + 4)
         local co = ov("hmCO", "Circle", 4)
-        co.Position, co.Radius, co.NumSides, co.Filled, co.Thickness = c, r, 32, false, th + 2
+        co.Position, co.Radius, co.NumSides, co.Filled, co.Thickness = c, r, 24, false, th + 2
         co.Color, co.Transparency, co.Visible = BLACK, alpha * 0.85, true
         local cl = ov("hmC", "Circle", 5)
-        cl.Position, cl.Radius, cl.NumSides, cl.Filled, cl.Thickness = c, r, 32, false, th
+        cl.Position, cl.Radius, cl.NumSides, cl.Filled, cl.Thickness = c, r, 24, false, th
         cl.Color, cl.Transparency, cl.Visible = col, alpha, true
         local tickLen = max(2.5, sz * 0.35)
         for i = 1, 4 do
@@ -7567,84 +5643,6 @@ local function updateHitmarker()
     end
 end
 
-local function setVigStrip(name, x, y, w, h, col, tr)
-    local s = ov(name, "Square", 0)
-    s.Position, s.Size = v2(x, y), v2(max(1, w), max(1, h))
-    s.Filled, s.Color, s.Transparency, s.Visible = true, col, tr, true
-end
-
-local VIG_LAYERS = { { "0", 16, 0.28, 0.55 }, { "1", 22, 0.12, 0.28 }, { "2", 26, 0.055, 0.14 } }
-local VIG_CORNERS = { { 0, 0, 1, 1 }, { 1, 0, -1, 1 }, { 0, 1, 1, -1 }, { 1, 1, -1, -1 } }
-local lowHpSmooth = 0
-local function updateVignette(dt)
-    local V, cam = cfg().Vignette, workspace.CurrentCamera
-    if not cam or (not V.LowHP and not V.KillFlash) then
-        if ovState.vg then hideGroup("vg") ovState.vg = false end
-        lowHpSmooth = 0
-        return
-    end
-
-    local lowAlpha, now = 0, clock()
-    if V.LowHP then
-        local char = LP and LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health > 0 then
-            local pct = (hum.Health / max(hum.MaxHealth, 1)) * 100
-            local thr = clamp(V.LowHPThreshold or 35, 10, 80)
-            if pct <= thr then
-                local sev = clamp(1 - pct / thr, 0.12, 1)
-                lowAlpha = sev * (0.65 + 0.35 * sin(now * (4.5 + sev * 4.5)))
-            end
-        end
-    end
-    lowHpSmooth += (lowAlpha - lowHpSmooth) * clamp((dt or 0.016) * 8, 0, 1)
-
-    local killAlpha = 0
-    if V.KillFlash then
-        local elapsed = now - (hitmarkerState.killFlashBorn or -99)
-        if elapsed >= 0 and elapsed < 0.45 then
-            local p = elapsed / 0.45
-            killAlpha = (1 - p) * (1 - p)
-        end
-    end
-
-    local total = max(lowHpSmooth, killAlpha)
-    if total <= 0.01 then
-        if ovState.vg then hideGroup("vg") ovState.vg = false end
-        return
-    end
-    ovState.vg = true
-
-    local col = (killAlpha > lowHpSmooth * 0.85) and V.KillColor or V.LowHPColor
-    local inten = clamp(V.Intensity or 0.85, 0.1, 1.5)
-    local vp = cam.ViewportSize
-    local W, H, off = floor(vp.X), floor(vp.Y), 0
-
-    for i = 1, 3 do
-        local L = VIG_LAYERS[i]
-        local suf, d, mul, cap = L[1], L[2], L[3], L[4]
-        local a = clamp(total * mul * inten, 0, cap)
-        setVigStrip("vgT" .. suf, off, off, W - off * 2, d, col, a)
-        setVigStrip("vgB" .. suf, off, H - off - d, W - off * 2, d, col, a)
-        setVigStrip("vgL" .. suf, off, off + d, d, H - (off + d) * 2, col, a)
-        setVigStrip("vgR" .. suf, W - off - d, off + d, d, H - (off + d) * 2, col, a)
-        off += d
-    end
-
-    local cPad, cLen = 14, 28
-    local cTr, cCol = clamp(total * 0.72 * inten, 0, 0.92), col:Lerp(WHITE, 0.25)
-    for k = 1, 4 do
-        local cr = VIG_CORNERS[k]
-        local cx = cr[1] == 0 and cPad or (W - cPad)
-        local cy = cr[2] == 0 and cPad or (H - cPad)
-        local pt = v2(cx, cy)
-        local l1 = ov("vgC" .. (k * 2 - 1), "Line", 2)
-        l1.From, l1.To, l1.Color, l1.Thickness, l1.Transparency, l1.Visible = pt, v2(cx + cr[3] * cLen, cy), cCol, 2, cTr, true
-        local l2 = ov("vgC" .. (k * 2), "Line", 2)
-        l2.From, l2.To, l2.Color, l2.Thickness, l2.Transparency, l2.Visible = pt, v2(cx, cy + cr[4] * cLen), cCol, 2, cTr, true
-    end
-end
-
 local function updateSpeedometer()
     local O = cfg().Overlay
     local cam, root = workspace.CurrentCamera, getRootPart(LP and LP.Character)
@@ -7655,108 +5653,51 @@ local function updateSpeedometer()
     ovState.sp = true
 
     local vp = cam.ViewportSize
-    local c = v2(floor(vp.X * 0.5), floor(vp.Y * 0.5))
+    local c = v2(floor(vp.X * 0.5), floor(vp.Y * 0.5) + 46)
     local spd = (root.AssemblyLinearVelocity or root.Velocity).Magnitude
     local maxSpd = max(O.SpeedometerMax or 60, 10)
     local frac = clamp(spd / maxSpd, 0, 1)
 
-    local sande = cfg().Afterimage
-    local sandeActive = sande.Enabled and spd >= clamp(sande.MinSpeed or 4, 0, 50)
-    local cyanCol = rgb(35, 255, 175)
-    local tipCol = sandeActive and cyanCol or O.Accent:Lerp(cyanCol, frac * 0.85)
+    local accCol = O.Accent
+    local tipCol = accCol:Lerp(WHITE, 0.28)
+    local radius = 20
+    local startA, endA = math.pi * 0.5 + 0.95, math.pi * 0.5 - 0.95
+    local step = (endA - startA) / SP_SEGS
+    local filledSegs = floor(frac * SP_SEGS + 0.5)
 
-    local segs, radius = 18, 38
-    local startA, endA = math.pi * 0.5 - 0.98, math.pi * 0.5 + 0.98
-    local step = (endA - startA) / segs
-    local filledSegs = floor(frac * segs + 0.5)
-
-    for i = 1, segs do
+    for i = 1, SP_SEGS do
         local a1 = startA + (i - 1) * step
         local a2 = a1 + step
-        local p1, p2 = c + v2(cos(a1) * radius, sin(a1) * radius), c + v2(cos(a2) * radius, sin(a2) * radius)
+        local p1 = c + v2(cos(a1) * radius, sin(a1) * radius)
+        local p2 = c + v2(cos(a2) * radius, sin(a2) * radius)
 
         local bg = ov(SP_B[i], "Line", 2)
-        bg.From, bg.To, bg.Color, bg.Thickness, bg.Transparency, bg.Visible = p1, p2, BLACK, 4.2, 0.55, true
+        bg.From, bg.To, bg.Color, bg.Thickness, bg.Transparency, bg.Visible = p1, p2, BLACK, 3.0, 0.5, true
 
         local ln = ov(SP_L[i], "Line", 3)
         ln.From, ln.To = p1, p2
         if i <= filledSegs then
-            local segT = i / segs
-            ln.Color = sandeActive and cyanCol:Lerp(WHITE, segT * 0.25) or O.Accent:Lerp(cyanCol, segT * 0.85)
-            ln.Thickness, ln.Transparency, ln.Visible = 2.4, 0.96, true
+            ln.Color = accCol:Lerp(WHITE, (i / SP_SEGS) * 0.22)
+            ln.Thickness, ln.Transparency, ln.Visible = 1.8, 0.95, true
         else
-            ln.Color, ln.Thickness, ln.Transparency, ln.Visible = C.GRAY, 1.5, 0.22, true
+            ln.Color, ln.Thickness, ln.Transparency, ln.Visible = C.GRAY, 1.2, 0.22, true
         end
     end
 
     local dot = ov("spDot", "Circle", 4)
     if frac > 0.02 then
         local curA = startA + frac * (endA - startA)
-        dot.Position, dot.Radius, dot.NumSides, dot.Filled = c + v2(cos(curA) * radius, sin(curA) * radius), 3.2, 12, true
-        dot.Color, dot.Transparency, dot.Visible = tipCol:Lerp(WHITE, 0.45), 1, true
+        dot.Position, dot.Radius, dot.NumSides, dot.Filled = c + v2(cos(curA) * radius, sin(curA) * radius), 2.1, 8, true
+        dot.Color, dot.Transparency, dot.Visible = tipCol, 1, true
     else
         dot.Visible = false
     end
 
-    local tick = ov("spTick", "Line", 4)
-    if sande.Enabled then
-        local ta = startA + clamp((sande.MinSpeed or 4) / maxSpd, 0, 1) * (endA - startA)
-        local dx, dy = cos(ta), sin(ta)
-        tick.From, tick.To = c + v2(dx * (radius - 4), dy * (radius - 4)), c + v2(dx * (radius + 4), dy * (radius + 4))
-        tick.Color, tick.Thickness, tick.Transparency, tick.Visible = WHITE, 1.5, 0.9, true
-    else
-        tick.Visible = false
-    end
-
     local lbl = ov("spTxt", "Text", 4)
-    lbl.Text = string.format("%d st/s", floor(spd + 0.5))
-    lbl.Size, lbl.Font, lbl.Center, lbl.Outline = 13, (C.FONTS[cfg().ESP.FontName] or 0), true, true
-    lbl.Color, lbl.OutlineColor = sandeActive and cyanCol or WHITE, BLACK
-    lbl.Position, lbl.Transparency, lbl.Visible = v2(c.X, c.Y + radius + 6), 0.95, true
-end
-
-local slPhase = 0
-local function updateSpeedLines(dt)
-    local O = cfg().Overlay
-    local cam, root = workspace.CurrentCamera, getRootPart(LP and LP.Character)
-    if not O.SpeedLines or not cam or not isPartValid(root) then
-        if ovState.sl then hideGroup("sl") ovState.sl = false end
-        return
-    end
-    local spd = (root.AssemblyLinearVelocity or root.Velocity).Magnitude
-    local minSpd = max(O.SpeedLinesMinSpeed or 20, 4)
-    if spd < minSpd then
-        if ovState.sl then hideGroup("sl") ovState.sl = false end
-        return
-    end
-    ovState.sl = true
-    slPhase = slPhase + (dt or 0.016) * 16
-    local intensity = clamp((spd - minSpd) / max(minSpd * 0.85, 16), 0.12, 1)
-    local vp = cam.ViewportSize
-    local cx, cy = vp.X * 0.5, vp.Y * 0.5
-    local maxR = sqrt(cx * cx + cy * cy)
-    local innerBase = min(cx, cy) * (0.76 - intensity * 0.24)
-    local col = O.SpeedLinesRainbow and rainbow or O.SpeedLinesColor
-    local op = clamp(O.SpeedLinesOpacity or 0.65, 0.1, 1)
-    local step = (math.pi * 2) / SL_COUNT
-    for i = 1, SL_COUNT do
-        local ln = ov(SL_KEYS[i], "Line", 1)
-        if sin(slPhase * 1.45 + i * 2.3) > -0.45 then
-            local ang = (i - 1) * step + sin(i * 4.1 + slPhase * 0.65) * 0.06
-            local dx, dy = cos(ang), sin(ang)
-            local pulse = 0.5 + 0.5 * sin(slPhase * 2.0 + i * 1.7)
-            local rIn = innerBase + pulse * (min(cx, cy) * 0.16)
-            local rOut = maxR * 1.05
-            ln.From = v2(cx + dx * rOut, cy + dy * rOut)
-            ln.To = v2(cx + dx * rIn, cy + dy * rIn)
-            ln.Color = (i % 3 == 0) and col:Lerp(WHITE, 0.52) or col
-            ln.Thickness = 1 + pulse * 1.55 * intensity
-            ln.Transparency = clamp(op * intensity * (0.45 + 0.55 * pulse), 0.05, 0.95)
-            ln.Visible = true
-        else
-            ln.Visible = false
-        end
-    end
+    lbl.Text = string.format("%d", floor(spd + 0.5))
+    lbl.Size, lbl.Font, lbl.Center, lbl.Outline = 12, (C.FONTS[cfg().ESP.FontName] or 0), true, true
+    lbl.Color, lbl.OutlineColor = WHITE, BLACK
+    lbl.Position, lbl.Transparency, lbl.Visible = v2(c.X, c.Y + 4), 0.95, true
 end
 
 local cachedPing, lastPingPoll = 0, 0
@@ -7770,9 +5711,6 @@ local function updateWatermark()
     if ovState.wm and now - ticks.wm < C.WATERMARK_TICK then return end
     ticks.wm, ovState.wm = now, true
 
-    if now - ticks.pool > C.POOL_STAT then
-        ticks.poolUsed, ticks.pool = poolCreated(), now
-    end
     if now - lastPingPoll > 0.5 then
         lastPingPoll = now
         local okp, pval = pcall(function()
@@ -7781,14 +5719,20 @@ local function updateWatermark()
         if okp and type(pval) == "number" and pval > 0 then cachedPing = pval end
     end
 
+    local elapsed = max(0, floor(now - sessionStart))
+    local mins, secs = floor(elapsed / 60), elapsed % 60
+    local maxP = Players.MaxPlayers or 0
+    local curP = #Players:GetPlayers()
+    local srvTag = maxP > 0 and string.format("%d/%d", curP, maxP) or tostring(curP)
     local pingPart = cachedPing > 0 and string.format("  |  %d ms", cachedPing) or ""
-    local txt = string.format("glupost %s  |  %d fps%s  |  %d players  |  draw: %d  |  %s",
-        VERSION, floor(fps + 0.5), pingPart, #Players:GetPlayers(), ticks.poolUsed, os.date("%H:%M:%S"))
+    local idPart = shortJobId ~= "" and ("  |  #" .. shortJobId) or ""
+    local txt = string.format("glupost %s  |  %d fps%s  |  %s  |  %02d:%02d%s  |  %s",
+        VERSION, floor(fps + 0.5), pingPart, srvTag, mins, secs, idPart, os.date("%H:%M:%S"))
 
     local hudFont = C.FONTS[cfg().ESP.FontName] or 0
     local bg, bd, line, t = ov("wmBg", "Square", 1), ov("wmBd", "Square", 2), ov("wmLine", "Line", 3), ov("wmT", "Text", 4)
-    t.Text, t.Size, t.Font, t.Outline, t.OutlineColor = txt, 14, hudFont, true, BLACK
-    t.Color, t.Position, t.Transparency, t.Visible = WHITE, v2(18, 14), 1, true
+    t.Text, t.Size, t.Font, t.Outline, t.OutlineColor = txt, 13, hudFont, true, BLACK
+    t.Color, t.Position, t.Transparency, t.Visible = WHITE, v2(18, 13), 1, true
 
     local wmW = hudTbCache.wmTxt == txt and hudTbCache.wmFont == hudFont and hudTbCache.wmW or nil
     if not wmW then
@@ -7797,303 +5741,32 @@ local function updateWatermark()
             wmW = bounds.X
             hudTbCache.wmTxt, hudTbCache.wmFont, hudTbCache.wmW = txt, hudFont, wmW
         else
-            wmW = #txt * 7.6
+            wmW = #txt * 7.2
         end
     end
-    local boxW, boxH = wmW + 18, 28
+    local boxW, boxH = wmW + 18, 25
 
     bg.Position, bg.Size, bg.Filled = v2(10, 8), v2(boxW, boxH), true
-    bg.Color, bg.Transparency, bg.Visible = rgb(13, 14, 20), 0.82, true
+    bg.Color, bg.Transparency, bg.Visible = rgb(13, 14, 20), 0.85, true
 
     bd.Position, bd.Size, bd.Filled, bd.Thickness = v2(10, 8), v2(boxW, boxH), false, 1
-    bd.Color, bd.Transparency, bd.Visible = BLACK, 0.8, true
+    bd.Color, bd.Transparency, bd.Visible = rgb(36, 40, 52), 0.85, true
 
     line.From, line.To = v2(10, 8), v2(10 + boxW, 8)
-    line.Color, line.Thickness, line.Transparency, line.Visible = O.Accent, 2, 1, true
-end
-
-local targetHudSmoothHP, targetHudTrailHP, targetHudLastPlr = 1, 1, nil
-
-local function updateTargetHUD(dt)
-    local O, e = cfg().Overlay, cfg().ESP
-    local rd, cam = ticks.prioRd, workspace.CurrentCamera
-    local hasRealTarget, hum, plr = false, nil, nil
-    local hpCur, hpMax, alive, hasHP = 100, 100, false, false
-    if cam and O.TargetHUD and rd and rd.parts then
-        hum, plr = rd.parts.humanoid, rd.parts._player
-        hpCur, hpMax, alive, hasHP = Module.getHealth(rd.parts.Character, hum)
-        if alive and Module.isEntryActive(plr, rd.parts) then hasRealTarget = true end
-    end
-    local previewMode = (not hasRealTarget) and cam and O.TargetHUD and O.DragHUD
-    if not cam or not O.TargetHUD or (not hasRealTarget and not previewMode) then
-        if ovState.th then hideGroup("th") ovState.th = false end
-        targetHudLastPlr = nil
-        hudState.rects.th = nil
-        return
-    end
-    ovState.th = true
-
-    local hudFont = C.FONTS[e.FontName] or 0
-    local vp = cam.ViewportSize
-    local w, h, x, y = 264, 84
-    if O.TargetHUDX and O.TargetHUDX >= 0 and O.TargetHUDY and O.TargetHUDY >= 0 then
-        x, y = clamp(floor(O.TargetHUDX), 6, max(6, vp.X - w - 6)), clamp(floor(O.TargetHUDY), 6, max(6, vp.Y - h - 6))
-    elseif O.TargetHUDPos == "TopCenter" then
-        x, y = floor(vp.X * 0.5 - w * 0.5), 42
-    elseif O.TargetHUDPos == "RightCenter" then
-        x, y = floor(vp.X - w - 26), floor(vp.Y * 0.5 - h * 0.5)
-    else
-        x, y = floor(vp.X * 0.5 - w * 0.5), floor(vp.Y * 0.5 + 88)
-    end
-    setHudRect("th", x, y, w, h)
-
-    local acc = O.Accent
-    local pct, dispName, isVis, distVal, hTag, toolName
-    if hasRealTarget then
-        hpCur, hpMax = floor(hpCur), floor(max(hpMax, 1))
-        pct = clamp(hpCur / hpMax, 0, 1)
-        if targetHudLastPlr ~= plr then
-            targetHudLastPlr, targetHudSmoothHP, targetHudTrailHP = plr, pct, pct
-        else
-            targetHudSmoothHP += (pct - targetHudSmoothHP) * clamp((dt or 0.016) * 14, 0, 1)
-            targetHudTrailHP = targetHudTrailHP < targetHudSmoothHP and targetHudSmoothHP
-                or (targetHudTrailHP + (targetHudSmoothHP - targetHudTrailHP) * clamp((dt or 0.016) * 3.2, 0, 1))
-        end
-        dispName, isVis, distVal = utf8Trunc(Module.getName(plr, rd.parts.Character), 16), rd.visible, floor(rd.distance or 0)
-        local myRoot, tRoot = getRootPart(getChar(LP) or (LP and LP.Character)), rd.parts.HumanoidRootPart
-        local dy = (isPartValid(myRoot) and isPartValid(tRoot)) and floor(partPos(tRoot).Y - partPos(myRoot).Y + 0.5) or 0
-        hTag = dy > 3 and string.format("  +%dY", dy) or (dy < -3 and string.format("  %dY", dy) or "")
-        local tool = rd.parts.Character and rd.parts.Character:FindFirstChildOfClass("Tool")
-        toolName = tool and utf8Trunc(tool.Name, 20) or "Без предмета"
-    else
-        targetHudSmoothHP, targetHudTrailHP, hpCur, hpMax = 0.75, 0.75, 75, 100
-        dispName, isVis, distVal, hTag, toolName = "Target HUD (перетащи)", true, 42, "", "Оружие"
-    end
-
-    local bg = ov("thBg", "Square", 1)
-    bg.Position, bg.Size, bg.Filled = v2(x, y), v2(w, h), true
-    bg.Color, bg.Transparency, bg.Visible = rgb(13, 14, 21), 0.84, true
-
-    local lowTarget = hasRealTarget and targetHudSmoothHP < 0.30
-    local bd = ov("thBd", "Square", 2)
-    bd.Position, bd.Size, bd.Filled, bd.Thickness = v2(x, y), v2(w, h), false, O.DragHUD and 1.5 or 1
-    bd.Color, bd.Transparency, bd.Visible = lowTarget and rgb(255, 75, 85) or acc, (O.DragHUD or lowTarget) and 0.95 or 0.45, true
-
-    local sideCol = (hasRealTarget and rd and rd.priority) and e.Colors.Priority or (isVis and e.Colors.Visible or e.Colors.Occluded)
-    local side = ov("thSide", "Square", 3)
-    side.Position, side.Size, side.Filled = v2(x + 1, y + 2), v2(3, h - 4), true
-    side.Color, side.Transparency, side.Visible = sideCol, 0.95, true
-
-    local topLine = ov("thLine", "Line", 3)
-    topLine.From, topLine.To = v2(x, y), v2(x + w, y)
-    topLine.Color, topLine.Thickness, topLine.Transparency, topLine.Visible = acc, 2, 1, true
-
-    local nameLbl = ov("thName", "Text", 4)
-    nameLbl.Text, nameLbl.Size, nameLbl.Font, nameLbl.Center, nameLbl.Outline = dispName, 15, hudFont, false, true
-    nameLbl.Color, nameLbl.Position, nameLbl.Transparency, nameLbl.Visible = WHITE, v2(x + 10, y + 7), 1, true
-
-    local visTxt = isVis and "ВИДЕН" or "ЗА СТЕНОЙ"
-    local visLbl = ov("thVis", "Text", 4)
-    if visLbl.Text ~= visTxt then visLbl.Text = visTxt end
-    visLbl.Size, visLbl.Font, visLbl.Center, visLbl.Outline = 12, hudFont, false, true
-    visLbl.Color = isVis and e.Colors.Visible or e.Colors.Occluded
-    local visKey = tostring(hudFont) .. ":" .. visTxt
-    local visW = hudTbCache[visKey]
-    if not visW then
-        local okVb, vBounds = pcall(readHudTB, visLbl)
-        if okVb and vBounds and vBounds.X > 0 then
-            visW = vBounds.X
-            hudTbCache[visKey] = visW
-        else
-            visW = isVis and 42 or 68
-        end
-    end
-    visLbl.Position, visLbl.Transparency, visLbl.Visible = v2(x + w - visW - 10, y + 9), 1, true
-
-    local infoLbl = ov("thInfo", "Text", 4)
-    infoLbl.Text, infoLbl.Size, infoLbl.Font, infoLbl.Center, infoLbl.Outline = string.format("%d ст%s  |  %s", distVal, hTag, toolName), 12, hudFont, false, true
-    infoLbl.Color, infoLbl.Position, infoLbl.Transparency, infoLbl.Visible = C.GRAY, v2(x + 10, y + 27), 0.9, true
-
-    local barX, barY, barW, barH = x + 10, y + 50, w - 20, 9
-    local hpBg = ov("thHpBg", "Square", 2)
-    hpBg.Position, hpBg.Size, hpBg.Filled = v2(barX - 1, barY - 1), v2(barW + 2, barH + 2), true
-    hpBg.Color, hpBg.Transparency, hpBg.Visible = BLACK, 0.85, true
-
-    local hpTrail = ov("thHpTrail", "Square", 3)
-    if targetHudTrailHP > targetHudSmoothHP + 0.006 then
-        hpTrail.Position, hpTrail.Size = v2(barX, barY), v2(max(2, floor(barW * targetHudTrailHP + 0.5)), barH)
-        hpTrail.Filled, hpTrail.Color, hpTrail.Transparency, hpTrail.Visible = true, WHITE, 0.85, true
-    else
-        hpTrail.Visible = false
-    end
-
-    local hpFill = ov("thHpFill", "Square", 4)
-    hpFill.Position, hpFill.Size, hpFill.Filled = v2(barX, barY), v2(max(2, floor(barW * targetHudSmoothHP + 0.5)), barH), true
-    hpFill.Color, hpFill.Transparency, hpFill.Visible = healthColor(targetHudSmoothHP), 1, true
-
-    local hpPctVal = hasRealTarget and floor(clamp(hpCur / max(hpMax, 1), 0, 1) * 100 + 0.5) or 75
-    local hpTxt = ov("thHpTxt", "Text", 5)
-    hpTxt.Text, hpTxt.Size, hpTxt.Font, hpTxt.Center, hpTxt.Outline = (hasRealTarget and not hasHP) and "HP: скрыто игрой" or string.format("%d / %d HP  (%d%%)", hpCur, hpMax, hpPctVal), 12, hudFont, false, true
-    hpTxt.Color, hpTxt.Position, hpTxt.Transparency, hpTxt.Visible = WHITE, v2(x + 10, y + 63), 0.95, true
-end
-
-local kbLastTick = 0
-local kbLabels, kbTags, kbWidthCache = {}, {}, {}
-local function kbTag(optIdx, fallback)
-    local o = Library and Library.Options and Library.Options[optIdx]
-    local v = o and o.Value
-    if v == "None" then return "[ON]" end
-    return "[" .. (type(v) == "string" and v ~= "" and v or fallback) .. "]"
-end
-local KB_DEFS = {
-    { function() return cfg().ESP.Enabled end, "ВХ (ESP)", "KeyESP", "None" },
-    { function() return cfg().Aimbot.Enabled end, "Аимбот", "KeyAim", "None" },
-    { function() return cfg().Aimbot.SilentAim end, "Silent Aim" },
-    { function() return cfg().ESP.Skeleton end, "Скелет", "KeySkel", "None" },
-    { function() return cfg().ESP.Chams end, "Чамсы врагов" },
-    { function() return cfg().Afterimage.Enabled end, "Sandevistan" },
-    { function() return cfg().ThirdPerson.Enabled end, "3-е лицо", "KeyTP", "None" },
-    { function() return cfg().Crosshair.Enabled end, "Прицел" },
-    { function() return cfg().Hitmarker.Enabled end, "Хитмаркер" },
-    { function() return cfg().Overlay.TargetHUD end, "Target HUD" },
-    { function() return cfg().Overlay.Speedometer end, "Спидометр" },
-    { function() return cfg().Vignette.LowHP or cfg().Vignette.KillFlash end, "Виньетка" },
-    { function() return cfg().World.SpeedFOV end, "Speed FOV" },
-    { function() return cfg().Radar.Enabled end, "Мини-радар", "KeyRadar", "None" },
-    { function() return cfg().LookingAlert.Enabled end, "Тревога взгляда" },
-    { function() return cfg().FootstepRings.Enabled end, "Кольца шагов" },
-    { function() return cfg().SelfChams.Enabled end, "Чамсы на себя" },
-    { function() return cfg().ChinaHat.Enabled end, "Шляпа / Нимб" },
-    { function() return cfg().PlayerAura.Enabled end, "Аура" },
-    { function() return cfg().Satellites.Enabled end, "Спутники" },
-    { function() return cfg().AnimeWings.Enabled end, "Крылья / Хвосты" },
-    { function() return cfg().ParticleTrail.Enabled end, "Ленты (Trail)" },
-    { function() return cfg().Overlay.SpeedLines end, "Линии скорости" },
-    { function() return cfg().Movement.FlyEnabled end, "Полёт (Fly)", "KeyFly", "None" },
-    { function() return cfg().Movement.SpeedEnabled end, "SpeedHack" },
-    { function() return cfg().Movement.TPSpeedEnabled end, "TP SpeedHack" },
-    { function() return cfg().Movement.VehSpeedEnabled end, "Vehicle Speed", "KeyVehSpeed", "None" },
-    { function() return cfg().Movement.VehFlyEnabled end, "Vehicle Fly", "KeyVehFly", "None" },
-    { function() return cfg().Movement.VehNoClip end, "Vehicle NoClip", "KeyVehNoClip", "None" },
-    { function() return cfg().Movement.NoClip end, "NoClip", "KeyNoClip", "None" },
-    { function() return cfg().Movement.AirFreeze end, "Air Freeze", "KeyAirFreeze", "None" },
-    { function() return cfg().Movement.BhopEnabled end, "CS BunnyHop" },
-    { function() return cfg().Movement.AirControl end, "Air Control" },
-    { function() return cfg().Movement.GlideEnabled end, "Планирование" },
-    { function() return cfg().Movement.WalkOnWater end, "Ходьба по воде" },
-    { function() return cfg().Movement.DashEnabled end, "Рывок (Dash)", "KeyDash", "None" },
-    { function() return cfg().Movement.ClickTPEnabled end, "Click TP", "KeyClickTP", "None" },
-    { function() return cfg().Movement.SpiderEnabled end, "Spider (Стены)" },
-    { function() return cfg().Movement.AntiVoid end, "Anti-Void" },
-    { function() return cfg().Combat.DesyncEnabled end, "Desync AA", "KeyCmbDesync", "None" },
-    { function() return cfg().Combat.StrafeEnabled end, "Target Strafe", "KeyCmbStrafe", "None" },
-    { function() return cfg().Combat.MeleeBackTP end, "Melee Back-TP", "KeyCmbMelee", "None" },
-    { function() return cfg().Combat.LookAtTarget end, "LookAt Target" },
-    { function() return cfg().Combat.AutoPeek end, "Auto-Peek", "KeyCmbAutoPeek", "None" },
-    { function() return cfg().Combat.FakeLag end, "Fake Lag", "KeyCmbFakeLag", "None" },
-    { function() return cfg().Combat.LeanEnabled end, "Lean AA (Наклон)", "KeyCmbLean", "None" },
-    { function() return cfg().Combat.CrouchEnabled end, "Crouch AA (Присед)", "KeyCmbCrouch", "None" },
-    { function() return cfg().World.Fullbright end, "Fullbright" },
-    { function() return cfg().Objects.Enabled end, "Object ESP" },
-    { function() return cfg().Objects.PickMode end, "Выбор объектов (Pick)", "KeyObjPick", "None" },
-    { function() return cfg().Grind and cfg().Grind.AutoFarmEnabled end, "Авто-фарм целей", "KeyAutoFarm", "None" },
-    { function() return cfg().Grind and cfg().Grind.AutoPickupEnabled end, "Автоподбор лута", "KeyAutoPickup", "None" },
-    { function() return cfg().Grind and cfg().Grind.AutoClickEnabled end, "Авто-кликер", "KeyAutoClick", "None" },
-    { function() return cfg().Grind and cfg().Grind.PromptAuraEnabled end, "Аура промптов" },
-    { function() return cfg().Grind and cfg().Grind.ClickAuraEnabled end, "Click Aura" },
-    { function() return cfg().Grind and cfg().Grind.TimeSkipEnabled end, "Time Skip (Клиент)", "KeyTimeSkip", "None" },
-    { function() return cfg().Grind and cfg().Grind.AutoRebirth end, "Auto Rebirth" },
-}
-local function updateKeybindsHUD()
-    local O = cfg().Overlay
-    if not O.Keybinds then
-        if ovState.kb then hideGroup("kb") ovState.kb = false end
-        kbLastTick = 0
-        hudState.kbHeight = 0
-        hudState.rects.kb = nil
-        return
-    end
-    local now = clock()
-    if ovState.kb and (not O.DragHUD) and hudState.drag ~= "kb" and now - kbLastTick < 0.12 then return end
-    kbLastTick, ovState.kb = now, true
-
-    local n = 0
-    for _, def in ipairs(KB_DEFS) do
-        if def[1]() then
-            n += 1
-            kbLabels[n] = def[2]
-            kbTags[n] = def[3] and kbTag(def[3], def[4]) or "[ON]"
-        end
-    end
-
-    local hudFont = C.FONTS[cfg().ESP.FontName] or 0
-    local cam = workspace.CurrentCamera
-    local vp = cam and cam.ViewportSize or v2(1920, 1080)
-    local w, h = 210, 26 + n * 18 + (n > 0 and 4 or 0)
-    local x, y
-    if O.KeybindsX and O.KeybindsX >= 0 and O.KeybindsY and O.KeybindsY >= 0 then
-        x, y, hudState.kbHeight = clamp(floor(O.KeybindsX), 6, max(6, vp.X - w - 6)), clamp(floor(O.KeybindsY), 6, max(6, vp.Y - h - 6)), 0
-    else
-        x, y, hudState.kbHeight = 10, O.Watermark and 42 or 10, h
-    end
-    setHudRect("kb", x, y, w, h)
-    local acc = O.Accent
-
-    local bg = ov("kbBg", "Square", 1)
-    bg.Position, bg.Size, bg.Filled = v2(x, y), v2(w, h), true
-    bg.Color, bg.Transparency, bg.Visible = rgb(13, 14, 20), 0.8, true
-
-    local bd = ov("kbBd", "Square", 2)
-    bd.Position, bd.Size, bd.Filled, bd.Thickness = v2(x, y), v2(w, h), false, O.DragHUD and 1.5 or 1
-    bd.Color, bd.Transparency, bd.Visible = O.DragHUD and acc or BLACK, O.DragHUD and 0.95 or 0.8, true
-
-    local top = ov("kbTop", "Line", 3)
-    top.From, top.To = v2(x, y), v2(x + w, y)
-    top.Color, top.Thickness, top.Transparency, top.Visible = acc, 2, 1, true
-
-    local hdr = ov("kbHdr", "Text", 4)
-    hdr.Text, hdr.Size, hdr.Font, hdr.Center, hdr.Outline = "АКТИВНЫЕ МОДУЛИ", 13, hudFont, false, true
-    hdr.Color, hdr.Position, hdr.Transparency, hdr.Visible = WHITE, v2(x + 8, y + 5), 1, true
-
-    for i = 1, n do
-        local ry = y + 25 + (i - 1) * 18
-        local l = ov(KB_L[i], "Text", 4)
-        l.Text, l.Size, l.Font, l.Center, l.Outline = kbLabels[i], 13, hudFont, false, true
-        l.Color, l.Position, l.Transparency, l.Visible = C.GRAY, v2(x + 8, ry), 1, true
-
-        local v, tag = ov(KB_R[i], "Text", 4), kbTags[i]
-        v.Text, v.Size, v.Font, v.Center, v.Outline = tag, 12, hudFont, false, true
-        local cKey = tostring(hudFont) .. ":" .. tag
-        local tw = kbWidthCache[cKey]
-        if not tw then
-            local okb, bounds = pcall(readHudTB, v)
-            tw = (okb and bounds and bounds.X > 0) and floor(bounds.X + 0.5) or floor(#tag * 7.2 + 0.5)
-            if okb and bounds and bounds.X > 0 then kbWidthCache[cKey] = tw end
-        end
-        v.Color, v.Position, v.Transparency, v.Visible = acc, v2(x + w - 8 - tw, ry + 1), 1, true
-    end
-    for i = n + 1, 24 do
-        local l = overlayObjs[KB_L[i]]; if l then l.Visible = false end
-        local v = overlayObjs[KB_R[i]]; if v then v.Visible = false end
-    end
+    line.Color, line.Thickness, line.Transparency, line.Visible = O.Accent, 1.5, 1, true
 end
 
 return {
     updateCrosshair = updateCrosshair,
     updateHitmarker = updateHitmarker,
-    updateVignette = updateVignette,
     updateSpeedometer = updateSpeedometer,
-    updateSpeedLines = updateSpeedLines,
     updateWatermark = updateWatermark,
-    updateTargetHUD = updateTargetHUD,
-    updateKeybindsHUD = updateKeybindsHUD,
     setAimLocked = function(active, silent)
         ovState.aimActive = active == true
         ovState.aimSilent = silent == true
     end,
 }
 end)()
-
 local ESPMain = (function()
 local function validatePlayers()
     local e = cfg().ESP
@@ -8401,8 +6074,7 @@ end
 local function updateESP(dt)
     if isUnloaded then return end
     local espOn = cfg().ESP.Enabled
-    local radarOn = cfg().Radar.Enabled
-    local needPlayers = espOn or radarOn or cfg().Overlay.TargetHUD or cfg().Hitmarker.Enabled or cfg().Hitmarker.KillEffect or cfg().Vignette.KillFlash or cfg().LookingAlert.Enabled or cfg().FootstepRings.Enabled
+    local needPlayers = espOn or cfg().Hitmarker.Enabled or cfg().LookingAlert.Enabled or cfg().FootstepRings.Enabled
     C.useRCF = C.HAS_RCF and cfg().ESP.SmoothCF
 
     if not needPlayers then
@@ -8437,11 +6109,7 @@ local function updateESP(dt)
                 hideESP(d)
                 d._espHidden = true
             end
-            local rd = renderData[plr]
-            if radarOn and rd and rd.inRadar and d.drawings then
-                d._allHidden = false
-                RadarFX.drawDot(d.drawings, rd)
-            elseif d.drawings and not d._radarHidden then
+            if d.drawings and not d._radarHidden then
                 ESPDraw.hideRadar(d.drawings)
                 d._radarHidden = true
             end
@@ -8479,10 +6147,7 @@ local function updateESP(dt)
                 hideESP(d)
                 d._espHidden = true
             end
-            if rd.inRadar then
-                d._radarHidden, d._allHidden = false, false
-                RadarFX.drawDot(dr, rd)
-            elseif not d._radarHidden then
+            if not d._radarHidden then
                 ESPDraw.hideRadar(dr)
                 d._radarHidden = true
             end
@@ -11537,23 +9202,12 @@ local Grind = (function()
     local function update()
         local G = cfg().Grind
         if not G then return end
-        local tsOn = G.TimeSkipEnabled == true
         local pkOn = G.AutoPickupEnabled == true
         local espOn = G.PickupShowESP == true
-        local auraOn = G.PromptAuraEnabled == true
-        local clickAuraOn = G.ClickAuraEnabled == true
-        local clickOn = G.AutoClickEnabled == true
-        local rebOn = G.AutoRebirth == true
-        local padsOn = G.AutoCollectorPads == true
-        local farmOn = G.AutoFarmEnabled == true
         local scope = G.PickupScope or "Все подходящие (Радиус)"
         local lookBind = Options and Options.KeyLookPickup and Options.KeyLookPickup.Value
         local wantLookPreview = (scope ~= "Все подходящие (Радиус)") or (type(lookBind) == "string" and lookBind ~= "" and lookBind ~= "None")
 
-        if not tsOn then
-            if not (auraOn and G.PromptAuraHoldZero) and next(origHold) ~= nil then restorePrompts() end
-            if next(origTimerVals) ~= nil then restoreTimers() end
-        end
         if not pkOn and returnPending then
             returnPending = false
             savedReturnCF = nil
@@ -11563,78 +9217,15 @@ local Grind = (function()
         end
         if not (pkOn or espOn or wantLookPreview) then
             hideLookVisuals()
+            return
         end
-        if not farmOn then activeFarmNode = nil end
-        if not (tsOn or pkOn or espOn or wantLookPreview or auraOn or clickAuraOn or clickOn or rebOn or padsOn or farmOn) then return end
 
         local now = clock()
-        ensurePool(
-            tsOn and G.SkipClientTimers,
-            pkOn or espOn or wantLookPreview,
-            (tsOn and (G.InstantPrompts or G.AutoOpenPrompts)) or auraOn,
-            clickAuraOn,
-            farmOn,
-            padsOn
-        )
+        ensurePool(false, true, false, false, false, false)
 
         local myCh = LP and LP.Character
         local hum = myCh and myCh:FindFirstChildOfClass("Humanoid")
         local hrp = myCh and getRootPart(myCh)
-
-        if tsOn then
-            if G.InstantPrompts then
-                for p in pairs(promptSet) do
-                    if not (p and p.Parent) then
-                        promptSet[p] = nil
-                    elseif p.HoldDuration > 0 then
-                        if origHold[p] == nil then origHold[p] = p.HoldDuration end
-                        pcall(function() p.HoldDuration = 0 end)
-                    end
-                end
-            elseif not (auraOn and G.PromptAuraHoldZero) and next(origHold) ~= nil then
-                restorePrompts()
-            end
-            if G.SkipClientTimers and (now - lastTimerTick) >= 1.1 then
-                lastTimerTick = now
-                skipTimersOnce()
-            end
-            if G.SkipAnimations and (now - lastAnimTick) >= 0.25 then
-                lastAnimTick = now
-                speedUpAnims()
-            end
-            if G.AutoOpenPrompts and hrp and (now - lastSkipPromptTick) >= 0.35 then
-                lastSkipPromptTick = now
-                runPromptAura(now, G, hrp, true)
-            end
-        end
-
-        if auraOn and hrp and (now - lastAuraPromptTick) >= 0.26 then
-            lastAuraPromptTick = now
-            runPromptAura(now, G, hrp, false)
-        end
-
-        if clickAuraOn and hrp and (now - lastClickAuraTick) >= 0.28 then
-            lastClickAuraTick = now
-            runClickAura(now, G, hrp)
-        end
-
-        if padsOn and hrp and (now - lastPadTick) >= 0.75 then
-            lastPadTick = now
-            runCollectorPads(now, hrp)
-        end
-
-        if ((tsOn and G.AutoClickSkip) or rebOn) and (now - lastGuiTick) >= 0.45 then
-            lastGuiTick = now
-            processGuiButtons(now, tsOn and G.AutoClickSkip, rebOn)
-        end
-
-        if clickOn and myCh and hum and hum.Health > 0 then
-            stepAutoClicker(now, G, myCh, hum)
-        end
-
-        if farmOn and myCh and hum and hum.Health > 0 and hrp then
-            stepAutoFarm(now, G, myCh, hum, hrp)
-        end
 
         if (pkOn or espOn or wantLookPreview) and hrp and hum and hum.Health > 0 then
             local list = collectCandidates(hrp, G)
@@ -11668,7 +9259,7 @@ local Grind = (function()
             if not it then
                 if returnPending and G.ReturnAfterTP and savedReturnCF then
                     hrp.AssemblyLinearVelocity = ZERO_VEC
-                    hrp.CFrame = (G.ReturnToFarmSpot and farmSpotCF) or savedReturnCF
+                    hrp.CFrame = savedReturnCF
                 end
                 returnPending = false
                 savedReturnCF = nil
@@ -11750,7 +9341,7 @@ local Grind = (function()
         lastCustomScan = 0
         tclear(badItems)
         tclear(remoteTried)
-        ensurePool(true, true, true, true, true, true)
+        ensurePool(false, true, false, false, false, false)
     end
 
     local function destroy()
@@ -12485,26 +10076,24 @@ local function restoreShaders()
 end
 
 local function updateShaders(W, cam)
-    if not W.Shaders then
+    local fpsLvl = cfg().Optimization and cfg().Optimization.FPSBoostLevel or "Выкл (Off)"
+    local wantAutoGloss = (W.Preset ~= nil and W.Preset ~= "None" and C.WORLD_PRESETS[W.Preset] ~= nil) and fpsLvl == "Выкл (Off)" and not W.NoEffects
+    if not wantAutoGloss then
         if worldOrig.shaderSpec ~= nil or shaderScanned or (sunRaysFx and sunRaysFx.Enabled) or (shaderBloomFx and shaderBloomFx.Enabled) then
             restoreShaders()
         end
         return
     end
 
-    local def = SHADER_DEFS[W.ShaderMode] or SHADER_DEFS["RTX Gloss"]
-    local inten = clamp(W.ShaderIntensity or 0.72, 0.1, 1.0)
-
     if worldOrig.shaderSpec == nil then
         worldOrig.shaderSpec = Lighting.EnvironmentSpecularScale
         worldOrig.shaderDiff = Lighting.EnvironmentDiffuseScale
         worldOrig.shaderSoft = Lighting.ShadowSoftness
     end
-    local targetSpec = clamp(def.spec * (0.45 + 0.55 * inten), 0, 1)
-    local targetDiff = clamp(def.diff * (0.55 + 0.45 * inten), 0, 1)
+    local targetSpec, targetDiff, targetSoft = 0.72, 0.58, 0.25
     if abs(Lighting.EnvironmentSpecularScale - targetSpec) > 0.01 then Lighting.EnvironmentSpecularScale = targetSpec end
     if abs(Lighting.EnvironmentDiffuseScale - targetDiff) > 0.01 then Lighting.EnvironmentDiffuseScale = targetDiff end
-    if abs(Lighting.ShadowSoftness - def.soft) > 0.01 then Lighting.ShadowSoftness = def.soft end
+    if abs(Lighting.ShadowSoftness - targetSoft) > 0.01 then Lighting.ShadowSoftness = targetSoft end
 
     local terrain = workspace.Terrain
     if terrain then
@@ -12513,92 +10102,16 @@ local function updateShaders(W, cam)
             worldOrig.waterTr = terrain.WaterTransparency
             worldOrig.waterWave = terrain.WaterWaveSize
         end
-        local wr = clamp(def.waterRefl * inten, 0, 1)
-        if abs(terrain.WaterReflectance - wr) > 0.01 then terrain.WaterReflectance = wr end
-        if abs(terrain.WaterTransparency - def.waterTr) > 0.01 then terrain.WaterTransparency = def.waterTr end
-        if abs(terrain.WaterWaveSize - def.waterWave) > 0.01 then terrain.WaterWaveSize = def.waterWave end
+        if abs(terrain.WaterReflectance - 0.65) > 0.01 then terrain.WaterReflectance = 0.65 end
+        if abs(terrain.WaterTransparency - 0.55) > 0.01 then terrain.WaterTransparency = 0.55 end
+        if abs(terrain.WaterWaveSize - 0.14) > 0.01 then terrain.WaterWaveSize = 0.14 end
     end
 
-    if W.ShaderSunRays then
-        if not sunRaysFx or not sunRaysFx.Parent then
-            sunRaysFx = Instance.new("SunRaysEffect")
-            sunRaysFx.Name = HttpSvc:GenerateGUID(false)
-            sunRaysFx.Parent = Lighting
-        end
-        if not sunRaysFx.Enabled then sunRaysFx.Enabled = true end
-        local srInt = clamp(def.rayInt * (0.4 + 0.8 * inten), 0.02, 0.45)
-        if abs(sunRaysFx.Intensity - srInt) > 0.01 then sunRaysFx.Intensity = srInt end
-        if abs(sunRaysFx.Spread - def.raySpr) > 0.01 then sunRaysFx.Spread = def.raySpr end
-    elseif sunRaysFx and sunRaysFx.Enabled then
-        sunRaysFx.Enabled = false
-    end
-
-    if not W.BloomEnabled then
-        if not shaderBloomFx or not shaderBloomFx.Parent then
-            shaderBloomFx = Instance.new("BloomEffect")
-            shaderBloomFx.Name = HttpSvc:GenerateGUID(false)
-            shaderBloomFx.Parent = Lighting
-        end
-        if not shaderBloomFx.Enabled then shaderBloomFx.Enabled = true end
-        local bInt = clamp(0.18 + inten * 0.30, 0.1, 0.65)
-        if abs(shaderBloomFx.Intensity - bInt) > 0.01 then shaderBloomFx.Intensity = bInt end
-        if shaderBloomFx.Size ~= 18 then shaderBloomFx.Size = 18 end
-        if shaderBloomFx.Threshold ~= 0.96 then shaderBloomFx.Threshold = 0.96 end
-    elseif shaderBloomFx and shaderBloomFx.Enabled then
-        shaderBloomFx.Enabled = false
-    end
-
-    if W.ShaderSurfaces then
-        local targetRefl = clamp(def.reflBase + def.reflScale * inten, 0.04, 0.92)
-        if not shaderScanned then
-            shaderScanned = true
-            worldOrig.shaderScanTok = (worldOrig.shaderScanTok or 0) + 1
-            local scanTok = worldOrig.shaderScanTok
-            shaderDescConn = workspace.DescendantAdded:Connect(function(inst)
-                if not inst:IsA("BasePart") or inst:IsA("Terrain") then return end
-                task.defer(function()
-                    if isUnloaded or not cfg().World.Shaders or not cfg().World.ShaderSurfaces then return end
-                    local curCam = workspace.CurrentCamera
-                    if isShaderPartEligible(inst, curCam) then
-                        local d = SHADER_DEFS[cfg().World.ShaderMode] or SHADER_DEFS["RTX Gloss"]
-                        local it = clamp(cfg().World.ShaderIntensity or 0.72, 0.1, 1.0)
-                        applyShaderToPart(inst, clamp(d.reflBase + d.reflScale * it, 0.04, 0.92), d.forceSmooth)
-                    end
-                end)
-            end)
-            task.spawn(function()
-                local list = workspace:GetDescendants()
-                local count = 0
-                for i = 1, #list do
-                    if isUnloaded or not shaderScanned or worldOrig.shaderScanTok ~= scanTok then return end
-                    local inst = list[i]
-                    local curW = cfg().World
-                    if not (curW.Shaders and curW.ShaderSurfaces) then return end
-                    local curDef = SHADER_DEFS[curW.ShaderMode] or def
-                    local curInt = clamp(curW.ShaderIntensity or 0.72, 0.1, 1.0)
-                    local curRefl = clamp(curDef.reflBase + curDef.reflScale * curInt, 0.04, 0.92)
-                    if isShaderPartEligible(inst, workspace.CurrentCamera) then
-                        applyShaderToPart(inst, curRefl, curDef.forceSmooth)
-                        count += 1
-                        if count >= 4500 then break end
-                    end
-                    if i % 2500 == 0 then task.wait() end
-                end
-            end)
-            lastShaderMode, lastShaderInten, lastShaderSurf = W.ShaderMode, inten, true
-        elseif lastShaderMode ~= W.ShaderMode or abs((lastShaderInten or -1) - inten) > 0.02 or lastShaderSurf ~= true then
-            lastShaderMode, lastShaderInten, lastShaderSurf = W.ShaderMode, inten, true
-            for p in pairs(shaderParts) do
-                if p and p.Parent then
-                    applyShaderToPart(p, targetRefl, def.forceSmooth)
-                else
-                    shaderParts[p] = nil
-                end
-            end
-        end
-    elseif shaderScanned then
+    if shaderScanned then
         restoreShaderParts()
     end
+    if sunRaysFx and sunRaysFx.Enabled then sunRaysFx.Enabled = false end
+    if shaderBloomFx and shaderBloomFx.Enabled then shaderBloomFx.Enabled = false end
 end
 
 local function update(dt)
@@ -12640,9 +10153,9 @@ local function update(dt)
     local fpsShadLock = updateFPSBoost(cfg().Optimization, cam)
 
     if not fpsShadLock then
-        if W.NoShadows or fbOn or W.Shaders then
+        if W.NoShadows or fbOn then
             if worldOrig.globalShadows == nil then worldOrig.globalShadows = Lighting.GlobalShadows end
-            local wantShadows = (not W.NoShadows) and (not fbOn) and (W.Shaders == true)
+            local wantShadows = (not W.NoShadows) and (not fbOn)
             if Lighting.GlobalShadows ~= wantShadows then Lighting.GlobalShadows = wantShadows end
         elseif worldOrig.globalShadows ~= nil then
             Lighting.GlobalShadows = worldOrig.globalShadows
@@ -20670,54 +18183,20 @@ local Combat = (function()
         hvhState.camOffHum, hvhState.savedCamOff = nil, nil
     end
 
-    local function checkPostureWhen(whenMode, C, now)
-        if whenMode == "При стрельбе / Аимботе" then
-            local hasTgt = (Aimbot and Aimbot.getTarget and Aimbot.getTarget() ~= nil)
-            local lastSh = (Aimbot and Aimbot.getLastShotAt and Aimbot.getLastShotAt()) or 0
-            return hasTgt or ((now - lastSh) < 0.45) or UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-        elseif whenMode == "Только с Anti-Aim" then
-            return (C.DesyncEnabled == true) or (C.SpinEnabled == true) or (C.JitterYaw == true) or (C.StrafeEnabled == true)
-        end
+    local desyncCycle = { vt = 0.4, gt = 0.13, yawOff = 0, yOff = 0, flipAt = 0, flipState = false }
+
+    local function checkPostureWhen()
         return true
     end
 
     local function evalPosture(C, now)
-        local rollRad, pitchRad, drop, crouchRatio = 0, 0, 0, 0
-        if C.LeanEnabled and checkPostureWhen(C.LeanWhen or "Всегда (Always)", C, now) then
-            local ang = math.rad(clamp(C.LeanAngle or 45, 5, 85))
-            local spd = clamp(C.LeanSpeed or 12, 1, 30)
-            local mode = C.LeanMode or "Зигзаг (Jitter)"
-            if mode == "Влево (Left)" then
-                rollRad = ang
-            elseif mode == "Вправо (Right)" then
-                rollRad = -ang
-            elseif mode == "Зигзаг (Jitter)" then
-                rollRad = ((floor(now * spd) % 2 == 0) and 1 or -1) * ang
-            elseif mode == "Волна (Sway)" then
-                rollRad = sin(now * spd) * ang
-            else
-                rollRad = (math.random() * 2 - 1) * ang
-            end
-            pitchRad = math.rad(clamp(C.LeanForward or 20, -45, 70))
-        end
-        if C.CrouchEnabled and checkPostureWhen(C.CrouchWhen or "Всегда (Always)", C, now) then
-            local depth = clamp(C.CrouchDepth or 1.35, 0.2, 2.4)
-            local cSpd = clamp(C.CrouchSpeed or 10, 1, 30)
-            local cMode = C.CrouchMode or "Спам приседом (Fake Duck)"
-            if cMode == "Постоянный (Hold)" then
-                crouchRatio = 1
-            elseif cMode == "Спам приседом (Fake Duck)" then
-                crouchRatio = (floor(now * cSpd) % 2 == 0) and 1 or 0
-            else
-                crouchRatio = 0.35 + 0.65 * abs(sin(now * cSpd + math.noise(now * 4, 0, 0) * 2))
-            end
-            drop = depth * crouchRatio
-        end
-        return rollRad, pitchRad, drop, crouchRatio
+        return 0, 0, 0, 0
     end
 
+    -- Visual-only Pitch (head/waist tilt down or up) — never fights camera or Desync vector
     local function applyPosture(char, hum, root, C, now, menuOpen)
-        if menuOpen or (not C.LeanEnabled and not C.CrouchEnabled) then
+        local pitchMode = C.DesyncPitch or "Нет"
+        if menuOpen or (pitchMode ~= "Вниз (Down)" and pitchMode ~= "Вверх (Up)") then
             if next(hvhState.savedJoints) ~= nil or hvhState.camOffHum then
                 restorePosture()
             end
@@ -20727,14 +18206,7 @@ local Combat = (function()
             restorePosture()
             hvhState.postureChar = char
         end
-        local rollRad, pitchRad, drop, crouchRatio = evalPosture(C, now)
-        if rollRad == 0 and pitchRad == 0 and drop == 0 then
-            if next(hvhState.savedJoints) ~= nil or hvhState.camOffHum then
-                restorePosture()
-            end
-            return
-        end
-
+        local pitchRad = (pitchMode == "Вниз (Down)") and math.rad(75) or -math.rad(70)
         local function saveJoint(m)
             if not m or not m:IsA("Motor6D") then return nil end
             local orig = hvhState.savedJoints[m]
@@ -20744,62 +18216,31 @@ local Combat = (function()
             end
             return orig
         end
-
-        local lowerTorso = char:FindFirstChild("LowerTorso")
         local upperTorso = char:FindFirstChild("UpperTorso")
-        local lowerRoot = lowerTorso and lowerTorso:FindFirstChild("Root")
         local waist = upperTorso and upperTorso:FindFirstChild("Waist")
-
-        if lowerRoot or waist then
-            if lowerRoot then
-                local origR = saveJoint(lowerRoot)
-                if origR then
-                    lowerRoot.C0 = cfNew(origR.Position + v3(0, -drop, 0)) * (origR - origR.Position)
-                end
-            end
-            if waist then
-                local origW = saveJoint(waist)
-                if origW then
-                    waist.C0 = cfNew(origW.Position) * cfAng(-pitchRad, 0, rollRad) * (origW - origW.Position)
-                end
-            end
-            for _, hipSpec in ipairs({ { "LeftUpperLeg", "LeftHip" }, { "RightUpperLeg", "RightHip" } }) do
-                local leg = char:FindFirstChild(hipSpec[1])
-                local hip = leg and leg:FindFirstChild(hipSpec[2])
-                if hip then
-                    local origH = saveJoint(hip)
-                    if origH then
-                        if drop > 0 then
-                            hip.C0 = cfNew(origH.Position + v3(0, drop * 0.55, 0)) * cfAng(math.rad(32 * crouchRatio), 0, 0) * (origH - origH.Position)
-                        else
-                            hip.C0 = origH
-                        end
-                    end
-                end
+        if waist then
+            local origW = saveJoint(waist)
+            if origW then
+                waist.C0 = cfNew(origW.Position) * cfAng(-pitchRad * 0.6, 0, 0) * (origW - origW.Position)
             end
         else
             local rootJ = root:FindFirstChild("RootJoint")
             if rootJ then
                 local origRJ = saveJoint(rootJ)
                 if origRJ then
-                    rootJ.C0 = cfNew(origRJ.Position + v3(0, -drop, 0)) * cfAng(-pitchRad, 0, rollRad) * (origRJ - origRJ.Position)
+                    rootJ.C0 = cfNew(origRJ.Position) * cfAng(-pitchRad * 0.5, 0, 0) * (origRJ - origRJ.Position)
                 end
             end
         end
-
-        local tpOn = cfg().ThirdPerson and cfg().ThirdPerson.Enabled
-        if (not tpOn) and (C.CrouchNoCamShake ~= false) and drop > 0 then
-            if hvhState.camOffHum ~= hum then
-                if hvhState.camOffHum and hvhState.camOffHum.Parent and hvhState.savedCamOff ~= nil then
-                    pcall(function() hvhState.camOffHum.CameraOffset = hvhState.savedCamOff end)
-                end
-                hvhState.camOffHum = hum
-                hvhState.savedCamOff = hum.CameraOffset
+        local head = char:FindFirstChild("Head")
+        local neck = (head and head:FindFirstChild("Neck"))
+            or (upperTorso and upperTorso:FindFirstChild("Neck"))
+            or (char:FindFirstChild("Torso") and char.Torso:FindFirstChild("Neck"))
+        if neck and not C.LookAtTarget then
+            local origN = saveJoint(neck)
+            if origN then
+                neck.C0 = cfNew(origN.Position) * cfAng(-pitchRad * 0.45, 0, 0) * (origN - origN.Position)
             end
-            hum.CameraOffset = hvhState.savedCamOff + v3(0, drop, 0)
-        elseif hvhState.camOffHum and hvhState.camOffHum.Parent and hvhState.savedCamOff ~= nil then
-            pcall(function() hvhState.camOffHum.CameraOffset = hvhState.savedCamOff end)
-            hvhState.camOffHum, hvhState.savedCamOff = nil, nil
         end
     end
 
@@ -21076,13 +18517,17 @@ local Combat = (function()
     end
 
     local function syncGhost(slot, active, char, root, targetCF, col, trans)
-        if (not active) or (not char) or (not root) or (not targetCF) then
+        if not char then
             clearGhost(slot)
             return
         end
         local cam = workspace.CurrentCamera
         if not cam then clearGhost(slot) return end
         local g = ghostSlots[slot]
+        if (not active) then
+            if g then clearGhost(slot) end
+            return
+        end
         if (not g) or (g.char ~= char) or (not g.folder) or (not g.folder.Parent) then
             clearGhost(slot)
             local folder = Instance.new("Folder")
@@ -21101,14 +18546,24 @@ local Combat = (function()
                     vis.CastShadow = false
                     vis.Material = Enum.Material.Neon
                     vis.Color = col
-                    vis.Transparency = trans
+                    vis.Transparency = targetCF and trans or 1
                     vis.Parent = folder
                     parts[ch] = vis
                 end
             end
-            g = { folder = folder, char = char, parts = parts }
+            g = { folder = folder, char = char, parts = parts, vis = (targetCF ~= nil) }
             ghostSlots[slot] = g
         end
+        if not targetCF then
+            if g.vis then
+                for _, vis in pairs(g.parts) do
+                    if vis and vis.Parent then vis.Transparency = 1 end
+                end
+                g.vis = false
+            end
+            return
+        end
+        g.vis = true
         local rootInv = root.CFrame:Inverse()
         for src, vis in pairs(g.parts) do
             if src.Parent and vis and vis.Parent then
@@ -21389,59 +18844,57 @@ local Combat = (function()
         end
     end
 
-    local function computeDesyncCF(C, root, dt, now, forceVoid)
-        local mode = forceVoid and "Void" or (C.DesyncMode or "Void")
-        local baseCF = root.CFrame
+    local function computeDesyncCF(C, root, dt, now)
+        local mode = C.DesyncMode or "Safe Jitter"
         local pos = root.Position
         local rng = clamp(C.DesyncRange or 28, 4, 150)
+        local antiPred = C.DesyncAntiPredict ~= false
         local outCF = nil
-        if mode == "Void" then
-            outCF = cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
+
+        if mode == "Safe Jitter" then
+            local a = math.random() * math.pi * 2
+            local d = antiPred and (rng * (0.35 + math.random() * 0.65)) or rng
+            local yJit = antiPred and (-3.5 + math.random() * 9) or 0
+            outCF = cfNew(pos + v3(cos(a) * d, yJit, sin(a) * d)) * cfAng(0, math.random() * math.pi * 2, 0)
+        elseif mode == "Orbit Desync" then
+            local speed = antiPred and (14 + sin(now * 3.7) * 6) or 16
+            local a = (now * speed + (antiPred and desyncCycle.yawOff or 0)) % (math.pi * 2)
+            local rad = antiPred and clamp(rng * (0.7 + 0.3 * cos(now * 5.3)), 4, 150) or rng
+            local y = antiPred and (sin(now * 9.1) * 4.2 + (math.random() - 0.5) * 1.4) or (sin(now * 8) * 3)
+            outCF = cfNew(pos + v3(cos(a) * rad, y, sin(a) * rad)) * cfAng(0, -a + (antiPred and (math.random() - 0.5) * 0.8 or 0), 0)
+        elseif mode == "Sky Flick" then
+            if antiPred then
+                if now >= desyncCycle.flipAt then
+                    desyncCycle.flipState = not desyncCycle.flipState
+                    desyncCycle.flipAt = now + (0.028 + math.random() * 0.055)
+                    desyncCycle.yOff = rng * (0.65 + math.random() * 0.35)
+                end
+                outCF = desyncCycle.flipState and cfNew(pos + v3((math.random() - 0.5) * 6, desyncCycle.yOff, (math.random() - 0.5) * 6)) * cfAng(0, math.random() * math.pi * 2, 0) or nil
+            else
+                local flip = floor(now * 24) % 2 == 0
+                outCF = flip and cfNew(pos + v3(0, rng, 0)) or nil
+            end
         elseif mode == "Spam Void" then
             voidTimer += dt
-            local vt = clamp(C.VoidTime or 0.4, 0.05, 2)
-            local gt = clamp(C.GroundTime or 0.13, 0.05, 2)
+            local baseVt = clamp(C.VoidTime or 0.4, 0.05, 2)
+            local baseGt = clamp(C.GroundTime or 0.13, 0.05, 2)
+            local vt = antiPred and desyncCycle.vt or baseVt
+            local gt = antiPred and desyncCycle.gt or baseGt
             outCF = (voidTimer < vt)
                 and cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
                 or nil
-            if voidTimer >= vt + gt then voidTimer = 0 end
-        elseif mode == "Safe Jitter" then
-            local a = math.random() * math.pi * 2
-            local d = rng * (0.4 + math.random() * 0.6)
-            outCF = cfNew(pos + v3(cos(a) * d, -4 + math.random() * 10, sin(a) * d)) * cfAng(0, math.random() * math.pi * 2, 0)
-        elseif mode == "Orbit Desync" then
-            local a = (now * 16) % (math.pi * 2)
-            outCF = cfNew(pos + v3(cos(a) * rng, sin(now * 8) * 3, sin(a) * rng)) * cfAng(0, -a, 0)
-        elseif mode == "Sky Flick" then
-            local flip = floor(now * 24) % 2 == 0
-            outCF = flip and cfNew(pos + v3(0, rng, 0)) or baseCF
-        elseif mode == "Chaos" then
-            local t = now * 999
-            outCF = cfNew(pos + v3(sin(t) * 9e8, abs(cos(t * 1.3)) * 9e8, sin(t * 0.7) * 9e8))
-        elseif mode == "Epilepsy" then
-            local flip = floor(now * 60) % 2 == 0
-            outCF = flip and cfNew(pos + v3(9e8, 9e8, 9e8)) or cfNew(pos + v3(-9e8, -9e8, -9e8))
+            if voidTimer >= vt + gt then
+                voidTimer = 0
+                desyncCycle.vt = clamp(baseVt * (0.72 + math.random() * 0.56), 0.04, 2.2)
+                desyncCycle.gt = clamp(baseGt * (0.70 + math.random() * 0.60), 0.04, 2.2)
+                desyncCycle.yawOff = math.random() * math.pi * 2
+            end
+        elseif mode == "Void" then
+            outCF = cfNew(pos + v3(math.random(-9e8, 9e8), math.random(1e8, 9e8), math.random(-9e8, 9e8)))
         elseif mode == "Underground" then
-            outCF = cfNew(pos - v3(0, 6, 0)) * cfAng(math.pi * 0.5, 0, 0)
+            outCF = cfNew(pos - v3(0, antiPred and (5.5 + math.random() * 1.6) or 6, 0)) * cfAng(math.pi * 0.5, 0, 0)
         elseif mode == "Custom" then
-            outCF = baseCF + v3(C.CustomX or 0, C.CustomY or 0, C.CustomZ or 0)
-        end
-        if outCF and mode ~= "Underground" then
-            local rollRad, pitchRad, drop = evalPosture(C, now)
-            if drop > 0 then
-                outCF = outCF - v3(0, drop, 0)
-            end
-            if rollRad ~= 0 or pitchRad ~= 0 then
-                outCF = outCF * cfAng(-pitchRad, 0, rollRad)
-            end
-            local pitchMode = C.DesyncPitch or "Нет"
-            if pitchMode == "Вниз (Down)" then
-                outCF = outCF * cfAng(-math.rad(89), 0, 0)
-            elseif pitchMode == "Вверх (Up)" then
-                outCF = outCF * cfAng(math.rad(89), 0, 0)
-            elseif pitchMode == "Случайный (Random)" then
-                outCF = outCF * cfAng(math.rad((math.random() * 178) - 89), 0, 0)
-            end
+            outCF = cfNew(pos + v3(C.CustomX or 0, C.CustomY or 0, C.CustomZ or 0))
         end
         return outCF
     end
@@ -21544,31 +18997,16 @@ local Combat = (function()
             end
         end
 
-        -- SpinBot & Jitter Yaw (Anti-Aim rotation)
-        if (C.SpinEnabled or C.JitterYaw) and not C.LookAtTarget and not meleeActive and not menuOpen then
+        -- Visual-only SpinBot (never touches camera or Desync offset)
+        if C.SpinEnabled and not C.LookAtTarget and not meleeActive and not menuOpen then
             if autoRotateHum ~= hum then
                 restoreAutoRotate()
                 autoRotateHum = hum
                 savedAutoRotate = hum.AutoRotate
             end
             if hum.AutoRotate then hum.AutoRotate = false end
-            local yaw = 0
-            if C.SpinEnabled then
-                spinAngle = (spinAngle + dt * clamp(C.SpinSpeed or 24, 1, 80)) % (math.pi * 2)
-                yaw = spinAngle
-            else
-                local cam = workspace.CurrentCamera
-                if cam then
-                    local lv = cam.CFrame.LookVector
-                    yaw = math.atan2(-lv.X, -lv.Z) + math.pi
-                end
-            end
-            if C.JitterYaw then
-                local jRad = math.rad(clamp(C.JitterRange or 75, 5, 180))
-                local stepFlip = (floor(now * 30) % 2 == 0) and 1 or -1
-                yaw = yaw + stepFlip * jRad
-            end
-            root.CFrame = cfNew(root.Position) * cfAng(0, yaw, 0)
+            spinAngle = (spinAngle + dt * clamp(C.SpinSpeed or 24, 1, 80)) % (math.pi * 2)
+            root.CFrame = cfNew(root.Position) * cfAng(0, spinAngle, 0)
         elseif autoRotateHum then
             restoreAutoRotate()
         end
@@ -21643,50 +19081,8 @@ local Combat = (function()
             hvhState.peekTargetChar, hvhState.peekKillArmed = nil, false
         end
 
-        -- Target Strafe
-        local strafeCF = nil
-        if (not meleeActive) and C.StrafeEnabled and not menuOpen and targetAlive then
-            local tRoot = getRootPart(targetChar) or resolvePart(targetChar, "HumanoidRootPart")
-            if isPartValid(tRoot) then
-                strafeTime += dt
-                local tPos = partPos(tRoot)
-                local mode = C.StrafeMode or "Orbit"
-                if mode == "Orbit" then
-                    local spd = C.StrafeSpeed or 12
-                    local dst = C.StrafeDistance or 12
-                    local h = C.StrafeHeight or 4
-                    strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * spd) * dst, h, sin(strafeTime * spd) * dst), tPos)
-                elseif mode == "Random" then
-                    local t = strafeTime * clamp(C.StrafeSpeed or 12, 1, 40)
-                    local dst = C.StrafeDistance or 12
-                    local off = v3(math.noise(t, 0, 0) * dst * 1.4, C.StrafeHeight or 4, math.noise(0, 0, t) * dst * 1.4)
-                    strafeCF = CFrame.lookAt(tPos + off, tPos)
-                elseif mode == "Spiral" then
-                    local spd = C.StrafeSpeed or 12
-                    local dst = (C.StrafeDistance or 12) * (0.6 + 0.4 * abs(sin(strafeTime * 2.5)))
-                    local h = (C.StrafeHeight or 4) + sin(strafeTime * 4) * 3.5
-                    strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * spd) * dst, h, sin(strafeTime * spd) * dst), tPos)
-                elseif mode == "ZigZag" then
-                    local spd = C.StrafeSpeed or 12
-                    local dst = C.StrafeDistance or 12
-                    local h = C.StrafeHeight or 4
-                    local side = sin(strafeTime * spd) * dst
-                    local depth = cos(strafeTime * spd * 0.5) * (dst * 0.55)
-                    strafeCF = CFrame.lookAt(tPos + v3(side, h, depth), tPos)
-                elseif mode == "Void Shoot" then
-                    strafeVoidTimer += dt
-                    local lastSh = (Aimbot and Aimbot.getLastShotAt and Aimbot.getLastShotAt()) or 0
-                    local firing = (UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (now - lastSh) < 0.18) and char:FindFirstChildWhichIsA("Tool") ~= nil
-                    if firing then
-                        if strafeVoidTimer >= 0.13 then voidPhase = not voidPhase; strafeVoidTimer = 0 end
-                        strafeCF = voidPhase and cfNew(tPos + v3(0, 1000, 0)) or CFrame.lookAt(tPos + v3(0, 3, 3), tPos)
-                    else
-                        strafeCF = CFrame.lookAt(tPos + v3(cos(strafeTime * 10) * 10, C.StrafeHeight or 4, sin(strafeTime * 10) * 10), tPos)
-                    end
-                end
-            end
-        end
-        currentStrafeCF = strafeCF
+        -- Target Strafe removed
+        currentStrafeCF = nil
 
         -- Fake Lag
         hvhState.activeLagCF = nil
@@ -21703,39 +19099,23 @@ local Combat = (function()
             hvhState.fakeLagCF = nil
         end
 
-        -- Lean & Crouch Posture (Anti-Aim)
+        -- Visual-only Pitch (Head/Waist tilt down or up)
         applyPosture(char, hum, root, C, now, menuOpen)
 
-        -- Desync
-        local autoVoidActive = (C.AutoVoidOnHit or C.AutoVoidLowHP) and (now < autoVoidUntil)
-        local desyncWant = (C.DesyncEnabled or autoVoidActive) and (not menuOpen)
-        if desyncWant and C.DesyncToolCheck and not autoVoidActive and char:FindFirstChildWhichIsA("Tool") then
+        -- Upgraded Desync with optional auto-pause while shooting
+        local desyncWant = (C.DesyncEnabled == true) and (not menuOpen)
+        if desyncWant and C.DesyncToolCheck and char:FindFirstChildWhichIsA("Tool") then
             desyncWant = false
         end
-        local dCF = desyncWant and computeDesyncCF(C, root, dt, now, autoVoidActive and not C.DesyncEnabled) or nil
+        if desyncWant and (C.DesyncPauseOnShoot ~= false) then
+            local lastSh = (Aimbot and Aimbot.getLastShotAt and Aimbot.getLastShotAt()) or 0
+            local shootingNow = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or ((now - lastSh) < 0.08)
+            if shootingNow then desyncWant = false end
+        end
+        local dCF = desyncWant and computeDesyncCF(C, root, dt, now) or nil
         desyncTargetCF = dCF
 
-        if strafeCF then
-            if C.StrafeSpoof then
-                local realCF = root.CFrame
-                local cam = workspace.CurrentCamera
-                if cam and not spectateTargetName then cam.CameraSubject = getSetback(realCF) end
-                root.CFrame = dCF or strafeCF
-                spoofSavedCF, spoofRoot = realCF, root
-            else
-                root.CFrame = strafeCF
-                if dCF then
-                    local realCF = root.CFrame
-                    local cam = workspace.CurrentCamera
-                    if cam and not spectateTargetName then cam.CameraSubject = getSetback(realCF) end
-                    root.CFrame = dCF
-                    spoofSavedCF, spoofRoot = realCF, root
-                else
-                    local cam = workspace.CurrentCamera
-                    if cam and not spectateTargetName and setbackPart and cam.CameraSubject == setbackPart then cam.CameraSubject = hum end
-                end
-            end
-        elseif dCF then
+        if dCF then
             local realCF = root.CFrame
             local cam = workspace.CurrentCamera
             if cam and not spectateTargetName then cam.CameraSubject = getSetback(realCF) end
@@ -21768,7 +19148,7 @@ local Combat = (function()
     local function beginFrame()
         if isUnloaded then return end
         local C = cfg().Combat
-        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and C.StrafeSpoof) or (hvhState.activeLagCF ~= nil)
+        local keepCamSpoof = (desyncTargetCF ~= nil) or (hvhState.activeLagCF ~= nil)
         restoreSpoof(not keepCamSpoof)
     end
 
@@ -21781,30 +19161,13 @@ local Combat = (function()
         local root = char and char:FindFirstChild("HumanoidRootPart")
 
         local now = clock()
-        local keepCamSpoof = (desyncTargetCF ~= nil) or (currentStrafeCF ~= nil and C.StrafeSpoof) or (hvhState.activeLagCF ~= nil)
+        local keepCamSpoof = (desyncTargetCF ~= nil) or (hvhState.activeLagCF ~= nil)
         restoreSpoof(not keepCamSpoof)
 
         local menuOpen = (Library and Library._window and Library._window._visible) == true
 
-        -- AutoVoidOnHit & AutoVoidLowHP health monitor
-        if char then
-            local hp, maxHp, alive = Module.getHealth(char, hum)
-            if alive and hp and hp > 0 then
-                if C.AutoVoidOnHit and lastSelfHealth ~= nil and hp < lastSelfHealth then
-                    autoVoidUntil = now + clamp(C.AutoVoidDuration or 2.0, 0.2, 8.0)
-                end
-                if C.AutoVoidLowHP and (hp / max(maxHp or 100, 1)) * 100 <= clamp(C.AutoVoidHPThresh or 35, 5, 95) then
-                    autoVoidUntil = max(autoVoidUntil, now + 0.35)
-                end
-                lastSelfHealth = hp
-            else
-                lastSelfHealth = nil
-                autoVoidUntil = 0
-            end
-        else
-            lastSelfHealth = nil
-            autoVoidUntil = 0
-        end
+        autoVoidUntil = 0
+        lastSelfHealth = nil
 
         -- Target validation & AutoClosest
         if lockedTarget and (lockedTarget.Parent ~= Players or lockedTarget == LP) then
@@ -21821,7 +19184,7 @@ local Combat = (function()
 
         updateHitboxes(C, now)
 
-        local needTarget = C.AutoClosest or C.StrafeEnabled or C.LookAtTarget or C.Tracer or C.TargetGlue or C.MeleeBackTP
+        local needTarget = C.AutoClosest or C.LookAtTarget or C.Tracer or C.TargetGlue or C.MeleeBackTP
         if C.AutoClosest and not manualTargetName and needTarget and cam and not menuOpen then
             if (not lockedTarget) or (now - (hvhState.lastClosePickAt or 0)) >= 0.08 then
                 hvhState.lastClosePickAt = now
@@ -21831,14 +19194,13 @@ local Combat = (function()
         end
 
         -- Ghost Visualizers & Auto-Peek Ring
-        syncGhost("desync", (C.DesyncEnabled or now < autoVoidUntil) and C.DesyncRig, char, root, desyncTargetCF, C.DesyncRigColor or rgb(90, 175, 255), C.DesyncRigTrans or 0.5)
-        syncGhost("strafe", C.StrafeEnabled and C.StrafeVis, char, root, currentStrafeCF, C.StrafeVisColor or rgb(255, 90, 120), 0.35)
+        syncGhost("desync", C.DesyncEnabled and C.DesyncRig, char, root, desyncTargetCF, C.DesyncRigColor or rgb(90, 175, 255), C.DesyncRigTrans or 0.5)
         syncGhost("fakelag", C.FakeLag and (C.FakeLagVis ~= false) and (hvhState.fakeLagCF ~= nil), char, root, hvhState.fakeLagCF, C.FakeLagColor or rgb(255, 165, 80), 0.45)
         syncPeekRing(cam, C, char, root)
 
-        local wantHb = (C.DesyncEnabled or ((C.AutoVoidOnHit or C.AutoVoidLowHP) and now < autoVoidUntil) or C.StrafeEnabled
-            or C.LookAtTarget or C.TargetGlue or C.MeleeBackTP or C.SpinEnabled or C.JitterYaw
-            or C.LeanEnabled or C.CrouchEnabled or C.AutoPeek or C.FakeLag)
+        local hasVisPitch = (C.DesyncPitch == "Вниз (Down)" or C.DesyncPitch == "Вверх (Up)")
+        local wantHb = (C.DesyncEnabled or C.LookAtTarget or C.TargetGlue or C.MeleeBackTP
+            or C.SpinEnabled or hasVisPitch or C.AutoPeek or C.FakeLag)
             and (hum ~= nil and hum.Health > 0)
         syncHb(wantHb)
         if not wantHb then
@@ -22159,16 +19521,25 @@ Library, SaveManager = (function()
         return c
     end
 
+    local _tiCache = {}
+    local function getTI(dur, style)
+        local key = tostring(dur) .. "_" .. tostring(style or 0)
+        local ti = _tiCache[key]
+        if not ti then
+            ti = TweenInfo.new(dur, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            _tiCache[key] = ti
+        end
+        return ti
+    end
+
     local function tw(inst, dur, props)
-        pcall(function()
-            TweenSvc:Create(inst, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
-        end)
+        if not (inst and inst.Parent) then return end
+        pcall(function() TweenSvc:Create(inst, getTI(dur, Enum.EasingStyle.Quad), props):Play() end)
     end
 
     local function twS(inst, dur, style, props)
-        pcall(function()
-            TweenSvc:Create(inst, TweenInfo.new(dur, style or Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props):Play()
-        end)
+        if not (inst and inst.Parent) then return end
+        pcall(function() TweenSvc:Create(inst, getTI(dur, style or Enum.EasingStyle.Quart), props):Play() end)
     end
 
     local function mk(cls, props, parent)
@@ -22333,7 +19704,20 @@ Library, SaveManager = (function()
     }, overlay)
 
     local activePopup, activePopupTrigger, closePopupFn, openedPopupAt = nil, nil, nil, 0
+    local _disp = { drag = nil, key = nil, suggestClose = nil, suggestCheck = nil, suggestKey = nil, searchKey = nil }
+    local function clearActiveDrag(tag)
+        local d = _disp.drag
+        if d and (tag == nil or d.tag == tag) then
+            _disp.drag = nil
+            if d.onCancel then pcall(d.onCancel) end
+        end
+    end
+    local function setActiveDrag(def)
+        clearActiveDrag()
+        _disp.drag = def
+    end
     local function closeActivePopup()
+        clearActiveDrag("popup")
         popupBackdrop.Visible = false
         if activePopup then
             if closePopupFn then pcall(closePopupFn) end
@@ -22358,10 +19742,44 @@ Library, SaveManager = (function()
         return mp.X >= p.X and mp.X <= p.X + s.X and mp.Y >= p.Y and mp.Y <= p.Y + s.Y
     end
 
+    -- Single centralized input dispatcher (replaces hundreds of per-widget UIS connections)
     conn(UIS.InputBegan, function(inp)
-        if lib._unloaded or not activePopup then return end
-        if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Escape then
-            closeActivePopup()
+        if lib._unloaded then return end
+        local ut = inp.UserInputType
+        if _disp.key then
+            local kfn = _disp.key
+            kfn(inp)
+            return
+        end
+        if ut == Enum.UserInputType.Keyboard then
+            local kc = inp.KeyCode
+            if _disp.searchKey and _disp.searchKey(kc) then return end
+            if _disp.suggestKey and _disp.suggestKey(kc) then return end
+            if kc == Enum.KeyCode.Escape then
+                if activePopup then
+                    closeActivePopup()
+                elseif _disp.suggestClose then
+                    pcall(_disp.suggestClose)
+                end
+            end
+        elseif _disp.suggestCheck and (ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.MouseButton2 or ut == Enum.UserInputType.Touch) then
+            _disp.suggestCheck(UIS:GetMouseLocation())
+        end
+    end)
+    conn(UIS.InputChanged, function(inp)
+        if lib._unloaded then return end
+        local d = _disp.drag
+        if d and d.onMove then
+            d.onMove(inp)
+        end
+    end)
+    conn(UIS.InputEnded, function(inp)
+        local d = _disp.drag
+        if not d then return end
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+            _disp.drag = nil
+            if d.onEnd then d.onEnd(inp) end
         end
     end)
 
@@ -22411,131 +19829,89 @@ Library, SaveManager = (function()
         if lib._unloaded then return end
         opts = opts or {}
         local ttl = tostring(opts.Title or "glupost hub")
-        local iconTxt = opts.Icon
-        if not iconTxt then
-            local lowT = string.lower(ttl)
-            if lowT:find("ошиб") or lowT:find("error") then iconTxt = "!"
-            elseif lowT:find("эрис") or lowT:find("eris") or lowT:find("пресет") then iconTxt = "i"
-            else iconTxt = "✓" end
-        end
+        local desc = tostring(opts.Description or "")
+        local isErr = string.lower(ttl):find("ошиб") or string.lower(ttl):find("error")
 
         local activeCards = {}
         for _, ch in ipairs(notifHolder:GetChildren()) do
             if ch:IsA("TextButton") or ch:IsA("Frame") then tinsert(activeCards, ch) end
         end
-        if #activeCards >= 5 and activeCards[1] and activeCards[1].Parent then
+        if #activeCards >= 4 and activeCards[1] and activeCards[1].Parent then
             pcall(function() activeCards[1]:Destroy() end)
         end
 
         local card = mk("TextButton", {
-            Size = UDim2.fromOffset(284, 0),
+            Size = UDim2.fromOffset(268, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundColor3 = TH.DropBg,
-            BackgroundTransparency = 0.18,
+            BackgroundTransparency = 0.08,
             Text = "",
             AutoButtonColor = false,
             ClipsDescendants = true,
             ZIndex = 82,
         }, notifHolder)
         corner(card, 4)
-        local cStroke = stroke(card, TH.BorderStrong, 1, 0.25)
-        local cScale = mk("UIScale", { Scale = 0.96 }, card)
+        local cStroke = stroke(card, TH.BorderStrong, 1, 0.12)
+        local barCol = isErr and rgb(235, 78, 92) or TH.Accent
         local bar = mk("Frame", {
             Size = UDim2.new(0, 2, 1, 0),
-            BackgroundColor3 = TH.Accent,
+            BackgroundColor3 = barCol,
             BorderSizePixel = 0,
             ZIndex = 83,
         }, card)
-        tinsert(lib._accentRefs, { inst = bar, prop = "BackgroundColor3", kind = "solid" })
-        local badge = mk("Frame", {
-            Position = UDim2.fromOffset(10, 10),
-            Size = UDim2.fromOffset(18, 18),
-            BackgroundColor3 = TH.AccentSoft,
-            BorderSizePixel = 0,
-            ZIndex = 84,
-        }, card)
-        corner(badge, 3)
-        local badgeSt = stroke(badge, TH.Accent, 1, 0.22)
-        tinsert(lib._accentRefs, { inst = badge, prop = "BackgroundColor3", kind = "soft" })
-        tinsert(lib._accentRefs, { inst = badgeSt, prop = "Color", kind = "solid" })
-        local badgeLbl = mk("TextLabel", {
-            Size = UDim2.fromScale(1, 1),
-            BackgroundTransparency = 1,
-            Font = F_BOLD,
-            TextSize = 12,
-            TextColor3 = TH.Accent,
-            Text = tostring(iconTxt),
-            ZIndex = 85,
-        }, badge)
-        tinsert(lib._accentRefs, { inst = badgeLbl, prop = "TextColor3", kind = "solid" })
-        local prog = mk("Frame", {
-            AnchorPoint = v2(0, 1),
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.new(1, 0, 0, 2),
-            BackgroundColor3 = TH.Accent,
-            BackgroundTransparency = 0.12,
-            BorderSizePixel = 0,
-            ZIndex = 84,
-        }, card)
-        tinsert(lib._accentRefs, { inst = prog, prop = "BackgroundColor3", kind = "solid" })
+        if not isErr then
+            tinsert(lib._accentRefs, { inst = bar, prop = "BackgroundColor3", kind = "solid" })
+        end
         local inner = mk("Frame", {
-            Position = UDim2.fromOffset(44, 8),
-            Size = UDim2.new(1, -46, 0, 0),
+            Position = UDim2.fromOffset(12, 8),
+            Size = UDim2.new(1, -20, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             ZIndex = 83,
         }, card)
         mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, inner)
-        mk("TextLabel", {
-            Size = UDim2.new(1, 0, 0, 16),
+        local ttlLbl = mk("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 15),
             BackgroundTransparency = 1,
             Font = F_BOLD,
-            TextSize = 13,
+            TextSize = 12,
             TextColor3 = TH.Text,
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
             Text = ttl,
             LayoutOrder = 1,
             ZIndex = 84,
         }, inner)
-        mk("TextLabel", {
+        local descLbl = (desc ~= "") and mk("TextLabel", {
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             Font = F_REG,
-            TextSize = 12,
+            TextSize = 11,
             TextColor3 = TH.SubText,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextWrapped = true,
-            Text = tostring(opts.Description or ""),
+            Text = desc,
             LayoutOrder = 2,
             ZIndex = 84,
-        }, inner)
+        }, inner) or nil
         mk("Frame", { Size = UDim2.fromOffset(1, 8), BackgroundTransparency = 1, LayoutOrder = 3 }, inner)
+
         local dur = clamp(tonumber(opts.Time) or 3, 1, 10)
         local dismissed = false
         local function dismissCard()
             if dismissed or not card or not card.Parent then return end
             dismissed = true
-            tw(card, 0.18, { BackgroundTransparency = 1 })
-            tw(cStroke, 0.18, { Transparency = 1 })
-            tw(bar, 0.18, { BackgroundTransparency = 1 })
-            tw(badge, 0.18, { BackgroundTransparency = 1 })
-            tw(badgeSt, 0.18, { Transparency = 1 })
-            tw(badgeLbl, 0.18, { TextTransparency = 1 })
-            tw(prog, 0.18, { BackgroundTransparency = 1 })
-            tw(cScale, 0.18, { Scale = 0.94 })
-            task.delay(0.20, function()
+            tw(card, 0.14, { BackgroundTransparency = 1 })
+            tw(cStroke, 0.14, { Transparency = 1 })
+            tw(bar, 0.14, { BackgroundTransparency = 1 })
+            tw(ttlLbl, 0.14, { TextTransparency = 1 })
+            if descLbl then tw(descLbl, 0.14, { TextTransparency = 1 }) end
+            task.delay(0.16, function()
                 if card and card.Parent then card:Destroy() end
             end)
         end
         conn(card.MouseButton1Click, dismissCard)
-        tw(card, 0.14, { BackgroundTransparency = 0.02 })
-        tw(cStroke, 0.14, { Transparency = 0.06 })
-        twS(cScale, 0.16, Enum.EasingStyle.Quart, { Scale = 1 })
-        twS(inner, 0.16, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(36, 8) })
-        pcall(function()
-            TweenSvc:Create(prog, TweenInfo.new(dur, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) }):Play()
-        end)
         task.delay(dur, dismissCard)
     end
 
@@ -22642,7 +20018,6 @@ Library, SaveManager = (function()
         local w = lib._window
         if w and (w._visible or (w.MainFrame and w.MainFrame.Visible)) then
             pushGui(w.MainFrame)
-            pushGui(w.PreviewFrame)
         end
         if w and w.MiniButton then pushGui(w.MiniButton) end
         pushGui(activePopup)
@@ -22650,7 +20025,7 @@ Library, SaveManager = (function()
         pushGui(lib._inputPopup)
         pushGui(tipFrame)
         for _, ch in ipairs(notifHolder:GetChildren()) do
-            if ch:IsA("Frame") then pushGui(ch) end
+            if ch:IsA("Frame") or ch:IsA("TextButton") then pushGui(ch) end
         end
         return out
     end
@@ -22777,32 +20152,10 @@ Library, SaveManager = (function()
         local vp = cam and cam.ViewportSize or v2(1280, 720)
         local winW = clamp(floor(vp.X * 0.58), 590, 760)
         local winH = clamp(floor(vp.Y * 0.72), 430, 535)
-        local prevW = 240
-        local showPrev = cfg().UI.ShowPreview ~= false
-        local totalW = winW + (showPrev and (prevW + 8) or 0)
-        local startX = clamp(floor((vp.X - totalW) * 0.5), 10, max(10, vp.X - winW - 10))
+        local startX = clamp(floor((vp.X - winW) * 0.5), 10, max(10, vp.X - winW - 10))
         local startY = clamp(floor((vp.Y - winH) * 0.5), 10, max(10, vp.Y - winH - 10))
 
         local uiSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-        local mainGlow = mk("Frame", {
-            Name = "MainGlow",
-            Position = UDim2.fromOffset(startX, startY),
-            Size = UDim2.fromOffset(winW, winH),
-            BackgroundTransparency = 1,
-            ZIndex = 1,
-        }, sg)
-        corner(mainGlow, 5)
-        stroke(mainGlow, BLACK, 4, 0.72)
-        local mainGlowMid = mk("Frame", {
-            Size = UDim2.fromScale(1, 1),
-            BackgroundTransparency = 1,
-            ZIndex = 1,
-        }, mainGlow)
-        corner(mainGlowMid, 4)
-        stroke(mainGlowMid, BLACK, 1.5, 0.60)
-        local mainGlowScale = mk("UIScale", { Scale = uiSc * 0.96 }, mainGlow)
-        twS(mainGlowScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc })
-
         local main = regTheme(mk("Frame", {
             Name = "MainWindow",
             Position = UDim2.fromOffset(startX, startY),
@@ -22814,77 +20167,18 @@ Library, SaveManager = (function()
             ZIndex = 2,
         }, sg), "BackgroundColor3", "WinBg")
         corner(main, 4)
-        themedStroke(main, "BorderStrong", 1, 0.08)
-        local mainScale = mk("UIScale", { Scale = uiSc * 0.96 }, main)
-        twS(mainScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc })
+        themedStroke(main, "BorderStrong", 1, 0)
+        local mainScale = mk("UIScale", { Scale = uiSc }, main)
 
-        -- Clean crisp 2px Neverlose accent gradient bar at top of MainWindow
-        local mainTopAccent = mk("Frame", {
+        -- Subtle 1px solid top accent line
+        regAccent(mk("Frame", {
             Name = "NoPanelBg",
             Position = UDim2.fromOffset(0, 0),
-            Size = UDim2.new(1, 0, 0, 2),
-            BackgroundColor3 = WHITE,
+            Size = UDim2.new(1, 0, 0, 1),
+            BackgroundColor3 = TH.Accent,
             BorderSizePixel = 0,
             ZIndex = 10,
-        }, main)
-        local mainTopGrad = attachAccentGradient(mainTopAccent, 0)
-
-        local prevGlow = mk("Frame", {
-            Name = "PrevGlow",
-            Position = UDim2.fromOffset(startX + winW + 8, startY),
-            Size = UDim2.fromOffset(prevW, winH),
-            BackgroundTransparency = 1,
-            Visible = showPrev,
-            ZIndex = 1,
-        }, sg)
-        corner(prevGlow, 5)
-        stroke(prevGlow, BLACK, 4, 0.72)
-        local prevGlowMid = mk("Frame", {
-            Size = UDim2.fromScale(1, 1),
-            BackgroundTransparency = 1,
-            ZIndex = 1,
-        }, prevGlow)
-        corner(prevGlowMid, 4)
-        stroke(prevGlowMid, BLACK, 1.5, 0.60)
-        local prevGlowScale = mk("UIScale", { Scale = showPrev and (uiSc * 0.96) or uiSc }, prevGlow)
-        if showPrev then twS(prevGlowScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc }) end
-
-        local previewWin = regTheme(mk("Frame", {
-            Name = "PreviewWindow",
-            Position = UDim2.fromOffset(startX + winW + 8, startY),
-            Size = UDim2.fromOffset(prevW, winH),
-            BackgroundColor3 = TH.WinBg,
-            BackgroundTransparency = 0,
-            Visible = showPrev,
-            Active = true,
-            ClipsDescendants = true,
-            ZIndex = 2,
-        }, sg), "BackgroundColor3", "WinBg")
-        corner(previewWin, 4)
-        themedStroke(previewWin, "BorderStrong", 1, 0.08)
-        local previewScale = mk("UIScale", { Scale = showPrev and (uiSc * 0.96) or uiSc }, previewWin)
-        if showPrev then twS(previewScale, 0.16, Enum.EasingStyle.Quart, { Scale = uiSc }) end
-        local prevTopAccent = mk("Frame", {
-            Name = "NoPanelBg",
-            Position = UDim2.fromOffset(0, 0),
-            Size = UDim2.new(1, 0, 0, 2),
-            BackgroundColor3 = WHITE,
-            BorderSizePixel = 0,
-            ZIndex = 10,
-        }, previewWin)
-        local prevTopGrad = attachAccentGradient(prevTopAccent, 0)
-
-        local function syncPreviewPos()
-            local mx, my = main.Position.X.Offset, main.Position.Y.Offset
-            local mw, mh = main.Size.X.Offset, main.Size.Y.Offset
-            local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-            mainGlow.Position = main.Position
-            mainGlow.Size = main.Size
-            previewWin.Position = UDim2.fromOffset(mx + floor(mw * curSc) + 8, my)
-            previewWin.Size = UDim2.fromOffset(prevW, mh)
-            prevGlow.Position = previewWin.Position
-            prevGlow.Size = previewWin.Size
-        end
+        }, main), "BackgroundColor3", "solid")
 
         local sideW = 188
         local sidebar = regTheme(mk("Frame", {
@@ -22929,30 +20223,9 @@ Library, SaveManager = (function()
                 Visible = (not initChibiOn),
                 ZIndex = 6,
             }, brandHdr)
-            local brandBadge = mk("Frame", {
-                Name = "NoPanelBg",
-                AnchorPoint = v2(0, 0.5),
-                Position = UDim2.new(0, 10, 0.5, 1),
-                Size = UDim2.fromOffset(22, 22),
-                BackgroundColor3 = WHITE,
-                BorderSizePixel = 0,
-                ZIndex = 6,
-            }, compactBox)
-            corner(brandBadge, 4)
-            attachAccentGradient(brandBadge, 35)
-            stroke(brandBadge, WHITE, 1, 0.72)
-            mk("TextLabel", {
-                Size = UDim2.fromScale(1, 1),
-                BackgroundTransparency = 1,
-                Font = F_BOLD,
-                TextSize = 13,
-                TextColor3 = WHITE,
-                Text = "G",
-                ZIndex = 7,
-            }, brandBadge)
             regTheme(mk("TextLabel", {
-                Position = UDim2.fromOffset(38, 0),
-                Size = UDim2.new(1, -86, 1, 0),
+                Position = UDim2.fromOffset(12, 0),
+                Size = UDim2.new(1, -60, 1, 0),
                 BackgroundTransparency = 1,
                 Font = F_BOLD,
                 TextSize = 14,
@@ -22988,29 +20261,9 @@ Library, SaveManager = (function()
                 BackgroundTransparency = 1,
                 ZIndex = 6,
             }, mascotBox)
-            local mBadge = mk("Frame", {
-                Name = "NoPanelBg",
-                Position = UDim2.fromOffset(0, 18),
-                Size = UDim2.fromOffset(20, 20),
-                BackgroundColor3 = WHITE,
-                BorderSizePixel = 0,
-                ZIndex = 6,
-            }, rightCol)
-            corner(mBadge, 4)
-            attachAccentGradient(mBadge, 35)
-            stroke(mBadge, WHITE, 1, 0.72)
-            mk("TextLabel", {
-                Size = UDim2.fromScale(1, 1),
-                BackgroundTransparency = 1,
-                Font = F_BOLD,
-                TextSize = 12,
-                TextColor3 = WHITE,
-                Text = "G",
-                ZIndex = 7,
-            }, mBadge)
             regTheme(mk("TextLabel", {
-                Position = UDim2.fromOffset(25, 20),
-                Size = UDim2.new(1, -26, 0, 16),
+                Position = UDim2.fromOffset(0, 22),
+                Size = UDim2.new(1, -4, 0, 15),
                 BackgroundTransparency = 1,
                 Font = F_MONO,
                 TextSize = 11,
@@ -23020,8 +20273,8 @@ Library, SaveManager = (function()
                 ZIndex = 6,
             }, rightCol), "TextColor3", "Muted")
             local wordBox = mk("Frame", {
-                Position = UDim2.fromOffset(0, 44),
-                Size = UDim2.new(1, 0, 0, 36),
+                Position = UDim2.fromOffset(0, 42),
+                Size = UDim2.new(1, 0, 0, 34),
                 BackgroundTransparency = 1,
                 Visible = (initChibiSz <= 102),
                 ZIndex = 6,
@@ -23039,10 +20292,10 @@ Library, SaveManager = (function()
                 ZIndex = 6,
             }, wordBox), "TextColor3", "Text")
             regAccent(mk("TextLabel", {
-                Position = UDim2.fromOffset(0, 17),
-                Size = UDim2.new(1, 0, 0, 15),
+                Position = UDim2.fromOffset(0, 16),
+                Size = UDim2.new(1, 0, 0, 14),
                 BackgroundTransparency = 1,
-                Font = F_BOLD,
+                Font = F_MED,
                 TextSize = 12,
                 TextColor3 = TH.Accent,
                 TextXAlignment = Enum.TextXAlignment.Left,
@@ -23100,39 +20353,17 @@ Library, SaveManager = (function()
             BorderSizePixel = 0,
             ZIndex = 5,
         }, profBar), "BackgroundColor3", "Border")
-        local avatarRing = mk("Frame", {
-            Name = "NoPanelBg",
+        local avatarImg = regTheme(mk("ImageLabel", {
             AnchorPoint = v2(0, 0.5),
             Position = UDim2.new(0, 10, 0.5, 0),
-            Size = UDim2.fromOffset(28, 28),
-            BackgroundTransparency = 1,
-            ZIndex = 6,
-        }, profBar)
-        corner(avatarRing, 99)
-        regAccent(stroke(avatarRing, TH.Accent, 1.4, 0.25), "Color", "solid")
-        local avatarImg = regTheme(mk("ImageLabel", {
-            AnchorPoint = v2(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(24, 24),
+            Size = UDim2.fromOffset(26, 26),
             BackgroundColor3 = TH.CtrlBg,
             BorderSizePixel = 0,
             Image = "",
-            ZIndex = 7,
-        }, avatarRing), "BackgroundColor3", "CtrlBg")
+            ZIndex = 6,
+        }, profBar), "BackgroundColor3", "CtrlBg")
         corner(avatarImg, 99)
-        do
-            local onDot = mk("Frame", {
-                Name = "NoPanelBg",
-                AnchorPoint = v2(1, 1),
-                Position = UDim2.new(1, 1, 1, 1),
-                Size = UDim2.fromOffset(7, 7),
-                BackgroundColor3 = rgb(56, 214, 130),
-                BorderSizePixel = 0,
-                ZIndex = 8,
-            }, avatarRing)
-            corner(onDot, 99)
-            regTheme(stroke(onDot, TH.SideBg, 1.5, 0), "Color", "SideBg")
-        end
+        themedStroke(avatarImg, "Border", 1, 0)
         task.spawn(function()
             if LP and LP.UserId then
                 local ok, imgUrl = pcall(Players.GetUserThumbnailAsync, Players, LP.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
@@ -23215,7 +20446,7 @@ Library, SaveManager = (function()
 
         local searchWrap = regTheme(regTheme(mk("Frame", {
             AnchorPoint = v2(1, 0.5),
-            Position = UDim2.new(1, -120, 0.5, 0),
+            Position = UDim2.new(1, -44, 0.5, 0),
             Size = UDim2.fromOffset(154, 26),
             BackgroundColor3 = TH.CtrlBg,
             BackgroundTransparency = TH.CtrlAlpha,
@@ -23237,34 +20468,6 @@ Library, SaveManager = (function()
             TextXAlignment = Enum.TextXAlignment.Left,
             ZIndex = 7,
         }, searchWrap), "TextColor3", "Text"), "PlaceholderColor3", "Muted")
-
-        local prevBtn = mk("TextButton", {
-            AnchorPoint = v2(1, 0.5),
-            Position = UDim2.new(1, -40, 0.5, 0),
-            Size = UDim2.fromOffset(74, 26),
-            BackgroundColor3 = showPrev and TH.AccentSoft or TH.CtrlBg,
-            BackgroundTransparency = TH.CtrlAlpha,
-            TextColor3 = showPrev and TH.Accent or TH.SubText,
-            Font = F_MED,
-            TextSize = 12,
-            Text = "Превью",
-            AutoButtonColor = false,
-            ZIndex = 6,
-        }, topbar)
-        corner(prevBtn, 4)
-        local prevBtnStroke = stroke(prevBtn, showPrev and TH.Accent or TH.Border, 1, showPrev and 0.15 or 0.08)
-        tinsert(lib._accentRefs, {
-            fn = function()
-                if prevBtn and prevBtn.Parent then
-                    local on = cfg().UI.ShowPreview ~= false
-                    prevBtn.BackgroundColor3 = on and TH.AccentSoft or TH.CtrlBg
-                    prevBtn.BackgroundTransparency = TH.CtrlAlpha
-                    prevBtn.TextColor3 = on and TH.Accent or TH.SubText
-                    prevBtnStroke.Color = on and TH.Accent or TH.Border
-                    prevBtnStroke.Transparency = on and 0.15 or 0.08
-                end
-            end,
-        })
 
         local closeBtn = regTheme(regTheme(regTheme(mk("TextButton", {
             AnchorPoint = v2(1, 0.5),
@@ -23304,67 +20507,62 @@ Library, SaveManager = (function()
         }, main), "TextColor3", "Muted")
 
         do
-            local dragging, resizing, dStart, pStart, sStart = false, false, nil, nil, nil
             local function beginDrag(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                     closeActivePopup()
-                    dragging = true
-                    dStart = input.Position
-                    pStart = main.Position
+                    local dStart = input.Position
+                    local pStart = main.Position
+                    setActiveDrag({
+                        tag = "win",
+                        onMove = function(inp)
+                            if inp.UserInputType ~= Enum.UserInputType.MouseMovement and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+                            local d = inp.Position - dStart
+                            local curCam = workspace.CurrentCamera
+                            local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
+                            local nx = clamp(pStart.X.Offset + d.X, 4, max(4, cvp.X - main.AbsoluteSize.X - 4))
+                            local ny = clamp(pStart.Y.Offset + d.Y, 4, max(4, cvp.Y - main.AbsoluteSize.Y - 4))
+                            main.Position = UDim2.fromOffset(nx, ny)
+                        end,
+                    })
                 end
             end
             conn(topbar.InputBegan, function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                     local mp = UIS:GetMouseLocation()
-                    if pointInGui(searchWrap, mp) or pointInGui(prevBtn, mp) or pointInGui(closeBtn, mp) then return end
+                    if pointInGui(searchWrap, mp) or pointInGui(closeBtn, mp) then return end
                     beginDrag(inp)
                 end
             end)
             conn(brandHdr.InputBegan, function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                     local mp = UIS:GetMouseLocation()
                     if win and win._mascotAnchor and win._mascotAnchor.Visible and pointInGui(win._mascotAnchor, mp) then return end
                     beginDrag(inp)
                 end
             end)
             conn(resizeGrip.InputBegan, function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-                    resizing = true
-                    dStart = inp.Position
-                    sStart = v2(main.Size.X.Offset, main.Size.Y.Offset)
-                end
-            end)
-            conn(UIS.InputChanged, function(inp)
-                if inp.UserInputType ~= Enum.UserInputType.MouseMovement then return end
-                if dragging then
-                    local d = inp.Position - dStart
-                    local curCam = workspace.CurrentCamera
-                    local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
-                    local nx = clamp(pStart.X.Offset + d.X, 4, max(4, cvp.X - main.AbsoluteSize.X - 4))
-                    local ny = clamp(pStart.Y.Offset + d.Y, 4, max(4, cvp.Y - main.AbsoluteSize.Y - 4))
-                    main.Position = UDim2.fromOffset(nx, ny)
-                    syncPreviewPos()
-                elseif resizing then
-                    local d = inp.Position - dStart
-                    local curCam = workspace.CurrentCamera
-                    local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
-                    local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-                    local nw = clamp(sStart.X + d.X / curSc, 560, floor((cvp.X - 40) / curSc))
-                    local nh = clamp(sStart.Y + d.Y / curSc, 400, floor((cvp.Y - 40) / curSc))
-                    main.Size = UDim2.fromOffset(nw, nh)
-                    syncPreviewPos()
-                end
-            end)
-            conn(UIS.InputEnded, function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-                    dragging, resizing = false, false
+                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                    local dStart = inp.Position
+                    local sStart = v2(main.Size.X.Offset, main.Size.Y.Offset)
+                    setActiveDrag({
+                        tag = "resize",
+                        onMove = function(mInp)
+                            if mInp.UserInputType ~= Enum.UserInputType.MouseMovement and mInp.UserInputType ~= Enum.UserInputType.Touch then return end
+                            local d = mInp.Position - dStart
+                            local curCam = workspace.CurrentCamera
+                            local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
+                            local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+                            local nw = clamp(sStart.X + d.X / curSc, 560, floor((cvp.X - 40) / curSc))
+                            local nh = clamp(sStart.Y + d.Y / curSc, 400, floor((cvp.Y - 40) / curSc))
+                            main.Size = UDim2.fromOffset(nw, nh)
+                        end,
+                    })
                 end
             end)
         end
 
         local win = {
             MainFrame = main,
-            PreviewFrame = previewWin,
             MiniButton = nil,
             _tabs = {},
             _activeTab = nil,
@@ -23385,31 +20583,19 @@ Library, SaveManager = (function()
                 ZIndex = 70,
             }, overlay), "BackgroundColor3", "WinBg")
             corner(miniBtn, 4)
-            local miniSt = themedStroke(miniBtn, "BorderStrong", 1, 0.12)
-            local miniScale = mk("UIScale", { Scale = 1 }, miniBtn)
-            local miniBar = mk("Frame", {
-                Name = "NoPanelBg",
-                AnchorPoint = v2(0, 0.5),
-                Position = UDim2.new(0, 0, 0.5, 0),
-                Size = UDim2.new(0, 2, 1, -8),
-                BackgroundColor3 = TH.Accent,
-                BorderSizePixel = 0,
-                ZIndex = 71,
-            }, miniBtn)
-            corner(miniBar, 1)
-            regAccent(miniBar, "BackgroundColor3", "solid")
+            local miniSt = themedStroke(miniBtn, "BorderStrong", 1, 0.10)
             local miniDot = mk("Frame", {
                 AnchorPoint = v2(0, 0.5),
                 Position = UDim2.new(0, 10, 0.5, 0),
-                Size = UDim2.fromOffset(7, 7),
+                Size = UDim2.fromOffset(6, 6),
                 BackgroundColor3 = TH.Accent,
                 BorderSizePixel = 0,
                 ZIndex = 71,
             }, miniBtn)
-            corner(miniDot, 2)
+            corner(miniDot, 99)
             regAccent(miniDot, "BackgroundColor3", "solid")
             regTheme(mk("TextLabel", {
-                Position = UDim2.fromOffset(23, 0),
+                Position = UDim2.fromOffset(22, 0),
                 Size = UDim2.new(1, -28, 1, 0),
                 BackgroundTransparency = 1,
                 Font = F_BOLD,
@@ -23433,46 +20619,43 @@ Library, SaveManager = (function()
                 ZIndex = 6,
             }, profBar), "TextColor3", "Muted")
 
-            local mDrag, mMoved, mStart, mPosStart = false, false, nil, nil
             conn(miniBtn.InputBegan, function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    mDrag, mMoved = true, false
-                    mStart = inp.Position
-                    mPosStart = miniBtn.Position
-                end
-            end)
-            conn(UIS.InputChanged, function(inp)
-                if mDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-                    local d = inp.Position - mStart
-                    if d.Magnitude > 5 then mMoved = true end
-                    if mMoved then
-                        local curCam = workspace.CurrentCamera
-                        local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
-                        miniBtn.Position = UDim2.fromOffset(
-                            clamp(mPosStart.X.Offset + d.X, 6, max(6, cvp.X - 104)),
-                            clamp(mPosStart.Y.Offset + d.Y, 6, max(6, cvp.Y - 36))
-                        )
-                    end
-                end
-            end)
-            conn(UIS.InputEnded, function(inp)
-                if mDrag and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
-                    mDrag = false
-                    if not mMoved then
-                        playUiClick(1.12)
-                        win:SetVisible(true)
-                    end
+                    local mMoved = false
+                    local mStart = inp.Position
+                    local mPosStart = miniBtn.Position
+                    setActiveDrag({
+                        tag = "mini",
+                        onMove = function(mInp)
+                            if mInp.UserInputType == Enum.UserInputType.MouseMovement or mInp.UserInputType == Enum.UserInputType.Touch then
+                                local d = mInp.Position - mStart
+                                if d.Magnitude > 5 then mMoved = true end
+                                if mMoved then
+                                    local curCam = workspace.CurrentCamera
+                                    local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
+                                    miniBtn.Position = UDim2.fromOffset(
+                                        clamp(mPosStart.X.Offset + d.X, 6, max(6, cvp.X - 104)),
+                                        clamp(mPosStart.Y.Offset + d.Y, 6, max(6, cvp.Y - 36))
+                                    )
+                                end
+                            end
+                        end,
+                        onEnd = function()
+                            if not mMoved then
+                                playUiClick(1.12)
+                                win:SetVisible(true)
+                            end
+                        end,
+                    })
                 end
             end)
             conn(miniBtn.MouseEnter, function()
-                tw(miniBtn, 0.12, { BackgroundTransparency = 0 })
-                tw(miniSt, 0.12, { Color = TH.Accent, Transparency = 0.12 })
-                twS(miniScale, 0.12, Enum.EasingStyle.Quart, { Scale = 1.03 })
+                tw(miniBtn, 0.10, { BackgroundTransparency = 0 })
+                tw(miniSt, 0.10, { Color = TH.Accent, Transparency = 0.08 })
             end)
             conn(miniBtn.MouseLeave, function()
-                tw(miniBtn, 0.12, { BackgroundTransparency = 0.04 })
-                tw(miniSt, 0.12, { Color = TH.BorderStrong, Transparency = 0.12 })
-                tw(miniScale, 0.12, { Scale = 1 })
+                tw(miniBtn, 0.10, { BackgroundTransparency = 0.04 })
+                tw(miniSt, 0.10, { Color = TH.BorderStrong, Transparency = 0.10 })
             end)
             bindTooltip(miniBtn, "Нажмите чтобы открыть меню (или перетащите)")
         end
@@ -23492,19 +20675,10 @@ Library, SaveManager = (function()
         function win:ApplyUiScale()
             local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
             if win._visible then
-                twS(mainScale, 0.18, Enum.EasingStyle.Quart, { Scale = curSc })
-                twS(mainGlowScale, 0.18, Enum.EasingStyle.Quart, { Scale = curSc })
-                if cfg().UI.ShowPreview ~= false then
-                    twS(previewScale, 0.18, Enum.EasingStyle.Quart, { Scale = curSc })
-                    twS(prevGlowScale, 0.18, Enum.EasingStyle.Quart, { Scale = curSc })
-                end
+                twS(mainScale, 0.14, Enum.EasingStyle.Quart, { Scale = curSc })
             else
                 mainScale.Scale = curSc
-                mainGlowScale.Scale = curSc
-                previewScale.Scale = curSc
-                prevGlowScale.Scale = curSc
             end
-            syncPreviewPos()
         end
 
         function win:GetLayoutState()
@@ -23544,7 +20718,6 @@ Library, SaveManager = (function()
                     local ny = clamp(st.winY, 4, max(4, cvp.Y - nh * curSc - 4))
                     main.Position = UDim2.fromOffset(nx, ny)
                 end
-                syncPreviewPos()
             end
             if win.MiniButton and win.MiniButton.Parent and type(st.miniX) == "number" and type(st.miniY) == "number" then
                 win.MiniButton.Position = UDim2.fromOffset(
@@ -23562,37 +20735,9 @@ Library, SaveManager = (function()
         end
 
         local visToken = 0
-        function win:SetPreviewVisible(v)
-            cfg().UI.ShowPreview = v and true or false
-            local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-            local want = win._visible and cfg().UI.ShowPreview
-            if want then
-                syncPreviewPos()
-                previewScale.Scale = curSc * 0.96
-                prevGlowScale.Scale = curSc * 0.96
-                previewWin.Visible = true
-                prevGlow.Visible = true
-                twS(previewScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
-                twS(prevGlowScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
-            else
-                previewWin.Visible = false
-                prevGlow.Visible = false
-            end
-            tw(prevBtn, 0.12, {
-                BackgroundColor3 = cfg().UI.ShowPreview and TH.AccentSoft or TH.CtrlBg,
-                TextColor3 = cfg().UI.ShowPreview and TH.Accent or TH.SubText,
-            })
-            prevBtnStroke.Color = cfg().UI.ShowPreview and TH.Accent or TH.Border
-            prevBtnStroke.Transparency = cfg().UI.ShowPreview and 0.15 or 0.08
-            if lib.Toggles and lib.Toggles.UiPreviewOn and lib.Toggles.UiPreviewOn.Value ~= cfg().UI.ShowPreview then
-                pcall(function() lib.Toggles.UiPreviewOn:SetValue(cfg().UI.ShowPreview) end)
-            end
-        end
-
         function win:SetVisible(v)
             win._visible = v and true or false
             visToken += 1
-            local tok = visToken
             local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
             setMenuBlur(win._visible)
             win:SyncMiniButton()
@@ -23601,48 +20746,17 @@ Library, SaveManager = (function()
                 win._keyHintLbl.Text = (kn == "" or kn == "None") and "" or ("[" .. kn .. "]")
             end
             if win._visible then
-                mainScale.Scale = curSc * 0.96
-                mainGlowScale.Scale = curSc * 0.96
+                mainScale.Scale = curSc
                 main.Visible = true
-                mainGlow.Visible = true
-                twS(mainScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
-                twS(mainGlowScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
-                if cfg().UI.ShowPreview ~= false then
-                    syncPreviewPos()
-                    previewScale.Scale = curSc * 0.96
-                    prevGlowScale.Scale = curSc * 0.96
-                    previewWin.Visible = true
-                    prevGlow.Visible = true
-                    twS(previewScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
-                    twS(prevGlowScale, 0.15, Enum.EasingStyle.Quart, { Scale = curSc })
-                else
-                    previewWin.Visible = false
-                    prevGlow.Visible = false
-                end
             else
+                clearActiveDrag()
+                if lib._cancelKeyListen then pcall(lib._cancelKeyListen) end
                 closeActivePopup()
                 hideTip()
-                tw(mainScale, 0.13, { Scale = curSc * 0.94 })
-                tw(mainGlowScale, 0.13, { Scale = curSc * 0.94 })
-                tw(previewScale, 0.13, { Scale = curSc * 0.94 })
-                tw(prevGlowScale, 0.13, { Scale = curSc * 0.94 })
-                task.delay(0.13, function()
-                    if visToken == tok and not win._visible then
-                        main.Visible = false
-                        mainGlow.Visible = false
-                        previewWin.Visible = false
-                        prevGlow.Visible = false
-                    end
-                end)
+                main.Visible = false
             end
         end
 
-        conn(prevBtn.MouseEnter, function()
-            if cfg().UI.ShowPreview == false then tw(prevBtn, 0.12, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0 }) end
-        end)
-        conn(prevBtn.MouseLeave, function()
-            tw(prevBtn, 0.12, { BackgroundColor3 = (cfg().UI.ShowPreview ~= false) and TH.AccentSoft or TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
-        end)
         conn(closeBtn.MouseEnter, function()
             tw(closeBtn, 0.12, { BackgroundColor3 = TH.IsDark and rgb(95, 28, 42) or rgb(253, 232, 235), BackgroundTransparency = 0, TextColor3 = rgb(245, 78, 98) })
             tw(closeBtnSt, 0.12, { Color = rgb(245, 78, 98) })
@@ -23651,15 +20765,11 @@ Library, SaveManager = (function()
             tw(closeBtn, 0.12, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha, TextColor3 = TH.SubText })
             tw(closeBtnSt, 0.12, { Color = TH.Border })
         end)
-        conn(prevBtn.MouseButton1Click, function()
-            playUiClick(1.06)
-            win:SetPreviewVisible(not (cfg().UI.ShowPreview ~= false))
-        end)
         conn(closeBtn.MouseButton1Click, function()
             playUiClick(0.92)
             win:SetVisible(false)
         end)
-        setMenuBlur(true)
+        setMenuBlur(win._visible)
 
         conn(UIS.InputBegan, function(inp, gp)
             if lib._unloaded or gp then return end
@@ -23687,45 +20797,15 @@ Library, SaveManager = (function()
             for _, t in ipairs(win._tabs) do
                 local on = (t == tabObj)
                 t.page.Visible = on
-                if on then
-                    t.bar.Size = UDim2.new(0, 2, 0, 2)
-                    t.bar.Visible = true
-                    twS(t.bar, 0.16, Enum.EasingStyle.Quart, { Size = UDim2.new(0, 2, 1, -8) })
-                    if t.iconScale then
-                        t.iconScale.Scale = 1.16
-                        twS(t.iconScale, 0.18, Enum.EasingStyle.Back, { Scale = 1 })
-                    end
-                    if t.leftCol then
-                        t.leftCol.Position = UDim2.fromOffset(0, 6)
-                        twS(t.leftCol, 0.14, Enum.EasingStyle.Quart, { Position = UDim2.fromOffset(0, 0) })
-                    end
-                    if t.rightCol then
-                        t.rightCol.Position = UDim2.new(0.5, 5, 0, 8)
-                        twS(t.rightCol, 0.16, Enum.EasingStyle.Quart, { Position = UDim2.new(0.5, 5, 0, 0) })
-                    end
-                else
-                    t.bar.Visible = false
-                    if t.iconScale then t.iconScale.Scale = 1 end
-                end
-                tw(t.btn, 0.12, {
-                    BackgroundColor3 = on and TH.AccentSoft or TH.SideBg,
-                    BackgroundTransparency = on and 0.12 or 1,
-                })
-                if t.btnStroke then
-                    t.btnStroke.Color = on and TH.Accent or TH.Border
-                    tw(t.btnStroke, 0.12, { Transparency = on and 0.35 or 1 })
-                end
-                tw(t.lbl, 0.12, { Position = UDim2.fromOffset(on and 34 or 30, 0) })
+                t.bar.Visible = on
+                t.btn.BackgroundColor3 = on and TH.AccentSoft or TH.SideBg
+                t.btn.BackgroundTransparency = on and 0.18 or 1
                 t.lbl.TextColor3 = on and TH.Text or TH.SubText
                 t.lbl.Font = on and F_BOLD or F_MED
-                if t.icon then
-                    t.icon.setColor(on and TH.Accent or TH.SubText)
-                end
+                if t.icon then t.icon.setColor(on and TH.Accent or TH.SubText) end
             end
             win._activeTab = tabObj
-            topTitle.TextTransparency = 0.45
             topTitle.Text = tabObj.name
-            tw(topTitle, 0.12, { TextTransparency = 0 })
         end
         tinsert(lib._accentRefs, {
             fn = function()
@@ -23734,7 +20814,6 @@ Library, SaveManager = (function()
                 end
                 if win._activeTab and win._activeTab.btn then
                     win._activeTab.btn.BackgroundColor3 = TH.AccentSoft
-                    if win._activeTab.btnStroke then win._activeTab.btnStroke.Color = TH.Accent end
                 end
             end,
         })
@@ -23743,10 +20822,6 @@ Library, SaveManager = (function()
                 local on = (t == win._activeTab)
                 t.btn.BackgroundColor3 = on and TH.AccentSoft or TH.SideBg
                 t.btn.BackgroundTransparency = on and 0.18 or 1
-                if t.btnStroke then
-                    t.btnStroke.Color = on and TH.Accent or TH.Border
-                    t.btnStroke.Transparency = on and 0.28 or 1
-                end
                 t.lbl.TextColor3 = on and TH.Text or TH.SubText
                 if t.icon then t.icon.setColor(on and TH.Accent or TH.SubText) end
             end
@@ -23777,24 +20852,94 @@ Library, SaveManager = (function()
                 ZIndex = 7,
             }, searchWrap), "TextColor3", "Muted")
             local searchPopup = nil
+            local searchRows = {}
+            local searchHits = {}
+            local searchSelIdx = 0
+
+            local function setSearchRowSel(idx)
+                searchSelIdx = idx
+                for i, r in ipairs(searchRows) do
+                    local on = (i == idx)
+                    r.btn.BackgroundTransparency = on and 0.12 or 1
+                    r.bar.Visible = on
+                end
+            end
+
             local function closeSearchPopup()
                 if searchPopup then pcall(function() searchPopup:Destroy() end) searchPopup = nil end
+                table.clear(searchRows)
+                table.clear(searchHits)
+                searchSelIdx = 0
                 lib._searchPopup = nil
+                _disp.searchKey = nil
             end
+
+            local function activateSearchItem(hItem)
+                if not hItem then return end
+                playUiClick(1.08)
+                selectTab(hItem.tabObj)
+                if hItem.expandGroup then pcall(hItem.expandGroup) end
+                local targetInst = (hItem.ctrl and hItem.ctrl.Parent) and hItem.ctrl or (hItem.cardStroke and hItem.cardStroke.Parent)
+                local pg = hItem.tabObj and hItem.tabObj.page
+                if targetInst and pg then
+                    task.defer(function()
+                        if targetInst.Parent and pg.Parent then
+                            local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+                            local ty = pg.CanvasPosition.Y + (targetInst.AbsolutePosition.Y - pg.AbsolutePosition.Y) / curSc - 14
+                            pg.CanvasPosition = v2(0, max(0, ty))
+                        end
+                    end)
+                end
+                if hItem.cardStroke then
+                    hItem.cardStroke.Color = TH.Accent
+                    task.delay(0.85, function()
+                        if hItem.cardStroke and hItem.cardStroke.Parent then
+                            hItem.cardStroke.Color = TH.Border
+                        end
+                    end)
+                end
+                if hItem.ctrl and hItem.ctrl.Parent then
+                    local hi = mk("UIStroke", {
+                        Color = TH.Accent,
+                        Thickness = 1.5,
+                        Transparency = 0.08,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                    }, hItem.ctrl)
+                    task.delay(0.85, function()
+                        if hi and hi.Parent then hi:Destroy() end
+                    end)
+                end
+                closeSearchPopup()
+                pcall(function() searchBox:ReleaseFocus() end)
+            end
+
+            local function rankSearch(item, q)
+                local tl = string.lower(item.text or "")
+                local pos = string.find(tl, q, 1, true)
+                if pos == 1 then return 0 end
+                if pos and (tl:sub(pos - 1, pos - 1):match("[%s%-%_/(]")) then return 1 end
+                if pos then return 2 end
+                if string.find(item.lower, q, 1, true) then return 3 end
+                return nil
+            end
+
             local function rebuildSearchPopup()
                 closeSearchPopup()
                 local raw = searchBox.Text or ""
                 searchClear.Visible = (#raw > 0)
                 local q = string.lower(raw:match("^%s*(.-)%s*$") or "")
                 if #q < 2 then return end
-                local hits = {}
+                local scored = {}
                 for _, item in ipairs(lib._searchItems) do
-                    if string.find(item.lower, q, 1, true) then
-                        hits[#hits + 1] = item
-                        if #hits >= 8 then break end
+                    local sc = rankSearch(item, q)
+                    if sc ~= nil then
+                        scored[#scored + 1] = { item = item, score = sc, len = #(item.text or "") }
                     end
                 end
-                if #hits == 0 then return end
+                table.sort(scored, function(a, b)
+                    if a.score ~= b.score then return a.score < b.score end
+                    return a.len < b.len
+                end)
                 local sp = searchWrap.AbsolutePosition
                 local ss = searchWrap.AbsoluteSize
                 local ovPos, ovSize = overlay.AbsolutePosition, overlay.AbsoluteSize
@@ -23803,47 +20948,71 @@ Library, SaveManager = (function()
                 local maxW = (ovSize.X > 100) and ovSize.X or cvp.X
                 local sx = clamp((sp.X - ovPos.X) - 70, 8, max(8, maxW - 268))
                 searchPopup = mk("Frame", {
-                    Position = UDim2.fromOffset(sx, (sp.Y - ovPos.Y) + ss.Y + 5),
+                    Position = UDim2.fromOffset(sx, (sp.Y - ovPos.Y) + ss.Y + 4),
                     Size = UDim2.fromOffset(260, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = TH.DropBg,
-                    BackgroundTransparency = 0.02,
+                    BackgroundTransparency = 0,
+                    Active = true,
                     ZIndex = 75,
                 }, overlay)
                 lib._searchPopup = searchPopup
                 corner(searchPopup, 4)
-                themedStroke(searchPopup, "BorderStrong", 1, 0.08)
+                themedStroke(searchPopup, "BorderStrong", 1, 0.06)
                 pad(searchPopup, 4, 4, 4, 4)
                 mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, searchPopup)
-                local sPopScale = mk("UIScale", { Scale = 0.96 }, searchPopup)
-                twS(sPopScale, 0.12, Enum.EasingStyle.Quart, { Scale = 1 })
-                for _, hItem in ipairs(hits) do
+
+                if #scored == 0 then
+                    mk("TextLabel", {
+                        Size = UDim2.new(1, 0, 0, 28),
+                        BackgroundTransparency = 1,
+                        Font = F_REG,
+                        TextSize = 11,
+                        TextColor3 = TH.Muted,
+                        Text = "Ничего не найдено",
+                        ZIndex = 76,
+                    }, searchPopup)
+                    _disp.searchKey = function(kc)
+                        if kc == Enum.KeyCode.Escape then
+                            closeSearchPopup()
+                            pcall(function() searchBox:ReleaseFocus() end)
+                            return true
+                        end
+                        return false
+                    end
+                    return
+                end
+
+                local limit = min(8, #scored)
+                for i = 1, limit do
+                    local hItem = scored[i].item
+                    searchHits[i] = hItem
                     local row = mk("TextButton", {
-                        Size = UDim2.new(1, 0, 0, 34),
+                        Size = UDim2.new(1, 0, 0, 32),
                         BackgroundColor3 = TH.CtrlHover,
                         BackgroundTransparency = 1,
                         Text = "",
                         AutoButtonColor = false,
+                        LayoutOrder = i,
                         ZIndex = 76,
                     }, searchPopup)
                     corner(row, 3)
-                    local rowBar = mk("Frame", {
+                    local bar = mk("Frame", {
                         Name = "NoPanelBg",
                         AnchorPoint = v2(0, 0.5),
                         Position = UDim2.new(0, 0, 0.5, 0),
-                        Size = UDim2.fromOffset(2, 20),
+                        Size = UDim2.fromOffset(2, 18),
                         BackgroundColor3 = TH.Accent,
-                        BackgroundTransparency = 1,
                         BorderSizePixel = 0,
+                        Visible = false,
                         ZIndex = 77,
                     }, row)
-                    corner(rowBar, 1)
-                    regAccent(rowBar, "BackgroundColor3", "solid")
+                    regAccent(bar, "BackgroundColor3", "solid")
                     mk("TextLabel", {
                         Position = UDim2.fromOffset(8, 2),
-                        Size = UDim2.new(1, -16, 0, 16),
+                        Size = UDim2.new(1, -16, 0, 15),
                         BackgroundTransparency = 1,
-                        Font = F_BOLD,
+                        Font = F_MED,
                         TextSize = 12,
                         TextColor3 = TH.Text,
                         TextXAlignment = Enum.TextXAlignment.Left,
@@ -23852,86 +21021,72 @@ Library, SaveManager = (function()
                         ZIndex = 77,
                     }, row)
                     mk("TextLabel", {
-                        Position = UDim2.fromOffset(8, 18),
-                        Size = UDim2.new(1, -16, 0, 13),
+                        Position = UDim2.fromOffset(8, 17),
+                        Size = UDim2.new(1, -16, 0, 12),
                         BackgroundTransparency = 1,
                         Font = F_REG,
-                        TextSize = 11,
-                        TextColor3 = TH.SubText,
+                        TextSize = 10,
+                        TextColor3 = TH.Muted,
                         TextXAlignment = Enum.TextXAlignment.Left,
                         TextTruncate = Enum.TextTruncate.AtEnd,
                         Text = hItem.tab .. " · " .. hItem.group,
                         ZIndex = 77,
                     }, row)
+                    searchRows[i] = { btn = row, bar = bar }
                     conn(row.MouseEnter, function()
-                        tw(row, 0.08, { BackgroundTransparency = 0.20 })
-                        tw(rowBar, 0.08, { BackgroundTransparency = 0 })
-                    end)
-                    conn(row.MouseLeave, function()
-                        tw(row, 0.08, { BackgroundTransparency = 1 })
-                        tw(rowBar, 0.08, { BackgroundTransparency = 1 })
+                        setSearchRowSel(i)
                     end)
                     conn(row.MouseButton1Down, function()
-                        playUiClick(1.08)
-                        selectTab(hItem.tabObj)
-                        if hItem.expandGroup then pcall(hItem.expandGroup) end
-                        local targetInst = (hItem.ctrl and hItem.ctrl.Parent) and hItem.ctrl or (hItem.cardStroke and hItem.cardStroke.Parent)
-                        local pg = hItem.tabObj and hItem.tabObj.page
-                        if targetInst and pg then
-                            task.defer(function()
-                                if targetInst.Parent and pg.Parent then
-                                    local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-                                    local ty = pg.CanvasPosition.Y + (targetInst.AbsolutePosition.Y - pg.AbsolutePosition.Y) / curSc - 14
-                                    pg.CanvasPosition = v2(0, max(0, ty))
-                                end
-                            end)
-                        end
-                        if hItem.cardStroke then
-                            hItem.cardStroke.Color = TH.Accent
-                            task.delay(0.95, function()
-                                if hItem.cardStroke and hItem.cardStroke.Parent then
-                                    tw(hItem.cardStroke, 0.30, { Color = TH.Border })
-                                end
-                            end)
-                        end
-                        if hItem.ctrl and hItem.ctrl.Parent then
-                            local hi = mk("UIStroke", {
-                                Color = TH.Accent,
-                                Thickness = 1.6,
-                                Transparency = 0.05,
-                                ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                            }, hItem.ctrl)
-                            task.delay(0.85, function()
-                                if hi and hi.Parent then
-                                    tw(hi, 0.25, { Transparency = 1 })
-                                    task.delay(0.26, function()
-                                        if hi and hi.Parent then hi:Destroy() end
-                                    end)
-                                end
-                            end)
-                        end
-                        closeSearchPopup()
+                        activateSearchItem(hItem)
                     end)
                 end
+                setSearchRowSel(1)
+                _disp.searchKey = function(kc)
+                    if not (searchPopup and searchPopup.Parent) then return false end
+                    if kc == Enum.KeyCode.Down then
+                        setSearchRowSel((searchSelIdx % #searchHits) + 1)
+                        return true
+                    elseif kc == Enum.KeyCode.Up then
+                        setSearchRowSel(((searchSelIdx - 2) % #searchHits) + 1)
+                        return true
+                    elseif kc == Enum.KeyCode.Escape then
+                        closeSearchPopup()
+                        pcall(function() searchBox:ReleaseFocus() end)
+                        return true
+                    elseif kc == Enum.KeyCode.Return or kc == Enum.KeyCode.KeypadEnter then
+                        if searchHits[searchSelIdx] then
+                            activateSearchItem(searchHits[searchSelIdx])
+                            return true
+                        end
+                    end
+                    return false
+                end
             end
-            conn(searchClear.MouseEnter, function() tw(searchClear, 0.08, { TextColor3 = TH.Accent }) end)
-            conn(searchClear.MouseLeave, function() tw(searchClear, 0.08, { TextColor3 = TH.Muted }) end)
+
+            conn(searchClear.MouseEnter, function() searchClear.TextColor3 = TH.Accent end)
+            conn(searchClear.MouseLeave, function() searchClear.TextColor3 = TH.Muted end)
             conn(searchClear.MouseButton1Down, function()
                 playUiClick(0.96)
                 searchBox.Text = ""
                 closeSearchPopup()
             end)
             conn(searchBox.Focused, function()
-                tw(searchGlyph, 0.12, { TextColor3 = TH.Accent })
-                tw(searchStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 })
-                twS(searchWrap, 0.14, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(186, 26) })
+                searchGlyph.TextColor3 = TH.Accent
+                searchStroke.Color = TH.Accent
+                searchStroke.Transparency = 0
+                tw(searchWrap, 0.09, { Size = UDim2.fromOffset(186, 26) })
                 rebuildSearchPopup()
             end)
-            conn(searchBox.FocusLost, function()
-                tw(searchGlyph, 0.12, { TextColor3 = TH.Muted })
-                tw(searchStroke, 0.12, { Color = TH.BorderStrong, Transparency = 0.15 })
-                tw(searchWrap, 0.14, { Size = UDim2.fromOffset(154, 26) })
-                task.delay(0.16, function()
+            conn(searchBox.FocusLost, function(enterPressed)
+                searchGlyph.TextColor3 = TH.Muted
+                searchStroke.Color = TH.Border
+                searchStroke.Transparency = 0.08
+                tw(searchWrap, 0.09, { Size = UDim2.fromOffset(154, 26) })
+                if enterPressed and searchHits[searchSelIdx] then
+                    activateSearchItem(searchHits[searchSelIdx])
+                    return
+                end
+                task.delay(0.14, function()
                     if not searchBox:IsFocused() then closeSearchPopup() end
                 end)
             end)
@@ -24215,7 +21370,7 @@ Library, SaveManager = (function()
                 end)
             end
 
-            local cDrag, cMoved, cStart, cPosStart = false, false, nil, nil
+            local cDrag = false
             conn(mascotAnchor.MouseEnter, function()
                 chibiAnim.hovered = true
                 if not cDrag then twS(mascotScale, 0.16, Enum.EasingStyle.Back, { Scale = 1.06 }) end
@@ -24226,50 +21381,51 @@ Library, SaveManager = (function()
             end)
             conn(mascotAnchor.InputBegan, function(inp)
                 if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    cDrag, cMoved = true, false
-                    cStart = inp.Position
-                    cPosStart = mascotAnchor.Position
+                    cDrag = true
+                    local cMoved = false
+                    local cStart = inp.Position
+                    local cPosStart = mascotAnchor.Position
+                    setActiveDrag({
+                        tag = "chibi",
+                        onMove = function(mInp)
+                            if mInp.UserInputType == Enum.UserInputType.MouseMovement or mInp.UserInputType == Enum.UserInputType.Touch then
+                                local d = mInp.Position - cStart
+                                if d.Magnitude > 9 then cMoved = true end
+                                if cMoved then
+                                    local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
+                                    local mw = max(240, main.AbsoluteSize.X / curSc)
+                                    local mh = max(200, main.AbsoluteSize.Y / curSc)
+                                    local aw = (chibiAnim.sz or 84) + 14
+                                    mascotAnchor.Position = UDim2.new(
+                                        0, clamp(cPosStart.X.Offset + d.X / curSc, 4, max(4, mw - aw - 4)),
+                                        0, clamp(cPosStart.Y.Offset + d.Y / curSc, 4, max(4, mh - aw - 4))
+                                    )
+                                end
+                            end
+                        end,
+                        onEnd = function()
+                            cDrag = false
+                            if not cMoved then
+                                playUiClick(1.22)
+                                hopUntil = clock() + 0.44
+                                mascotScale.Scale = 0.88
+                                twS(mascotScale, 0.18, Enum.EasingStyle.Back, { Scale = chibiAnim.hovered and 1.06 or 1.04 })
+                                task.delay(0.18, function()
+                                    if mascotScale and mascotScale.Parent and not cDrag then
+                                        tw(mascotScale, 0.14, { Scale = chibiAnim.hovered and 1.06 or 1 })
+                                    end
+                                end)
+                                sayEris()
+                            end
+                        end,
+                        onCancel = function()
+                            cDrag = false
+                        end,
+                    })
                 elseif inp.UserInputType == Enum.UserInputType.MouseButton2 then
                     playUiClick(1.22)
                     hopUntil = clock() + 0.42
                     sayEris()
-                    if UiBg and UiBg.nextChibi then pcall(UiBg.nextChibi) end
-                end
-            end)
-            conn(UIS.InputChanged, function(inp)
-                if cDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-                    local d = inp.Position - cStart
-                    if d.Magnitude > 9 then cMoved = true end
-                    if cMoved then
-                        local curSc = clamp(tonumber(cfg().UI.UiScale) or 1.0, 0.80, 1.30)
-                        local mw = max(240, main.AbsoluteSize.X / curSc)
-                        local mh = max(200, main.AbsoluteSize.Y / curSc)
-                        local aw = (chibiAnim.sz or 84) + 14
-                        mascotAnchor.Position = UDim2.new(
-                            0, clamp(cPosStart.X.Offset + d.X / curSc, 4, max(4, mw - aw - 4)),
-                            0, clamp(cPosStart.Y.Offset + d.Y / curSc, 4, max(4, mh - aw - 4))
-                        )
-                    end
-                end
-            end)
-            conn(UIS.InputEnded, function(inp)
-                if cDrag and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
-                    cDrag = false
-                    if not cMoved then
-                        playUiClick(1.22)
-                        hopUntil = clock() + 0.44
-                        mascotScale.Scale = 0.88
-                        twS(mascotScale, 0.18, Enum.EasingStyle.Back, { Scale = chibiAnim.hovered and 1.06 or 1.04 })
-                        task.delay(0.18, function()
-                            if mascotScale and mascotScale.Parent and not cDrag then
-                                tw(mascotScale, 0.14, { Scale = chibiAnim.hovered and 1.06 or 1 })
-                            end
-                        end)
-                        sayEris()
-                        local rawId = string.lower((cfg().UI.ChibiId or ""):match("^%s*(.-)%s*$") or "")
-                        local isPool = (rawId == "" or rawId == "chibi" or rawId == "чиби" or rawId:match("^eris:") ~= nil)
-                        if isPool and UiBg and UiBg.nextChibi then pcall(UiBg.nextChibi) end
-                    end
                 end
             end)
 
@@ -24384,17 +21540,25 @@ Library, SaveManager = (function()
             function win:SetChibiVisible(v)
                 local on = v and true or false
                 mascotAnchor.Visible = on
-                if not on then cDrag = false end
+                if not on then clearActiveDrag("chibi") end
                 brandUi.sync(on, chibiAnim.sz or 84)
             end
 
+            local fxAcc = 0
             conn(RunService.RenderStepped, function(dt)
-                if win._visible then
-                    local tUi = clock()
-                    if mainTopGrad then mainTopGrad.Offset = v2(sin(tUi * 1.1) * 0.35, 0) end
-                    if prevTopGrad then prevTopGrad.Offset = v2(sin(tUi * 1.1 + 1.2) * 0.35, 0) end
-                    -- Animated GIF frame stepper & gentle float for Chibi Eris (only when enabled)
-                    if mascotAnchor.Visible then
+                if not win._visible then
+                    if plexusLayer.Visible then plexusLayer.Visible = false end
+                    return
+                end
+                local fxOn = (cfg().UI.Plexus ~= false)
+                if plexusLayer.Visible ~= fxOn then plexusLayer.Visible = fxOn end
+                if not mascotAnchor.Visible and not fxOn then return end
+                fxAcc += min(dt or 0.016, 0.1)
+                if fxAcc < 0.033 then return end
+                dt = fxAcc
+                fxAcc = 0
+                local tUi = clock()
+                if mascotAnchor.Visible then
                         local spinSpd = chibiAnim.loading and -180 or (chibiAnim.hovered and -96 or -58)
                         mascotRingGrad.Rotation = (tUi * spinSpd) % 360
                         mascotAura.BackgroundTransparency = chibiAnim.loading and (0.64 + sin(tUi * 8) * 0.14)
@@ -24452,11 +21616,8 @@ Library, SaveManager = (function()
                             sp.TextTransparency = 0.14 + (sin(tUi * 4.5 + sIdx * 1.4) + 1) * 0.32
                             sp.TextColor3 = (sIdx % 2 == 0) and rgb(255, 205, 130) or TH.Accent
                         end
-                    end
                 end
 
-                local fxOn = win._visible and (cfg().UI.Plexus ~= false)
-                if plexusLayer.Visible ~= fxOn then plexusLayer.Visible = fxOn end
                 if not fxOn then return end
                 local fxMode = cfg().UI.BgFxMode or "Смешанный"
                 local showPlex = (fxMode == "Сетка (Plexus)" or fxMode == "Смешанный")
@@ -24537,1744 +21698,6 @@ Library, SaveManager = (function()
             end)
         end
 
-        -- Live Interactive 3D Skin & ESP Preview Panel
-        do
-            local pHead = regTheme(mk("Frame", {
-                Name = "PanelBg",
-                Size = UDim2.new(1, 0, 0, 46),
-                BackgroundColor3 = TH.TopBg,
-                BackgroundTransparency = 0,
-                ZIndex = 4,
-            }, previewWin), "BackgroundColor3", "TopBg")
-            regTheme(mk("Frame", {
-                Position = UDim2.new(0, 0, 1, -1),
-                Size = UDim2.new(1, 0, 0, 1),
-                BackgroundColor3 = TH.Border,
-                BackgroundTransparency = 0.15,
-                BorderSizePixel = 0,
-                ZIndex = 5,
-            }, pHead), "BackgroundColor3", "Border")
-            regTheme(mk("TextLabel", {
-                Position = UDim2.fromOffset(12, 0),
-                Size = UDim2.new(1, -116, 1, 0),
-                BackgroundTransparency = 1,
-                Font = F_BOLD,
-                TextSize = 14,
-                TextColor3 = TH.Text,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                Text = "3D Превью",
-                ZIndex = 5,
-            }, pHead), "TextColor3", "Text")
-
-            local autoSpin = true
-            local pRefresh = regTheme(regTheme(regTheme(mk("TextButton", {
-                AnchorPoint = v2(1, 0.5),
-                Position = UDim2.new(1, -82, 0.5, 0),
-                Size = UDim2.fromOffset(22, 22),
-                BackgroundColor3 = TH.CtrlBg,
-                BackgroundTransparency = TH.CtrlAlpha,
-                Font = F_BOLD,
-                TextSize = 12,
-                TextColor3 = TH.SubText,
-                Text = "↻",
-                AutoButtonColor = false,
-                ZIndex = 5,
-            }, pHead), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "SubText")
-            corner(pRefresh, 4)
-            themedStroke(pRefresh, "Border", 1, 0.08)
-            bindTooltip(pRefresh, "Обновить 3D модель скина")
-
-            local pOrbit = mk("TextButton", {
-                AnchorPoint = v2(1, 0.5),
-                Position = UDim2.new(1, -56, 0.5, 0),
-                Size = UDim2.fromOffset(22, 22),
-                BackgroundColor3 = TH.AccentSoft,
-                BackgroundTransparency = TH.CtrlAlpha,
-                Font = F_BOLD,
-                TextSize = 12,
-                TextColor3 = TH.Accent,
-                Text = "⟳",
-                AutoButtonColor = false,
-                ZIndex = 5,
-            }, pHead)
-            corner(pOrbit, 4)
-            local pOrbitSt = stroke(pOrbit, TH.Accent, 1, 0.15)
-            tinsert(lib._accentRefs, {
-                fn = function()
-                    if pOrbit and pOrbit.Parent then
-                        pOrbit.BackgroundColor3 = autoSpin and TH.AccentSoft or TH.CtrlBg
-                        pOrbit.BackgroundTransparency = TH.CtrlAlpha
-                        pOrbit.TextColor3 = autoSpin and TH.Accent or TH.SubText
-                        pOrbitSt.Color = autoSpin and TH.Accent or TH.Border
-                        pOrbitSt.Transparency = autoSpin and 0.15 or 0.08
-                    end
-                end,
-            })
-            bindTooltip(pOrbit, "Автовращение 3D модели")
-
-            local pToggle = mk("TextButton", {
-                AnchorPoint = v2(1, 0.5),
-                Position = UDim2.new(1, -10, 0.5, 0),
-                Size = UDim2.fromOffset(42, 22),
-                BackgroundColor3 = TH.CtrlBg,
-                BackgroundTransparency = TH.CtrlAlpha,
-                Font = F_BOLD,
-                TextSize = 11,
-                TextColor3 = TH.SubText,
-                Text = "ВХ",
-                AutoButtonColor = false,
-                ZIndex = 5,
-            }, pHead)
-            corner(pToggle, 4)
-            local pToggleSt = stroke(pToggle, TH.Border, 1, 0.08)
-            conn(pToggle.MouseButton1Click, function()
-                cfg().ESP.Enabled = not cfg().ESP.Enabled
-                if lib.Toggles and lib.Toggles.EspOn then
-                    pcall(function() lib.Toggles.EspOn:SetValue(cfg().ESP.Enabled) end)
-                end
-            end)
-
-            local stage = regTheme(mk("Frame", {
-                Name = "NoPanelBg",
-                Position = UDim2.fromOffset(10, 56),
-                Size = UDim2.new(1, -20, 1, -92),
-                BackgroundColor3 = TH.StageMid,
-                BackgroundTransparency = 0,
-                Active = true,
-                ClipsDescendants = true,
-                ZIndex = 4,
-            }, previewWin), "BackgroundColor3", "StageMid")
-            corner(stage, 4)
-            themedStroke(stage, "Border", 1, 0.08)
-            local stageGrad = mk("UIGradient", {
-                Rotation = 90,
-                Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, TH.StageTop),
-                    ColorSequenceKeypoint.new(0.65, TH.StageMid),
-                    ColorSequenceKeypoint.new(1, TH.StageBot),
-                }),
-            }, stage)
-
-            -- Subtle studio backdrop glow behind character
-            local stageAuraGlow = mk("Frame", {
-                Name = "NoPanelBg",
-                AnchorPoint = v2(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.48),
-                Size = UDim2.fromOffset(170, 170),
-                BackgroundColor3 = TH.AccentSoft,
-                BackgroundTransparency = 0.78,
-                BorderSizePixel = 0,
-                ZIndex = 4,
-            }, stage)
-            corner(stageAuraGlow, 99)
-            regAccent(stageAuraGlow, "BackgroundColor3", "soft")
-
-            local vpFrame = regTheme(mk("ViewportFrame", {
-                Name = "NoPanelBg",
-                Size = UDim2.fromScale(1, 1),
-                BackgroundTransparency = 1,
-                Ambient = TH.StageAmb,
-                LightColor = rgb(255, 250, 244),
-                LightDirection = v3(0.55, -0.72, 0.72),
-                ZIndex = 5,
-            }, stage), "Ambient", "StageAmb")
-            regThemeFn(function()
-                if stageGrad and stageGrad.Parent then
-                    stageGrad.Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, TH.StageTop),
-                        ColorSequenceKeypoint.new(0.65, TH.StageMid),
-                        ColorSequenceKeypoint.new(1, TH.StageBot),
-                    })
-                end
-            end)
-            local vpWorld = mk("WorldModel", {}, vpFrame)
-            local vpCam = mk("Camera", { FieldOfView = 35 }, vpFrame)
-            vpFrame.CurrentCamera = vpCam
-
-            -- Two-layer studio pedestal under avatar feet
-            local stageDisc = regTheme(mk("Part", {
-                Shape = Enum.PartType.Cylinder,
-                Size = v3(0.06, 3.8, 3.8),
-                CFrame = cfNew(0, -0.04, 0) * cfAng(0, 0, math.rad(90)),
-                Anchored = true,
-                CanCollide = false,
-                Material = Enum.Material.SmoothPlastic,
-                Color = TH.StageAmb,
-                Transparency = 0.35,
-            }, vpWorld), "Color", "StageAmb")
-            local stageRingParts = {}
-            for i = 1, 16 do
-                local rp = mk("Part", {
-                    Size = v3(0.42, 0.03, 0.06),
-                    Anchored = true,
-                    CanCollide = false,
-                    Material = Enum.Material.Neon,
-                    Color = TH.Accent,
-                    Transparency = 0.25,
-                }, vpWorld)
-                regAccent(rp, "Color", "solid")
-                stageRingParts[i] = rp
-            end
-
-            local fxFolder = mk("Folder", { Name = "Preview3DFx" }, vpWorld)
-            local ov2d = mk("Frame", {
-                Name = "NoPanelBg",
-                Size = UDim2.fromScale(1, 1),
-                BackgroundTransparency = 1,
-                ZIndex = 8,
-            }, stage)
-
-            local pvFooter = regTheme(mk("TextLabel", {
-                Position = UDim2.new(0, 10, 1, -30),
-                Size = UDim2.new(1, -20, 0, 22),
-                BackgroundTransparency = 1,
-                Font = F_MONO,
-                TextSize = 11,
-                TextColor3 = TH.SubText,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextTruncate = Enum.TextTruncate.AtEnd,
-                Text = "ЛКМ: вращать · Колесо: зум",
-                ZIndex = 5,
-            }, previewWin), "TextColor3", "SubText")
-
-            -- 3D Character Clone & Rig State
-            local rigModel, rigParts, rigHead = nil, {}, nil
-            local rigCenterY, rigBaseDist = 2.6, 7.6
-            local rigBMin, rigBMax = v3(-1.5, 0, -0.8), v3(1.5, 5.2, 0.8)
-            local rigJoints = {}
-            local rigEdges = {}
-            local chamsApplied = false
-            local buildToken = 0
-
-            local CORE_BODY = {
-                Head = true, Torso = true, UpperTorso = true, LowerTorso = true, HumanoidRootPart = true,
-                ["Left Arm"] = true, ["Right Arm"] = true, ["Left Leg"] = true, ["Right Leg"] = true,
-                LeftUpperArm = true, LeftLowerArm = true, LeftHand = true,
-                RightUpperArm = true, RightLowerArm = true, RightHand = true,
-                LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true,
-                RightUpperLeg = true, RightLowerLeg = true, RightFoot = true,
-            }
-
-            local R15_EDGES = {
-                { "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
-                { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" },
-                { "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" },
-                { "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" },
-                { "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" },
-            }
-            local R6_EDGES = {
-                { "Head", "Torso" },
-                { "Torso", "Left Arm" }, { "Torso", "Right Arm" },
-                { "Torso", "Left Leg" }, { "Torso", "Right Leg" },
-            }
-
-            local function makeFallbackR15()
-                local m = Instance.new("Model")
-                m.Name = "PreviewRig"
-                local skin = rgb(238, 241, 247)
-                local limb = rgb(222, 227, 238)
-                local function bp(name, sz, pos, col, isHead)
-                    local p = Instance.new("Part")
-                    p.Name = name
-                    p.Size = sz
-                    p.CFrame = cfNew(pos)
-                    p.Color = col
-                    p.Material = Enum.Material.SmoothPlastic
-                    p.TopSurface = Enum.SurfaceType.Smooth
-                    p.BottomSurface = Enum.SurfaceType.Smooth
-                    p.Anchored = true
-                    p.CanCollide = false
-                    if isHead then
-                        local sm = Instance.new("SpecialMesh", p)
-                        sm.MeshType = Enum.MeshType.Head
-                        sm.Scale = v3(1.25, 1.25, 1.25)
-                    end
-                    p.Parent = m
-                    return p
-                end
-                bp("HumanoidRootPart", v3(2, 2, 1), v3(0, 3, 0), skin).Transparency = 1
-                bp("LowerTorso", v3(1.9, 0.7, 1.0), v3(0, 2.35, 0), limb)
-                bp("UpperTorso", v3(2.0, 1.4, 1.05), v3(0, 3.4, 0), skin)
-                bp("Head", v3(1.15, 1.15, 1.15), v3(0, 4.7, 0), skin, true)
-                bp("LeftUpperArm", v3(0.75, 1.0, 0.75), v3(-1.45, 3.55, 0), skin)
-                bp("LeftLowerArm", v3(0.7, 1.0, 0.7), v3(-1.45, 2.55, 0), limb)
-                bp("RightUpperArm", v3(0.75, 1.0, 0.75), v3(1.45, 3.55, 0), skin)
-                bp("RightLowerArm", v3(0.7, 1.0, 0.7), v3(1.45, 2.55, 0), limb)
-                bp("LeftUpperLeg", v3(0.85, 1.0, 0.85), v3(-0.5, 1.5, 0), limb)
-                bp("LeftLowerLeg", v3(0.8, 1.0, 0.8), v3(-0.5, 0.5, 0), skin)
-                bp("RightUpperLeg", v3(0.85, 1.0, 0.85), v3(0.5, 1.5, 0), limb)
-                bp("RightLowerLeg", v3(0.8, 1.0, 0.8), v3(0.5, 0.5, 0), skin)
-                return m
-            end
-
-            local function sanitizeAndMountClone(mdl)
-                if not mdl then return end
-                if rigModel then pcall(function() rigModel:Destroy() end) rigModel = nil end
-                table.clear(rigParts)
-                table.clear(rigJoints)
-                rigEdges = {}
-                rigHead = nil
-                chamsApplied = false
-
-                local partGroup = {}
-                for _, d in ipairs(mdl:GetDescendants()) do
-                    if d:IsA("Weld") or d:IsA("Motor6D") or d:IsA("WeldConstraint") then
-                        local p0, p1 = d.Part0, d.Part1
-                        if p0 and p1 then
-                            if p0.Name == "Head" then partGroup[p1] = "head"
-                            elseif p1.Name == "Head" then partGroup[p0] = "head"
-                            elseif p0.Name == "UpperTorso" or p0.Name == "Torso" then partGroup[p1] = "upper"
-                            elseif p1.Name == "UpperTorso" or p1.Name == "Torso" then partGroup[p0] = "upper"
-                            end
-                        end
-                    end
-                end
-
-                for _, d in ipairs(mdl:GetDescendants()) do
-                    if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("BillboardGui") or d:IsA("ScreenGui")
-                        or d:IsA("SurfaceGui") or d:IsA("ForceField") or d:IsA("Highlight")
-                        or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
-                        or d:IsA("Light") or d:IsA("Animator") or string.sub(d.Name, 1, 7) == "Glupost" then
-                        pcall(function() d:Destroy() end)
-                    elseif d:IsA("Humanoid") then
-                        pcall(function()
-                            d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-                            d.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-                            d.PlatformStand = true
-                        end)
-                    end
-                end
-
-                local root = mdl:FindFirstChild("HumanoidRootPart") or mdl:FindFirstChild("UpperTorso") or mdl:FindFirstChild("Torso") or mdl:FindFirstChildWhichIsA("BasePart")
-                if not root then
-                    pcall(function() mdl:Destroy() end)
-                    return
-                end
-                local rootPos = root.CFrame.Position
-                local invRot = (root.CFrame - rootPos):Inverse()
-                local minX, minY, minZ = 1e6, 1e6, 1e6
-                local maxX, maxY, maxZ = -1e6, -1e6, -1e6
-                local cMinX, cMinY, cMinZ = 1e6, 1e6, 1e6
-                local cMaxX, cMaxY, cMaxZ = -1e6, -1e6, -1e6
-                local hasCore = false
-
-                local allParts = {}
-                for _, d in ipairs(mdl:GetDescendants()) do
-                    if d:IsA("BasePart") then
-                        d.Anchored = true
-                        d.CanCollide = false
-                        d.CanTouch = false
-                        d.CanQuery = false
-                        d.CFrame = invRot * (d.CFrame - rootPos)
-                        allParts[#allParts + 1] = d
-                        local p, hs = d.Position, d.Size * 0.5
-                        minX = min(minX, p.X - hs.X); maxX = max(maxX, p.X + hs.X)
-                        minY = min(minY, p.Y - hs.Y); maxY = max(maxY, p.Y + hs.Y)
-                        minZ = min(minZ, p.Z - hs.Z); maxZ = max(maxZ, p.Z + hs.Z)
-                        if CORE_BODY[d.Name] and d.Name ~= "HumanoidRootPart" then
-                            hasCore = true
-                            cMinX = min(cMinX, p.X - hs.X); cMaxX = max(cMaxX, p.X + hs.X)
-                            cMinY = min(cMinY, p.Y - hs.Y); cMaxY = max(cMaxY, p.Y + hs.Y)
-                            cMinZ = min(cMinZ, p.Z - hs.Z); cMaxZ = max(cMaxZ, p.Z + hs.Z)
-                        end
-                    end
-                end
-
-                if #allParts == 0 then
-                    pcall(function() mdl:Destroy() end)
-                    return
-                end
-
-                local shiftY = -minY
-                for _, d in ipairs(allParts) do
-                    d.CFrame = d.CFrame + v3(0, shiftY, 0)
-                    local grp = partGroup[d]
-                    if not grp then
-                        if d.Name == "Head" then
-                            grp = "head"
-                        elseif d.Name == "UpperTorso" or d.Name == "Torso" or d.Name == "LeftUpperArm" or d.Name == "LeftLowerArm" or d.Name == "LeftHand"
-                            or d.Name == "RightUpperArm" or d.Name == "RightLowerArm" or d.Name == "RightHand" or d.Name == "Left Arm" or d.Name == "Right Arm" then
-                            grp = "upper"
-                        elseif d:FindFirstAncestorWhichIsA("Accessory") then
-                            grp = (d.Position.Y > (minY + shiftY + (maxY - minY) * 0.72)) and "head" or "upper"
-                        else
-                            grp = "lower"
-                        end
-                    end
-                    rigParts[#rigParts + 1] = {
-                        part = d, col = d.Color, mat = d.Material, tr = d.Transparency, refl = d.Reflectance,
-                        baseCF = d.CFrame, group = grp,
-                    }
-                    if d.Name == "Head" then rigHead = d end
-                    if CORE_BODY[d.Name] and d.Name ~= "HumanoidRootPart" then
-                        rigJoints[d.Name] = d
-                    end
-                end
-
-                if hasCore then
-                    rigBMin = v3(cMinX, cMinY + shiftY, cMinZ)
-                    rigBMax = v3(cMaxX, cMaxY + shiftY, cMaxZ)
-                else
-                    rigBMin = v3(minX, minY + shiftY, minZ)
-                    rigBMax = v3(maxX, maxY + shiftY, maxZ)
-                end
-
-                local fullH = max(3.5, (maxY - minY))
-                local fullW = max(2.2, (maxX - minX))
-                rigCenterY = (rigBMin.Y + rigBMax.Y) * 0.52
-                rigBaseDist = clamp(max(fullH * 1.46, fullW * 1.85), 5.8, 12.5)
-                rigEdges = rigJoints.UpperTorso and R15_EDGES or R6_EDGES
-                mdl.Parent = vpWorld
-                rigModel = mdl
-            end
-
-            local function clonePlayerRig()
-                buildToken += 1
-                local tok = buildToken
-                local char = LP and LP.Character
-                if char then
-                    local oldArch = char.Archivable
-                    pcall(function() char.Archivable = true end)
-                    local okC, cl = pcall(char.Clone, char)
-                    pcall(function() char.Archivable = oldArch end)
-                    if okC and cl and cl:FindFirstChildWhichIsA("BasePart") then
-                        sanitizeAndMountClone(cl)
-                        return
-                    elseif cl then
-                        pcall(function() cl:Destroy() end)
-                    end
-                end
-                sanitizeAndMountClone(makeFallbackR15())
-                if LP and LP.UserId and LP.UserId > 0 then
-                    task.spawn(function()
-                        local okU, uMdl = pcall(Players.CreateHumanoidModelFromUserId, Players, LP.UserId)
-                        if lib._unloaded or buildToken ~= tok then
-                            if okU and uMdl then pcall(function() uMdl:Destroy() end) end
-                            return
-                        end
-                        if okU and uMdl then
-                            sanitizeAndMountClone(uMdl)
-                        end
-                    end)
-                end
-            end
-
-            clonePlayerRig()
-            if LP then
-                conn(LP.CharacterAdded, function()
-                    task.delay(1.1, function()
-                        if not lib._unloaded then clonePlayerRig() end
-                    end)
-                end)
-            end
-            conn(pRefresh.MouseButton1Click, function()
-                clonePlayerRig()
-            end)
-
-            -- 3D Camera Orbit & Zoom Interaction with smooth inertia + touch support
-            local yaw, pitch, zoomMult = 0.34, 0.08, 1.0
-            local targetYaw, targetPitch, targetZoom = 0.34, 0.08, 1.0
-            local orbitDragging, lastMX, lastMY = false, 0, 0
-            conn(pOrbit.MouseButton1Click, function()
-                autoSpin = not autoSpin
-                pOrbit.BackgroundColor3 = autoSpin and TH.AccentSoft or TH.CtrlBg
-                pOrbit.BackgroundTransparency = TH.CtrlAlpha
-                pOrbit.TextColor3 = autoSpin and TH.Accent or TH.SubText
-                pOrbitSt.Color = autoSpin and TH.Accent or TH.Border
-                pOrbitSt.Transparency = autoSpin and 0.18 or 0.12
-            end)
-            conn(stage.InputBegan, function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    orbitDragging = true
-                    lastMX, lastMY = inp.Position.X, inp.Position.Y
-                end
-            end)
-            conn(stage.InputChanged, function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseWheel then
-                    targetZoom = clamp(targetZoom - inp.Position.Z * 0.09, 0.56, 1.75)
-                end
-            end)
-            conn(UIS.InputChanged, function(inp)
-                if orbitDragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-                    local dx, dy = inp.Position.X - lastMX, inp.Position.Y - lastMY
-                    lastMX, lastMY = inp.Position.X, inp.Position.Y
-                    targetYaw -= dx * 0.013
-                    targetPitch = clamp(targetPitch + dy * 0.009, -0.45, 0.62)
-                end
-            end)
-            conn(UIS.InputEnded, function(inp)
-                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                    orbitDragging = false
-                end
-            end)
-
-            -- Reusable 3D SelfFX Preview Parts inside WorldModel
-            local fxHatParts, fxAuraParts, fxWingParts, fxTrailParts, fxSatParts = {}, {}, {}, {}, {}
-            local fxWingMeta, fxSatMeta = {}, {}
-            local fxBuiltMode = { hat = "", aura = "", wing = "", trail = "", sat = "" }
-
-            local function clearArr(arr)
-                for i = #arr, 1, -1 do
-                    pcall(function() arr[i]:Destroy() end)
-                    arr[i] = nil
-                end
-            end
-            local function mkFxPart(sz, col, mat, shape)
-                local p = Instance.new("Part")
-                p.Size = sz
-                p.Color = col or WHITE
-                p.Material = mat or Enum.Material.Neon
-                if shape == "wedge" then
-                    p.Shape = Enum.PartType.Wedge
-                elseif shape == "sphere" then
-                    p.Shape = Enum.PartType.Block
-                    local sm = Instance.new("SpecialMesh")
-                    sm.MeshType = Enum.MeshType.Sphere
-                    sm.Parent = p
-                else
-                    p.Shape = shape or Enum.PartType.Block
-                end
-                p.Anchored = true
-                p.CanCollide = false
-                p.TopSurface = Enum.SurfaceType.Smooth
-                p.BottomSurface = Enum.SurfaceType.Smooth
-                p.Parent = fxFolder
-                return p
-            end
-
-            -- 2D ESP Overlay Elements inside ov2d
-            local pvFill = mk("Frame", { Name = "NoPanelBg", BorderSizePixel = 0, Visible = false, ZIndex = 8 }, ov2d)
-            local pvFillBar = mk("Frame", { Name = "NoPanelBg", Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0, Visible = false, ZIndex = 9 }, ov2d)
-            local pvGlowBox = mk("Frame", { Name = "NoPanelBg", BackgroundTransparency = 1, Visible = false, ZIndex = 8 }, ov2d)
-            local pvGlowSt = stroke(pvGlowBox, TH.Accent, 3, 0.65)
-            local pvSegs = {}
-            for i = 1, 24 do
-                pvSegs[i] = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0.5, 0.5), BorderSizePixel = 0, Visible = false, ZIndex = 10 }, ov2d)
-            end
-            local pvLookLine = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0.5, 0.5), BorderSizePixel = 0, Visible = false, ZIndex = 11 }, ov2d)
-            local pvHpBg = mk("Frame", { Name = "NoPanelBg", BackgroundColor3 = rgb(18, 22, 30), Visible = false, ZIndex = 10 }, ov2d)
-            corner(pvHpBg, 2)
-            local pvHpTrail = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0, 1), Position = UDim2.fromScale(0, 1), BackgroundColor3 = rgb(255, 115, 130), BorderSizePixel = 0, ZIndex = 11 }, pvHpBg)
-            local pvHpFill = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0, 1), Position = UDim2.fromScale(0, 1), BackgroundColor3 = C.HP_GREEN, BorderSizePixel = 0, ZIndex = 12 }, pvHpBg)
-            local pvHeadDot = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0.5, 0.5), Size = UDim2.fromOffset(7, 7), Visible = false, ZIndex = 12 }, ov2d)
-            corner(pvHeadDot, 99)
-            local pvHeadSt = stroke(pvHeadDot, BLACK, 1.2, 0.2)
-
-            local pvBones, pvJointFrames = {}, {}
-            for i = 1, 10 do
-                pvBones[i] = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0.5, 0.5), BorderSizePixel = 0, Visible = false, ZIndex = 10 }, ov2d)
-            end
-            for i = 1, 11 do
-                local jf = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0.5, 0.5), Size = UDim2.fromOffset(4, 4), BorderSizePixel = 0, Visible = false, ZIndex = 11 }, ov2d)
-                corner(jf, 99)
-                pvJointFrames[i] = jf
-            end
-
-            local pvNameBg = mk("Frame", { Name = "NoPanelBg", AnchorPoint = v2(0.5, 1), BackgroundColor3 = rgb(16, 18, 26), BackgroundTransparency = 0.20, Visible = false, ZIndex = 11 }, ov2d)
-            corner(pvNameBg, 3)
-            local pvNameBar = mk("Frame", { Name = "NoPanelBg", Position = UDim2.new(0, 1, 1, -2), Size = UDim2.new(1, -2, 0, 2), BorderSizePixel = 0, ZIndex = 12 }, pvNameBg)
-            local pvNameLbl = mk("TextLabel", {
-                AnchorPoint = v2(0.5, 1),
-                Size = UDim2.fromOffset(130, 16),
-                BackgroundTransparency = 1,
-                Font = F_BOLD,
-                TextSize = 12,
-                TextColor3 = WHITE,
-                Text = "glupost",
-                Visible = false,
-                ZIndex = 13,
-            }, ov2d)
-            local pvSubLbl = mk("TextLabel", {
-                AnchorPoint = v2(0.5, 0),
-                Size = UDim2.fromOffset(160, 20),
-                BackgroundTransparency = 1,
-                Font = F_MONO,
-                TextSize = 11,
-                TextColor3 = TH.Text,
-                TextStrokeColor3 = WHITE,
-                TextStrokeTransparency = 0.25,
-                TextYAlignment = Enum.TextYAlignment.Top,
-                Text = "",
-                Visible = false,
-                ZIndex = 13,
-            }, ov2d)
-
-            local halfTanFov = math.tan(math.rad(36 * 0.5))
-            local function projVP(wp, camCF, W, H, aspect)
-                local rel = camCF:PointToObjectSpace(wp)
-                if rel.Z >= -0.08 then return nil end
-                local d = -rel.Z
-                local hh = d * halfTanFov
-                local hw = hh * aspect
-                return v2((0.5 + rel.X / (2 * hw)) * W, (0.5 - rel.Y / (2 * hh)) * H)
-            end
-
-            conn(RunService.RenderStepped, function(dt)
-                if not (win._visible and previewWin.Visible) then return end
-                local tNow = clock()
-                local fDt = min(dt or 0.016, 0.05)
-                if autoSpin and not orbitDragging then
-                    targetYaw += fDt * 0.52
-                end
-                local smooth = clamp(fDt * 11, 0, 1)
-                yaw += (targetYaw - yaw) * smooth
-                pitch += (targetPitch - pitch) * smooth
-                zoomMult += (targetZoom - zoomMult) * smooth
-
-                -- Subtle studio idle breathing on avatar rig (accessories stay welded to group)
-                local breath = sin(tNow * 2.1)
-                local headSway = sin(tNow * 1.15) * 0.045
-                local upperOff = v3(0, breath * 0.028, 0)
-                local headPivot = rigHead and (rigHead.Position * v3(1, 1, 1)) or v3(0, rigCenterY + 1.4, 0)
-                local headCFShift = cfNew(0, breath * 0.036, 0) * cfAng(breath * 0.018, headSway, 0)
-                for _, rp in ipairs(rigParts) do
-                    if rp.part and rp.part.Parent and rp.baseCF then
-                        if rp.group == "head" then
-                            rp.part.CFrame = (rp.baseCF + v3(0, breath * 0.036, 0)) * cfAng(breath * 0.015, headSway * 0.45, 0)
-                        elseif rp.group == "upper" then
-                            rp.part.CFrame = rp.baseCF + upperOff
-                        end
-                    end
-                end
-
-                local target = v3(0, rigCenterY, 0)
-                local dist = rigBaseDist * zoomMult
-                local rotCF = cfAng(0, yaw, 0) * cfAng(pitch, 0, 0)
-                local camPos = target + rotCF:VectorToWorldSpace(v3(0, 0, -dist))
-                local camCF = cfNew(camPos, target)
-                vpCam.CFrame = camCF
-                stageDisc.Color = TH.Border:Lerp(TH.WinBg, 0.25)
-                for i = 1, 16 do
-                    local rp = stageRingParts[i]
-                    local a = (i / 16) * math.pi * 2 + tNow * 0.38
-                    rp.CFrame = cfNew(cos(a) * 1.98, 0.01, sin(a) * 1.98) * cfAng(0, -a + math.pi * 0.5, 0)
-                    rp.Color = TH.Accent
-                    rp.Transparency = 0.25 + (i % 2) * 0.35
-                end
-
-                local e = cfg().ESP
-                local sc = cfg().SelfChams
-                local ch = cfg().ChinaHat
-                local pa = cfg().PlayerAura
-                local aw = cfg().AnimeWings
-                local sat = cfg().Satellites
-                local espOn = e.Enabled
-
-                pToggle.Text = "ВХ"
-                pToggle.BackgroundColor3 = espOn and TH.Accent or TH.CtrlBg
-                pToggle.BackgroundTransparency = espOn and 0.10 or TH.CtrlAlpha
-                pToggle.TextColor3 = espOn and WHITE or TH.SubText
-                pToggleSt.Color = espOn and TH.Accent or TH.BorderStrong
-
-                -- 1) Live 3D Skin Tint (SelfChams or ESP.Chams)
-                if sc.Enabled or (espOn and e.Chams) then
-                    local cCol = sc.Enabled and (styleColors(sc.Style, sc.FillColor, sc.AnimationSpeed or 0.9) or sc.FillColor) or e.Colors.ChamsVis
-                    local cTr = sc.Enabled and clamp(sc.FillTransparency or 0.55, 0.05, 0.85) or clamp(e.ChamsTransparency or 0.45, 0.05, 0.85)
-                    local cMat = sc.Enabled and Enum.Material.Glass or Enum.Material.SmoothPlastic
-                    local cRefl = sc.Enabled and clamp(sc.Reflectance or 0.35, 0, 0.8) or 0.05
-                    for _, rp in ipairs(rigParts) do
-                        if rp.part and rp.part.Parent and rp.tr < 0.95 then
-                            rp.part.Color = cCol
-                            rp.part.Material = cMat
-                            rp.part.Reflectance = cRefl
-                            rp.part.Transparency = max(rp.tr, cTr * 0.55)
-                        end
-                    end
-                    chamsApplied = true
-                elseif chamsApplied then
-                    for _, rp in ipairs(rigParts) do
-                        if rp.part and rp.part.Parent then
-                            rp.part.Color = rp.col
-                            rp.part.Material = rp.mat
-                            rp.part.Reflectance = rp.refl
-                            rp.part.Transparency = rp.tr
-                        end
-                    end
-                    chamsApplied = false
-                end
-
-                -- 2) Live 3D ChinaHat Preview inside WorldModel
-                local wantHat = ch.Enabled and (ch.Shape or "Halo") or ""
-                if fxBuiltMode.hat ~= wantHat then
-                    clearArr(fxHatParts)
-                    fxBuiltMode.hat = wantHat
-                    if wantHat == "Cone" then
-                        for i = 1, 14 do
-                            fxHatParts[i] = mkFxPart(v3(0.32, 0.08, 1.05), WHITE, Enum.Material.Neon, "wedge")
-                        end
-                    elseif wantHat == "Oni Crown" then
-                        for i = 1, 12 do
-                            fxHatParts[i] = mkFxPart(v3(0.36, 0.10, 0.12), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 13, 18 do
-                            fxHatParts[i] = mkFxPart(v3(0.18, 0.18, 0.18), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-                        end
-                        for i = 19, 24 do
-                            fxHatParts[i] = mkFxPart(v3(0.06, 0.78, 0.06), WHITE, Enum.Material.Neon)
-                        end
-                    elseif wantHat == "Crown" then
-                        for i = 1, 8 do
-                            fxHatParts[i] = mkFxPart(v3(0.36, 0.10, 0.08), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 9, 16 do
-                            local isMajor = (i % 2 == 1)
-                            fxHatParts[i] = mkFxPart(v3(0.16, isMajor and 0.46 or 0.28, 0.14), WHITE, Enum.Material.Neon, "wedge")
-                        end
-                        for i = 17, 20 do
-                            fxHatParts[i] = mkFxPart(v3(0.10, 0.10, 0.10), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-                        end
-                    elseif wantHat == "Crystal" then
-                        fxHatParts[1] = mkFxPart(v3(0.34, 0.92, 0.34), WHITE, Enum.Material.Neon, "sphere")
-                        fxHatParts[2] = mkFxPart(v3(0.56, 0.24, 0.24), WHITE, Enum.Material.Neon, "sphere")
-                        fxHatParts[3] = mkFxPart(v3(0.24, 0.24, 0.56), WHITE, Enum.Material.Neon, "sphere")
-                        fxHatParts[4] = mkFxPart(v3(0.14, 0.14, 0.14), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-                    elseif wantHat == "Kitsune Ears" then
-                        fxHatParts[1] = mkFxPart(v3(0.30, 0.22, 0.62), WHITE, Enum.Material.Neon, "wedge")
-                        fxHatParts[2] = mkFxPart(v3(0.30, 0.22, 0.62), WHITE, Enum.Material.Neon, "wedge")
-                        fxHatParts[3] = mkFxPart(v3(0.16, 0.08, 0.44), WHITE, Enum.Material.Neon, "wedge")
-                        fxHatParts[4] = mkFxPart(v3(0.16, 0.08, 0.44), WHITE, Enum.Material.Neon, "wedge")
-                    elseif wantHat == "Demon Horns" then
-                        for i = 1, 8 do
-                            local seg = ((i - 1) % 4) + 1
-                            local rad = (seg == 4) and 0.05 or (0.16 - seg * 0.025)
-                            fxHatParts[i] = mkFxPart(v3(rad, rad, 0.30), WHITE, Enum.Material.Neon, "sphere")
-                        end
-                    elseif wantHat == "CyberRing" then
-                        for i = 1, 12 do
-                            fxHatParts[i] = mkFxPart(v3(0.48, 0.08, 0.10), WHITE, Enum.Material.Neon)
-                        end
-                    elseif wantHat == "Angel Halo" then
-                        for i = 1, 14 do
-                            fxHatParts[i] = mkFxPart(v3(0.40, 0.08, 0.09), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 15, 20 do
-                            local tier = ((i - 15) % 3) + 1
-                            fxHatParts[i] = mkFxPart(v3(0.72 - tier * 0.14, 0.07, 0.18), WHITE, Enum.Material.Neon, "sphere")
-                        end
-                    elseif wantHat ~= "" then
-                        for i = 1, 14 do
-                            fxHatParts[i] = mkFxPart(v3(0.44, 0.09, 0.10), WHITE, Enum.Material.Neon)
-                        end
-                    end
-                end
-                if wantHat ~= "" and rigHead then
-                    local hCol, hCol2 = styleColors(ch.Style, ch.Color, 1.4)
-                    local hBase = rigHead.Position + v3(0, 0.65 + (ch.Height or 0.55) * 0.4 + sin(tNow * 2.4) * 0.05, 0)
-                    local r = clamp(ch.Size or 1.45, 0.7, 2.2) * 0.72
-                    local tr = 1 - clamp(ch.Opacity or 0.65, 0.2, 0.95)
-                    if wantHat == "Cone" then
-                        for i = 1, 14 do
-                            local a = (i / 14) * math.pi * 2 + tNow * 0.5
-                            local cf = cfNew(hBase) * cfAng(0, a, 0) * cfNew(0, 0, -r * 0.48) * cfAng(math.rad(-26), 0, 0)
-                            fxHatParts[i].CFrame = cf
-                            fxHatParts[i].Color = (i % 2 == 0) and hCol or hCol2
-                            fxHatParts[i].Transparency = tr
-                        end
-                    elseif wantHat == "Oni Crown" then
-                        local wCenter = rigHead.Position + v3(0, 0.35 + (ch.Height or 0.55) * 0.25, 0.75)
-                        for i = 1, 12 do
-                            local a = (i / 12) * math.pi * 2 + tNow * 0.9
-                            fxHatParts[i].CFrame = cfNew(wCenter + v3(cos(a) * r, sin(a) * r, 0)) * cfAng(0, 0, a + math.pi * 0.5)
-                            fxHatParts[i].Color = (i % 2 == 0) and hCol or hCol2
-                            fxHatParts[i].Transparency = tr
-                        end
-                        for i = 13, 18 do
-                            local a = ((i - 12) / 6) * math.pi * 2 + tNow * 0.9
-                            fxHatParts[i].CFrame = cfNew(wCenter + v3(cos(a) * (r * 1.12), sin(a) * (r * 1.12), 0))
-                            fxHatParts[i].Color = hCol2
-                            fxHatParts[i].Transparency = tr * 0.55
-                        end
-                        for i = 19, 24 do
-                            local a = ((i - 18) / 6) * math.pi * 2 + tNow * 0.9
-                            fxHatParts[i].Size = v3(0.055, r * 0.95, 0.055)
-                            fxHatParts[i].CFrame = cfNew(wCenter + v3(cos(a) * (r * 0.52), sin(a) * (r * 0.52), 0)) * cfAng(0, 0, a - math.pi * 0.5)
-                            fxHatParts[i].Color = hCol
-                            fxHatParts[i].Transparency = clamp(tr + 0.1, 0.05, 0.8)
-                        end
-                    elseif wantHat == "Crystal" and fxHatParts[1] then
-                        local cCF = cfNew(hBase + v3(0, 0.28, 0)) * cfAng(0.18 * sin(tNow * 1.6), tNow * 1.8, 0.14)
-                        for idx = 1, 3 do
-                            fxHatParts[idx].CFrame = cCF
-                            fxHatParts[idx].Color = (idx == 1) and hCol or hCol2
-                            fxHatParts[idx].Transparency = tr
-                        end
-                        if fxHatParts[4] then
-                            local oa = tNow * 3.1
-                            fxHatParts[4].CFrame = cfNew(hBase + v3(cos(oa) * 0.52, 0.28 + sin(oa * 2) * 0.12, sin(oa) * 0.52))
-                            fxHatParts[4].Color = hCol2:Lerp(WHITE, 0.35); fxHatParts[4].Transparency = 0.06
-                        end
-                    elseif wantHat == "Kitsune Ears" and fxHatParts[1] then
-                        local twitch = sin(tNow * 3.1) * 0.04
-                        local earL = cfNew(rigHead.Position + v3(-0.42, 0.68, 0.02)) * cfAng(0, 0.14, 0.26 + twitch) * cfAng(math.pi * 0.5, 0, 0)
-                        local earR = cfNew(rigHead.Position + v3(0.42, 0.68, 0.02)) * cfAng(0, -0.14, -(0.26 - twitch)) * cfAng(math.pi * 0.5, 0, 0)
-                        fxHatParts[1].CFrame = earL; fxHatParts[1].Color = hCol; fxHatParts[1].Transparency = tr
-                        fxHatParts[2].CFrame = earR; fxHatParts[2].Color = hCol; fxHatParts[2].Transparency = tr
-                        if fxHatParts[3] and fxHatParts[4] then
-                            fxHatParts[3].CFrame = earL * cfNew(0, -0.08, 0.02)
-                            fxHatParts[4].CFrame = earR * cfNew(0, -0.08, 0.02)
-                            fxHatParts[3].Color = hCol2; fxHatParts[4].Color = hCol2
-                            fxHatParts[3].Transparency = clamp(tr * 0.5, 0.02, 0.7); fxHatParts[4].Transparency = fxHatParts[3].Transparency
-                        end
-                    elseif wantHat == "Demon Horns" and fxHatParts[1] then
-                        for side = 0, 1 do
-                            local s = (side == 0) and -1 or 1
-                            local prevP
-                            for st = 1, 4 do
-                                local f = st / 4
-                                local hp = rigHead.Position + v3(s * (0.26 + f * 0.50 - f * f * 0.18), 0.42 + (f ^ 1.15) * 0.76, -0.18 + f * 0.30 - f * f * 0.20)
-                                local pp = prevP or (rigHead.Position + v3(s * 0.22, 0.36, -0.20))
-                                local rad = (st == 4) and 0.048 or (0.16 - st * 0.025)
-                                local part = fxHatParts[side * 4 + st]
-                                part.Size = v3(rad, rad, max(0.16, (hp - pp).Magnitude * 1.48))
-                                part.CFrame = cfNew((pp + hp) * 0.5, hp)
-                                part.Color = (st >= 3) and hCol2 or hCol
-                                part.Transparency = tr
-                                prevP = hp
-                            end
-                        end
-                    elseif wantHat == "CyberRing" then
-                        for i = 1, 6 do
-                            local a = (i / 6) * math.pi * 2 + tNow * 0.8
-                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * r, 0, sin(a) * r)) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxHatParts[i].Color = hCol; fxHatParts[i].Transparency = tr
-                        end
-                        for i = 7, 12 do
-                            local a = ((i - 6) / 6) * math.pi * 2 - tNow * 1.15
-                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * r * 0.66, 0.12, sin(a) * r * 0.66)) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxHatParts[i].Color = hCol2; fxHatParts[i].Transparency = tr
-                        end
-                    elseif wantHat == "Angel Halo" then
-                        for i = 1, 14 do
-                            local a = (i / 14) * math.pi * 2 + tNow * 0.6
-                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * r * 0.86, 0, sin(a) * r * 0.86)) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxHatParts[i].Color = (i % 2 == 0) and hCol or hCol2; fxHatParts[i].Transparency = tr
-                        end
-                        if fxHatParts[15] then
-                            local fl = sin(tNow * 3.2) * 0.22
-                            for side = 0, 1 do
-                                local dir = (side == 0) and -1 or 1
-                                for tier = 1, 3 do
-                                    local wp = fxHatParts[14 + side * 3 + tier]
-                                    if wp then
-                                        local dy = (2 - tier) * 0.12
-                                        wp.CFrame = cfNew(hBase + v3(dir * (r * 0.92), 0.04 + dy, 0.04))
-                                            * cfAng(0, dir * (-0.28 - fl), dir * ((2 - tier) * 0.28 + fl * 0.5))
-                                            * cfNew(dir * (0.38 - tier * 0.06), 0, 0)
-                                        wp.Color = (tier == 1) and hCol2 or hCol
-                                        wp.Transparency = tr
-                                    end
-                                end
-                            end
-                        end
-                    elseif wantHat == "Crown" then
-                        local cRad = r * 0.68
-                        for i = 1, 8 do
-                            local a = (i / 8) * math.pi * 2 + tNow * 0.45
-                            fxHatParts[i].Size = v3(max(0.24, cRad * 0.84), 0.09, 0.07)
-                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * cRad, -0.02, sin(a) * cRad)) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxHatParts[i].Color = hCol
-                            fxHatParts[i].Transparency = tr
-                        end
-                        for i = 9, 16 do
-                            local idx = i - 8
-                            local isMajor = (idx % 2 == 1)
-                            local a = (idx / 8) * math.pi * 2 + tNow * 0.45 + (math.pi / 8)
-                            local tipY = isMajor and 0.22 or 0.13
-                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * (cRad * 1.04), tipY, sin(a) * (cRad * 1.04))) * cfAng(0, -a + math.pi * 0.5, 0) * cfAng(-0.18, 0, 0)
-                            fxHatParts[i].Color = isMajor and hCol2 or hCol
-                            fxHatParts[i].Transparency = tr
-                        end
-                        for i = 17, 20 do
-                            local idx = (i - 17) * 2 + 1
-                            local a = (idx / 8) * math.pi * 2 + tNow * 0.45 + (math.pi / 8)
-                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * (cRad * 1.12), 0.48, sin(a) * (cRad * 1.12)))
-                            fxHatParts[i].Color = hCol2:Lerp(WHITE, 0.38)
-                            fxHatParts[i].Transparency = clamp(tr * 0.5, 0.02, 0.6)
-                        end
-                    else
-                        for i = 1, #fxHatParts do
-                            local a = (i / #fxHatParts) * math.pi * 2 + tNow * 0.6
-                            fxHatParts[i].CFrame = cfNew(hBase + v3(cos(a) * r, 0, sin(a) * r)) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxHatParts[i].Color = hCol
-                            fxHatParts[i].Transparency = tr
-                        end
-                    end
-                end
-
-                -- 3) Live 3D PlayerAura Preview (shape-accurate)
-                local wantAura = pa.Enabled and (pa.Shape or "Orbitals") or ""
-                if fxBuiltMode.aura ~= wantAura then
-                    clearArr(fxAuraParts)
-                    fxBuiltMode.aura = wantAura
-                    if wantAura == "Orbitals" or wantAura == "Atom" or wantAura == "Galaxy" then
-                        for i = 1, 24 do
-                            fxAuraParts[i] = mkFxPart(v3(0.42, 0.05, 0.06), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 25, 28 do
-                            fxAuraParts[i] = mkFxPart(v3(0.20, 0.20, 0.20), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-                        end
-                    elseif wantAura == "Domain Sphere" then
-                        for i = 1, 24 do
-                            fxAuraParts[i] = mkFxPart(v3(0.46, 0.05, 0.06), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 25, 30 do
-                            fxAuraParts[i] = mkFxPart(v3(0.05, 2.25, 0.05), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 31, 34 do
-                            fxAuraParts[i] = mkFxPart(v3(0.18, 0.18, 0.18), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-                        end
-                    elseif wantAura == "Sakura Storm" then
-                        for i = 1, 14 do
-                            fxAuraParts[i] = mkFxPart(v3(0.24, 0.04, 0.36), WHITE, Enum.Material.Neon, "sphere")
-                        end
-                        for i = 15, 24 do
-                            fxAuraParts[i] = mkFxPart(v3(0.42, 0.05, 0.06), WHITE, Enum.Material.Neon)
-                        end
-                    elseif wantAura == "Helix" or wantAura == "Vortex" then
-                        for i = 1, 18 do
-                            fxAuraParts[i] = mkFxPart(v3(0.18, 0.18, 0.18), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-                        end
-                    elseif wantAura == "Ki Burst" or wantAura == "Crown" then
-                        for i = 1, 12 do
-                            fxAuraParts[i] = mkFxPart(v3(0.46, 0.06, 0.08), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 13, 20 do
-                            fxAuraParts[i] = mkFxPart(v3(0.11, 1.45, 0.11), WHITE, Enum.Material.Neon, "sphere")
-                        end
-                    elseif wantAura == "Sigil" or wantAura == "Magic Circle" then
-                        for i = 1, 14 do
-                            fxAuraParts[i] = mkFxPart(v3(0.48, 0.06, 0.08), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 15, 20 do
-                            fxAuraParts[i] = mkFxPart(v3(1.65, 0.05, 0.06), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 21, 24 do
-                            fxAuraParts[i] = mkFxPart(v3(0.18, 0.18, 0.18), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-                        end
-                    elseif wantAura ~= "" then
-                        for i = 1, 14 do
-                            fxAuraParts[i] = mkFxPart(v3(0.48, 0.06, 0.08), WHITE, Enum.Material.Neon)
-                        end
-                        for i = 15, 18 do
-                            fxAuraParts[i] = mkFxPart(v3(0.20, 0.20, 0.20), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-                        end
-                    end
-                end
-                if wantAura ~= "" then
-                    local aCol, aCol2 = styleColors(pa.Style, pa.Color, 1.3)
-                    local ar = clamp(pa.Size or 2.6, 1.4, 3.8) * 0.68
-                    local ay = rigBMin.Y + 0.30
-                    if wantAura == "Orbitals" or wantAura == "Atom" or wantAura == "Galaxy" then
-                        for rIdx = 0, 2 do
-                            local rCF = cfNew(0, rigCenterY, 0) * cfAng((rIdx == 0 and 0.62 or (rIdx == 1 and -0.62 or 0.14)), tNow * (0.9 + rIdx * 0.35) * (rIdx == 1 and -1 or 1), rIdx * 0.5)
-                            for s = 1, 8 do
-                                local a = (s / 8) * math.pi * 2
-                                local p = fxAuraParts[rIdx * 8 + s]
-                                p.CFrame = rCF * cfNew(cos(a) * ar, 0, sin(a) * ar) * cfAng(0, -a + math.pi * 0.5, 0)
-                                p.Color = (rIdx % 2 == 0) and aCol or aCol2
-                                p.Transparency = 0.22
-                            end
-                        end
-                        for i = 25, 28 do
-                            local idx = i - 24
-                            local a = (idx / 4) * math.pi * 2 + tNow * 2.1
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * ar, rigCenterY + sin(tNow * 2.4 + idx) * 0.6, sin(a) * ar)
-                            fxAuraParts[i].Color = WHITE:Lerp(aCol2, 0.35); fxAuraParts[i].Transparency = 0.12
-                        end
-                    elseif wantAura == "Domain Sphere" then
-                        local sr = ar * 1.06
-                        for rIdx = 0, 2 do
-                            local rCF = cfNew(0, rigCenterY, 0) * cfAng((rIdx == 0 and 0.45 or (rIdx == 1 and -0.55 or 0.95)), tNow * (0.55 + rIdx * 0.25) * (rIdx == 1 and -1 or 1), rIdx == 2 and -0.65 or (rIdx == 1 and 0.92 or 0.15))
-                            for s = 1, 8 do
-                                local a = (s / 8) * math.pi * 2
-                                local p = fxAuraParts[rIdx * 8 + s]
-                                p.CFrame = rCF * cfNew(cos(a) * sr, 0, sin(a) * sr) * cfAng(0, -a + math.pi * 0.5, 0)
-                                p.Color = (rIdx % 2 == 0) and aCol or aCol2
-                                p.Transparency = 0.24
-                            end
-                        end
-                        for m = 1, 6 do
-                            local p = fxAuraParts[24 + m]
-                            local ma = tNow * 0.45 + (m - 1) * (math.pi / 3)
-                            p.Size = v3(0.05, sr * 1.92, 0.05)
-                            p.CFrame = cfNew(cos(ma) * sr * 0.96, rigCenterY, sin(ma) * sr * 0.96)
-                            p.Color = (m % 2 == 0) and aCol or aCol2
-                            p.Transparency = 0.45
-                        end
-                        for i = 31, 34 do
-                            local idx = i - 30
-                            local a = (idx / 4) * math.pi * 2 + tNow * 1.9
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * sr, rigCenterY + sin(tNow * 2.2 + idx) * 0.7, sin(a) * sr)
-                            fxAuraParts[i].Color = WHITE:Lerp(aCol2, 0.35); fxAuraParts[i].Transparency = 0.12
-                        end
-                    elseif wantAura == "Sakura Storm" then
-                        for i = 1, 14 do
-                            local prog = ((tNow * 0.34 + (i - 1) / 14) % 1)
-                            local a = tNow * 1.9 + i * 0.62 + prog * 3.8
-                            local rad = ar * (0.68 + 0.36 * sin(prog * math.pi + i))
-                            local py = rigBMin.Y + 0.35 + prog * 3.8
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * rad, py, sin(a) * rad) * cfAng(tNow * 2.4 + i, a + tNow, sin(tNow * 2.6 + i) * 0.85)
-                            fxAuraParts[i].Color = aCol:Lerp(aCol2, (i % 2 == 0) and 0.25 or 0.85)
-                            fxAuraParts[i].Transparency = clamp(0.18 + (1 - sin(prog * math.pi)) * 0.55, 0.14, 0.85)
-                        end
-                        for i = 15, 24 do
-                            local idx = i - 14
-                            local a = (idx / 10) * math.pi * 2 + tNow * 0.75
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * ar, ay, sin(a) * ar) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxAuraParts[i].Color = aCol; fxAuraParts[i].Transparency = 0.32
-                        end
-                    elseif wantAura == "Helix" or wantAura == "Vortex" then
-                        for i = 1, 18 do
-                            local f = ((i - 1) / 17)
-                            local strand = (i % 2) * math.pi
-                            local a = tNow * 2.4 + f * math.pi * 3.6 + strand
-                            local rAt = (wantAura == "Vortex") and ar * (0.45 + f * 0.65) or ar * 0.85
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * rAt, rigBMin.Y + 0.35 + f * 3.8, sin(a) * rAt)
-                            fxAuraParts[i].Color = aCol:Lerp(aCol2, f); fxAuraParts[i].Transparency = 0.16
-                        end
-                    elseif wantAura == "Ki Burst" or wantAura == "Crown" then
-                        for i = 1, 12 do
-                            local a = (i / 12) * math.pi * 2 + tNow * 0.8
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * ar, ay, sin(a) * ar) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxAuraParts[i].Color = aCol; fxAuraParts[i].Transparency = 0.22
-                        end
-                        for i = 13, 20 do
-                            local idx = i - 12
-                            local a = (idx / 8) * math.pi * 2 + tNow * 0.9
-                            local fl = ((tNow * 1.4 + idx * 0.3) % 1)
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * (ar * 0.85), rigBMin.Y + 0.8 + (wantAura == "Ki Burst" and fl * 2.4 or 1.4), sin(a) * (ar * 0.85))
-                            fxAuraParts[i].Color = (idx % 2 == 0) and aCol or aCol2
-                            fxAuraParts[i].Transparency = (wantAura == "Ki Burst") and (0.15 + fl * 0.65) or 0.18
-                        end
-                    elseif wantAura == "Sigil" or wantAura == "Magic Circle" then
-                        for i = 1, 14 do
-                            local a = (i / 14) * math.pi * 2 + tNow * 0.55
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * ar, ay, sin(a) * ar) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxAuraParts[i].Color = aCol; fxAuraParts[i].Transparency = 0.22
-                        end
-                        local hexLen = ar * 1.66
-                        local hexOff = ar * 0.48
-                        for i = 15, 20 do
-                            local idx = i - 14
-                            local a = tNow * 0.55 + (idx - 1) * (math.pi / 3)
-                            fxAuraParts[i].Size = v3(hexLen, 0.04, 0.05)
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * hexOff, ay + 0.02, sin(a) * hexOff) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxAuraParts[i].Color = aCol2; fxAuraParts[i].Transparency = 0.18
-                        end
-                        for i = 21, 24 do
-                            local idx = i - 20
-                            local a = (idx / 4) * math.pi * 2 - tNow * 0.9
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * (ar * 0.98), ay + 0.05, sin(a) * (ar * 0.98))
-                            fxAuraParts[i].Color = WHITE:Lerp(aCol2, 0.35); fxAuraParts[i].Transparency = 0.12
-                        end
-                    else
-                        for i = 1, 14 do
-                            local a = (i / 14) * math.pi * 2 + tNow * 0.8
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * ar, ay, sin(a) * ar) * cfAng(0, -a + math.pi * 0.5, 0)
-                            fxAuraParts[i].Color = aCol; fxAuraParts[i].Transparency = 0.25
-                        end
-                        for i = 15, 18 do
-                            local idx = i - 14
-                            local a = (idx / 4) * math.pi * 2 + tNow * 1.9
-                            fxAuraParts[i].CFrame = cfNew(cos(a) * (ar * 0.92), rigCenterY + sin(tNow * 2.2 + idx * 2) * 0.95, sin(a) * (ar * 0.92))
-                            fxAuraParts[i].Color = aCol2; fxAuraParts[i].Transparency = 0.15
-                        end
-                    end
-                end
-
-                -- 4) Live 3D AnimeWings / Nine Tails / Kagune Preview (shape-accurate!)
-                local wantWing = aw.Enabled and (aw.Shape or "Seraph") or ""
-                if fxBuiltMode.wing ~= wantWing then
-                    clearArr(fxWingParts)
-                    table.clear(fxWingMeta)
-                    fxBuiltMode.wing = wantWing
-                    if wantWing == "Nine Tails" then
-                        local rootOrb = mkFxPart(v3(0.28, 0.24, 0.26), WHITE, Enum.Material.Neon, "sphere")
-                        fxWingParts[#fxWingParts + 1] = rootOrb
-                        fxWingMeta.rootOrb = rootOrb
-                        fxWingMeta.chains = {}
-                        for k = 1, 9 do
-                            local ch = { rank = k - 5, segs = {}, cores = {}, tufts = {} }
-                            for s = 1, 14 do
-                                local op = mkFxPart(v3(0.18, 0.16, 0.40), WHITE, Enum.Material.Neon, "sphere")
-                                fxWingParts[#fxWingParts + 1] = op
-                                ch.segs[s] = op
-                                if s >= 3 and s <= 11 then
-                                    local cp = mkFxPart(v3(0.08, 0.08, 0.38), WHITE, Enum.Material.Neon, "sphere")
-                                    fxWingParts[#fxWingParts + 1] = cp
-                                    ch.cores[s] = cp
-                                end
-                                if s == 5 or s == 10 then
-                                    local tl = mkFxPart(v3(0.05, 0.13, 0.34), WHITE, Enum.Material.Neon, "sphere")
-                                    local tr = mkFxPart(v3(0.05, 0.13, 0.34), WHITE, Enum.Material.Neon, "sphere")
-                                    fxWingParts[#fxWingParts + 1] = tl
-                                    fxWingParts[#fxWingParts + 1] = tr
-                                    ch.tufts[#ch.tufts + 1] = { segIdx = s, left = tl, right = tr }
-                                end
-                            end
-                            ch.tipC = mkFxPart(v3(0.05, 0.05, 0.62), WHITE, Enum.Material.Neon, "sphere")
-                            ch.tipL = mkFxPart(v3(0.04, 0.07, 0.46), WHITE, Enum.Material.Neon, "sphere")
-                            ch.tipR = mkFxPart(v3(0.04, 0.07, 0.46), WHITE, Enum.Material.Neon, "sphere")
-                            fxWingParts[#fxWingParts + 1] = ch.tipC
-                            fxWingParts[#fxWingParts + 1] = ch.tipL
-                            fxWingParts[#fxWingParts + 1] = ch.tipR
-                            fxWingMeta.chains[k] = ch
-                        end
-                    elseif wantWing == "Kagune" then
-                        fxWingMeta.chains = {}
-                        for k = 1, 4 do
-                            local ch = { segs = {}, cores = {}, spikes = {} }
-                            for s = 1, 12 do
-                                local op = mkFxPart(v3(0.15, 0.12, 0.42), WHITE, Enum.Material.SmoothPlastic, "sphere")
-                                fxWingParts[#fxWingParts + 1] = op
-                                ch.segs[s] = op
-                                if s >= 2 and s <= 11 then
-                                    local cp = mkFxPart(v3(0.07, 0.06, 0.40), WHITE, Enum.Material.Neon, "sphere")
-                                    fxWingParts[#fxWingParts + 1] = cp
-                                    ch.cores[s] = cp
-                                end
-                                if s == 4 or s == 7 or s == 10 then
-                                    local sp = mkFxPart(v3(0.06, 0.16, 0.38), WHITE, Enum.Material.Neon, "wedge")
-                                    fxWingParts[#fxWingParts + 1] = sp
-                                    ch.spikes[#ch.spikes + 1] = { segIdx = s, part = sp }
-                                end
-                            end
-                            ch.tipC = mkFxPart(v3(0.045, 0.05, 0.60), WHITE, Enum.Material.Neon, "sphere")
-                            ch.tipL = mkFxPart(v3(0.035, 0.08, 0.46), WHITE, Enum.Material.Neon, "sphere")
-                            ch.tipR = mkFxPart(v3(0.035, 0.08, 0.46), WHITE, Enum.Material.Neon, "sphere")
-                            fxWingParts[#fxWingParts + 1] = ch.tipC
-                            fxWingParts[#fxWingParts + 1] = ch.tipL
-                            fxWingParts[#fxWingParts + 1] = ch.tipR
-                            fxWingMeta.chains[k] = ch
-                        end
-                    elseif wantWing == "Demon" then
-                        for i = 1, 10 do
-                            fxWingParts[i] = mkFxPart(v3(0.12, 1.35, 0.12), WHITE, Enum.Material.Neon, "sphere")
-                        end
-                        for i = 11, 16 do
-                            fxWingParts[i] = mkFxPart(v3(0.03, 1.05, 0.58), WHITE, Enum.Material.Neon, "wedge")
-                        end
-                    elseif wantWing == "Cyber Mecha" then
-                        for i = 1, 16 do
-                            fxWingParts[i] = mkFxPart(v3(0.14, 1.45, 0.28), WHITE, Enum.Material.Neon)
-                        end
-                    elseif wantWing ~= "" then
-                        for i = 1, 18 do
-                            fxWingParts[i] = mkFxPart(v3(0.12, 1.35, 0.28), WHITE, Enum.Material.Neon, "sphere")
-                        end
-                    end
-                end
-                if wantWing ~= "" then
-                    local wCol, wCol2 = styleColors(aw.Style, aw.Color, 1.4)
-                    local wTip = wCol2:Lerp(WHITE, 0.48)
-                    local wCore = wCol2:Lerp(WHITE, 0.54)
-                    local darkArmor = wCol:Lerp(BLACK, 0.52)
-                    local scW = clamp(aw.Size or 1.15, 0.6, 1.5)
-                    local fSpd = clamp(aw.FlapSpeed or 1.4, 0.3, 3.0)
-                    local baseY = (rigBMin.Y + rigBMax.Y) * 0.56
-                    local trW = clamp(aw.Transparency or 0.18, 0.05, 0.72)
-
-                    if wantWing == "Nine Tails" and fxWingMeta.chains then
-                        if fxWingMeta.rootOrb then
-                            fxWingMeta.rootOrb.Size = v3(0.28 * scW, 0.24 * scW, 0.26 * scW)
-                            fxWingMeta.rootOrb.CFrame = cfNew(0, rigBMin.Y + 1.85, 0.32)
-                            fxWingMeta.rootOrb.Color = wCore
-                            fxWingMeta.rootOrb.Transparency = clamp(trW, 0.04, 0.6)
-                        end
-                        for k = 1, 9 do
-                            local ch = fxWingMeta.chains[k]
-                            local rank = ch.rank
-                            local fanYaw = rank * 0.25
-                            local fanPitch = 0.16 + (4 - abs(rank)) * 0.08
-                            local p = v3(sin(fanYaw) * 0.08, rigBMin.Y + 1.85 + (4 - abs(rank)) * 0.02, 0.34)
-                            local pLast, pPrev
-                            for s = 1, 14 do
-                                local f = s / 14
-                                local sway = sin(tNow * 2.4 * fSpd - f * 4.0 + k * 0.68) * (0.12 + f * 0.36)
-                                local yawT = fanYaw * (0.52 + f * 0.58) + sway
-                                local pitchT = fanPitch + sin(f * math.pi * 0.85) * 0.58 - (f > 0.72 and (f - 0.72) * 1.38 or 0)
-                                local np = p + v3(sin(yawT) * cos(pitchT), sin(pitchT), cos(yawT) * cos(pitchT)) * (0.25 * scW)
-                                local prof = (0.052 + (sin((f ^ 0.80) * math.pi) ^ 1.2) * 0.165 + (1 - f) * 0.020) * scW
-                                local segLen = max(0.05, (np - p).Magnitude)
-                                local mid = (p + np) * 0.5
-                                local segCF = ((np - p).Magnitude > 1e-4) and cfNew(mid, np) or cfNew(mid)
-                                local part = ch.segs[s]
-                                part.Size = v3(prof * 1.56, prof * 1.44, segLen * 1.88)
-                                part.CFrame = segCF
-                                part.Color = (f < 0.58) and wCol:Lerp(wCol2, f / 0.58) or wCol2:Lerp(wTip, (f - 0.58) / 0.42)
-                                part.Transparency = clamp(trW * 0.42 + (f > 0.82 and (f - 0.82) * 0.45 or 0), 0.02, 0.76)
-                                if ch.cores[s] then
-                                    ch.cores[s].Size = v3(prof * 0.72, prof * 0.66, segLen * 1.82)
-                                    ch.cores[s].CFrame = segCF
-                                    ch.cores[s].Color = wCore
-                                    ch.cores[s].Transparency = 0.03
-                                end
-                                for _, tf in ipairs(ch.tufts) do
-                                    if tf.segIdx == s then
-                                        tf.left.Size = v3(0.045 * scW, prof * 0.86, 0.36 * scW)
-                                        tf.right.Size = tf.left.Size
-                                        tf.left.CFrame = segCF * cfNew(-prof * 0.55, 0, -0.04 * scW) * cfAng(0, 0.42, 0)
-                                        tf.right.CFrame = segCF * cfNew(prof * 0.55, 0, -0.04 * scW) * cfAng(0, -0.42, 0)
-                                        tf.left.Color, tf.right.Color = part.Color, part.Color
-                                        tf.left.Transparency, tf.right.Transparency = trW * 0.5, trW * 0.5
-                                    end
-                                end
-                                pPrev, pLast = p, np
-                                p = np
-                            end
-                            local tipDelta = pLast - pPrev
-                            local tipCF = (tipDelta.Magnitude > 1e-4) and cfNew(pLast, pLast + tipDelta) or cfNew(pLast)
-                            ch.tipC.Size = v3(0.05 * scW, 0.05 * scW, 0.62 * scW)
-                            ch.tipL.Size = v3(0.04 * scW, 0.07 * scW, 0.46 * scW)
-                            ch.tipR.Size = ch.tipL.Size
-                            ch.tipC.CFrame = tipCF * cfNew(0, 0, -0.20 * scW)
-                            ch.tipL.CFrame = tipCF * cfNew(-0.04 * scW, 0, -0.16 * scW) * cfAng(0, 0.22, 0)
-                            ch.tipR.CFrame = tipCF * cfNew(0.04 * scW, 0, -0.16 * scW) * cfAng(0, -0.22, 0)
-                            ch.tipC.Color, ch.tipL.Color, ch.tipR.Color = wTip, wTip, wTip
-                            ch.tipC.Transparency, ch.tipL.Transparency, ch.tipR.Transparency = 0.03, 0.04, 0.04
-                        end
-                    elseif wantWing == "Kagune" and fxWingMeta.chains then
-                        for k = 1, 4 do
-                            local ch = fxWingMeta.chains[k]
-                            local side = (k <= 2) and -1 or 1
-                            local tier = (k % 2 == 1) and 1 or -1
-                            local p = v3(side * 0.14, baseY + (tier > 0 and 0.20 or -0.22), 0.40)
-                            local pLast, pPrev
-                            for s = 1, 12 do
-                                local f = s / 12
-                                local wA = sin(tNow * 2.9 * fSpd - f * 4.6 + k * 1.15) * (0.14 + f * 0.34)
-                                local wB = cos(tNow * 2.3 * fSpd - f * 4.0 + k * 0.85) * (0.10 + f * 0.26)
-                                local yawK = side * (0.66 - f * 0.34 + (f > 0.66 and (f - 0.66) * -1.45 or 0)) + wA
-                                local pitchK = (tier > 0 and 0.64 or -0.16) - f * 0.76 + wB
-                                local np = p + v3(sin(yawK) * cos(pitchK), sin(pitchK), cos(yawK) * cos(pitchK)) * (0.29 * scW)
-                                local rad = (0.095 + sin((f ^ 0.85) * math.pi) * 0.115) * (1 - f * 0.56) * scW
-                                local segLen = max(0.05, (np - p).Magnitude)
-                                local mid = (p + np) * 0.5
-                                local segCF = ((np - p).Magnitude > 1e-4) and cfNew(mid, np) or cfNew(mid)
-                                local part = ch.segs[s]
-                                part.Size = v3(rad * 1.48, rad * 1.18, segLen * 1.78)
-                                part.CFrame = segCF
-                                part.Color = darkArmor:Lerp(wCol, f * 0.55)
-                                part.Transparency = clamp(trW * 0.45, 0.02, 0.55)
-                                if ch.cores[s] then
-                                    ch.cores[s].Size = v3(rad * 0.62, rad * 0.52, segLen * 1.74)
-                                    ch.cores[s].CFrame = segCF * cfNew(0, rad * 0.36, 0)
-                                    ch.cores[s].Color = (f > 0.7) and wTip or wCol2
-                                    ch.cores[s].Transparency = 0.03
-                                end
-                                for _, sp in ipairs(ch.spikes) do
-                                    if sp.segIdx == s then
-                                        sp.part.Size = v3(rad * 0.52, rad * 1.65, 0.38 * scW)
-                                        sp.part.CFrame = segCF * cfNew(0, rad * 0.85, -0.04 * scW) * cfAng(-0.38, 0, 0)
-                                        sp.part.Color = wCol2
-                                        sp.part.Transparency = 0.04
-                                    end
-                                end
-                                pPrev, pLast = p, np
-                                p = np
-                            end
-                            local tipDelta = pLast - pPrev
-                            local tipCF = (tipDelta.Magnitude > 1e-4) and cfNew(pLast, pLast + tipDelta) or cfNew(pLast)
-                            ch.tipC.Size = v3(0.045 * scW, 0.05 * scW, 0.60 * scW)
-                            ch.tipL.Size = v3(0.035 * scW, 0.08 * scW, 0.46 * scW)
-                            ch.tipR.Size = ch.tipL.Size
-                            ch.tipC.CFrame = tipCF * cfNew(0, 0, -0.20 * scW)
-                            ch.tipL.CFrame = tipCF * cfNew(-0.04 * scW, 0, -0.16 * scW) * cfAng(0, 0.22, 0)
-                            ch.tipR.CFrame = tipCF * cfNew(0.04 * scW, 0, -0.16 * scW) * cfAng(0, -0.22, 0)
-                            ch.tipC.Color, ch.tipL.Color, ch.tipR.Color = wTip, wTip, wTip
-                            ch.tipC.Transparency, ch.tipL.Transparency, ch.tipR.Transparency = 0.03, 0.03, 0.03
-                        end
-                    elseif wantWing == "Demon" then
-                        local flap = sin(tNow * fSpd * 2.2) * 0.24
-                        for side = 0, 1 do
-                            local dir = (side == 0) and -1 or 1
-                            local armAnchor = cfNew(dir * 0.34, baseY + 0.42, 0.50) * cfAng(0.18, dir * (-0.42 - flap), dir * 0.48)
-                            local arm = fxWingParts[side * 5 + 1]
-                            arm.Size = v3(2.05 * scW, 0.13 * scW, 0.13 * scW)
-                            arm.CFrame = armAnchor * cfNew(dir * 1.02 * scW, 0, 0)
-                            arm.Color = wCol; arm.Transparency = trW
-                            for r = 1, 4 do
-                                local p = fxWingParts[side * 5 + 1 + r]
-                                local fan = -0.35 + (r - 1) * 0.34
-                                local rLen = (1.76 - (r - 1) * 0.23) * scW
-                                p.Size = v3(0.075 * scW, rLen, 0.075 * scW)
-                                p.CFrame = armAnchor * cfNew(dir * (0.58 + r * 0.34) * scW, 0, 0) * cfAng(0, 0, dir * fan) * cfNew(0, -rLen * 0.48, 0)
-                                p.Color = (r == 1) and wCol or wCol2; p.Transparency = trW
-                                if r < 4 then
-                                    local mp = fxWingParts[10 + side * 3 + r]
-                                    if mp then
-                                        mp.Size = v3(0.03 * scW, rLen * 0.78, 0.60 * scW)
-                                        mp.CFrame = armAnchor * cfNew(dir * (0.75 + r * 0.34) * scW, 0, 0)
-                                            * cfAng(0, 0, dir * (fan + 0.17))
-                                            * cfNew(0, -rLen * 0.40, 0)
-                                            * cfAng(0, -dir * math.pi * 0.5, 0) * cfAng(0, 0, math.pi)
-                                        mp.Color = wCol2; mp.Transparency = clamp(trW + 0.26, 0.14, 0.88)
-                                    end
-                                end
-                            end
-                        end
-                    elseif wantWing == "Cyber Mecha" then
-                        local pulse = sin(tNow * fSpd * 2.8) * 0.14
-                        for side = 0, 1 do
-                            local dir = (side == 0) and -1 or 1
-                            for b = 1, 4 do
-                                local p = fxWingParts[side * 4 + b]
-                                local bCF = cfNew(dir * (0.45 + b * 0.22 * scW), baseY + 0.45 - b * 0.12 * scW, 0.55)
-                                    * cfAng(-0.20, dir * -0.25, -dir * (0.28 + b * 0.22 + pulse))
-                                    * cfNew(0, 0.45 * scW, 0)
-                                p.Size = v3(0.14 * scW, (1.58 - b * 0.16) * scW, 0.28 * scW)
-                                p.CFrame = bCF
-                                p.Color = (b % 2 == 1) and wCol or wCol2; p.Transparency = trW
-                                local cp = fxWingParts[8 + side * 4 + b]
-                                if cp then
-                                    cp.Size = v3(0.055 * scW, (1.32 - b * 0.14) * scW, 0.33 * scW)
-                                    cp.CFrame = bCF
-                                    cp.Color = wCore; cp.Transparency = clamp(trW * 0.4, 0.02, 0.5)
-                                end
-                            end
-                        end
-                    else -- Seraph (6 wings: 3 tiers per side, 3 feathers each)
-                        local flap = sin(tNow * fSpd * 2.2) * 0.24
-                        for side = 0, 1 do
-                            local dir = (side == 0) and -1 or 1
-                            for f = 1, 9 do
-                                local p = fxWingParts[side * 9 + f]
-                                local tier = math.ceil(f / 3)
-                                local sub = ((f - 1) % 3) + 1
-                                local fan = (tier == 2 and 0 or (tier == 1 and 0.36 or -0.36)) - (sub - 1) * 0.16
-                                p.Size = v3((1.44 - tier * 0.18 - (sub - 1) * 0.16) * scW, 0.08 * scW, 0.28 * scW)
-                                p.CFrame = cfNew(dir * 0.42, baseY + 0.52 - (tier - 1) * 0.34, 0.50)
-                                    * cfAng(0, dir * (-0.38 - flap), dir * fan)
-                                    * cfNew(dir * (0.62 * scW), -sub * 0.08 * scW, 0)
-                                p.Color = (sub == 1) and wCol or wCol2; p.Transparency = trW
-                            end
-                        end
-                    end
-                end
-
-                -- 4b) Live 3D ParticleTrail Preview inside WorldModel (smooth tangential arcs)
-                local pt = cfg().ParticleTrail
-                local wantTrail = pt.Enabled and (pt.Mode or "Orbit") or ""
-                if fxBuiltMode.trail ~= wantTrail then
-                    clearArr(fxTrailParts)
-                    fxBuiltMode.trail = wantTrail
-                    if wantTrail ~= "" then
-                        for i = 1, 21 do
-                            fxTrailParts[i] = mkFxPart(v3(0.28, 0.08, 0.08), WHITE, Enum.Material.Neon, "sphere")
-                        end
-                    end
-                end
-                if wantTrail ~= "" then
-                    local tCol, tCol2 = styleColors(pt.Style, pt.Color, pt.Speed or 1.0)
-                    local tCore = WHITE:Lerp(tCol, 0.28)
-                    local spd = clamp(pt.Speed or 1.0, 0.3, 2.5)
-                    local wThick = clamp((pt.Width or 0.16) * 0.62, 0.06, 0.22)
-                    local function trailPosAt(strand, ph)
-                        if wantTrail == "Helix" then
-                            return v3(cos(ph) * 1.35, rigCenterY + sin(ph * 0.5) * 1.65, sin(ph) * 1.35)
-                        elseif wantTrail == "Spiral Halo" then
-                            return v3(cos(ph) * 1.15, rigBMax.Y + 0.55 + sin(ph * 2) * 0.12, sin(ph) * 1.15)
-                        elseif wantTrail == "Nine-Tails" or wantTrail == "Kagune" then
-                            local sp = (strand - 2) * 0.58
-                            return v3(sin(sp) * 1.45 + sin(ph) * 0.45, rigCenterY - 0.15 + sin(ph * 0.8) * 0.55, 1.05 + cos(sp) * 0.55)
-                        elseif wantTrail == "Void Slash" or wantTrail == "Bankai" then
-                            local tilt = (strand == 1) and 0.62 or ((strand == 2) and -0.62 or 0.14)
-                            return v3(cos(ph) * 1.85, rigCenterY + sin(ph) * sin(tilt) * 1.85, sin(ph) * cos(tilt) * 1.85)
-                        elseif wantTrail == "Angel Wings" or wantTrail == "Wings" then
-                            local dir = (strand == 1) and -1 or 1
-                            return v3(dir * (1.25 + sin(ph) * 0.35), rigCenterY + 0.35 + cos(ph) * 0.55, 0.95)
-                        else
-                            local tilt = (strand == 1) and 0.45 or ((strand == 2) and -0.45 or 0.12)
-                            return v3(cos(ph) * 1.65, rigCenterY + sin(ph) * sin(tilt) * 1.65, sin(ph) * 1.65)
-                        end
-                    end
-                    for i = 1, 21 do
-                        local strand = ((i - 1) % 3) + 1
-                        local seg = floor((i - 1) / 3)
-                        local ph = tNow * 2.8 * spd - seg * 0.22 + (strand - 1) * ((math.pi * 2) / 3)
-                        local pPos = trailPosAt(strand, ph)
-                        local pNext = trailPosAt(strand, ph + 0.14)
-                        local fade = seg / 6
-                        local sz = wThick * (1.10 - fade * 0.76)
-                        local segLen = max(0.24, (pNext - pPos).Magnitude * 1.45)
-                        fxTrailParts[i].Size = v3(sz, sz, segLen)
-                        fxTrailParts[i].CFrame = ((pNext - pPos).Magnitude > 1e-4) and cfNew(pPos, pNext) or cfNew(pPos)
-                        fxTrailParts[i].Color = (seg == 0) and tCore or tCol:Lerp(tCol2, fade)
-                        fxTrailParts[i].Transparency = 0.06 + fade * 0.72
-                    end
-                end
-
-                -- 4c) Live 3D Satellites Preview (shape-accurate multi-part models)
-                local satShapePv = sat.Shape or "Star"
-                local satSzPv = clamp(sat.Size or 0.45, 0.2, 0.9) * 0.78
-                local wantSat = sat.Enabled and (tostring(clamp(floor(sat.Count or 3), 1, 6)) .. "_" .. satShapePv .. "_" .. tostring(floor(satSzPv * 100))) or ""
-                if fxBuiltMode.sat ~= wantSat then
-                    clearArr(fxSatParts)
-                    table.clear(fxSatMeta)
-                    fxBuiltMode.sat = wantSat
-                    if wantSat ~= "" then
-                        local cnt = clamp(floor(sat.Count or 3), 1, 6)
-                        local function addPvSub(list, szV, shape, mat, tr, mode, off, anim, ax, ay, az)
-                            local p = mkFxPart(szV, WHITE, mat or Enum.Material.Neon, shape)
-                            p.Transparency = tr or 0.08
-                            fxSatParts[#fxSatParts + 1] = p
-                            list[#list + 1] = { part = p, off = off or cfNew(), mode = mode or 1, tr = tr or 0.08, anim = anim, ax = ax, ay = ay, az = az }
-                            return p
-                        end
-                        for i = 1, cnt do
-                            local list = {}
-                            if satShapePv == "Katana" then
-                                addPvSub(list, v3(0.08, 0.11, 0.48) * satSzPv, nil, Enum.Material.Neon, 0.04, 1, cfNew())
-                                addPvSub(list, v3(0.24, 0.24, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(0, 0, -0.25 * satSzPv))
-                                addPvSub(list, v3(0.06, 0.12, 0.09) * satSzPv, nil, Enum.Material.Neon, 0.03, 2, cfNew(0, 0, -0.31 * satSzPv))
-                                addPvSub(list, v3(0.04, 0.07, 1.38) * satSzPv, nil, Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0.03 * satSzPv, -0.95 * satSzPv))
-                                addPvSub(list, v3(0.025, 0.06, 1.38) * satSzPv, nil, Enum.Material.Neon, 0.02, 3, cfNew(0, -0.02 * satSzPv, -0.95 * satSzPv))
-                                addPvSub(list, v3(0.035, 0.11, 0.34) * satSzPv, "wedge", Enum.Material.Neon, 0.02, 3, cfNew(0, 0.01 * satSzPv, -1.80 * satSzPv) * cfAng(0, 0, math.pi))
-                            elseif satShapePv == "Kunai" then
-                                addPvSub(list, v3(0.08, 0.08, 0.46) * satSzPv, nil, Enum.Material.Neon, 0.05, 1, cfNew())
-                                addPvSub(list, v3(0.06, 0.18, 0.84) * satSzPv, "wedge", Enum.Material.Neon, 0.03, 3, cfNew(-0.09 * satSzPv, 0, -0.65 * satSzPv) * cfAng(0, 0, math.pi * 0.5))
-                                addPvSub(list, v3(0.06, 0.18, 0.84) * satSzPv, "wedge", Enum.Material.Neon, 0.03, 3, cfNew(0.09 * satSzPv, 0, -0.65 * satSzPv) * cfAng(0, 0, -math.pi * 0.5))
-                                addPvSub(list, v3(0.05, 0.08, 0.78) * satSzPv, nil, Enum.Material.SmoothPlastic, 0.02, 1, cfNew(0, 0, -0.62 * satSzPv))
-                                for rk = 1, 6 do
-                                    local ra = (rk - 1) * (math.pi / 3)
-                                    addPvSub(list, v3(0.12, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfNew(0, 0, 0.34 * satSzPv) * cfAng(0, ra, 0) * cfNew(0, 0, 0.11 * satSzPv))
-                                end
-                                addPvSub(list, v3(0.14, 0.02, 0.34) * satSzPv, nil, Enum.Material.Neon, 0.12, 2, cfNew(0, 0, 0.62 * satSzPv))
-                            elseif satShapePv == "Shuriken" then
-                                for k = 1, 4 do
-                                    local ba = (k - 1) * (math.pi * 0.5)
-                                    addPvSub(list, v3(0.05, 0.20, 0.66) * satSzPv, "wedge", Enum.Material.SmoothPlastic, 0.02, 1,
-                                        cfAng(0, ba, 0) * cfNew(0.14 * satSzPv, 0, -0.41 * satSzPv) * cfAng(0, -0.38, 0) * cfAng(0, 0, -math.pi * 0.5))
-                                    addPvSub(list, v3(0.03, 0.09, 0.64) * satSzPv, "wedge", Enum.Material.Neon, 0.03, 3,
-                                        cfAng(0, ba, 0) * cfNew(0.20 * satSzPv, 0, -0.43 * satSzPv) * cfAng(0, -0.38, 0) * cfAng(0, 0, -math.pi * 0.5))
-                                end
-                                for rk = 1, 6 do
-                                    local ra = (rk - 1) * (math.pi / 3)
-                                    addPvSub(list, v3(0.14, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.05, 2, cfAng(0, ra, 0) * cfNew(0, 0, 0.14 * satSzPv))
-                                end
-                            elseif satShapePv == "Magic Card" then
-                                addPvSub(list, v3(0.56, 0.88, 0.03) * satSzPv, nil, Enum.Material.Glass, 0.24, 1, cfNew())
-                                addPvSub(list, v3(0.60, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(0, 0.44 * satSzPv, 0))
-                                addPvSub(list, v3(0.60, 0.05, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(0, -0.44 * satSzPv, 0))
-                                addPvSub(list, v3(0.05, 0.90, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(0.28 * satSzPv, 0, 0))
-                                addPvSub(list, v3(0.05, 0.90, 0.05) * satSzPv, nil, Enum.Material.Neon, 0.04, 2, cfNew(-0.28 * satSzPv, 0, 0))
-                                addPvSub(list, v3(0.22, 0.22, 0.06) * satSzPv, nil, Enum.Material.Neon, 0.04, 3, cfNew(0, 0, 0.04 * satSzPv) * cfAng(0, 0, math.pi * 0.25))
-                            elseif satShapePv == "Spirit Flame" then
-                                addPvSub(list, v3(0.26, 0.36, 0.26) * satSzPv, "sphere", Enum.Material.Neon, 0.03, 3, cfNew())
-                                addPvSub(list, v3(0.42, 0.58, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.32, 1, cfNew(0, 0.06 * satSzPv, 0))
-                                for fk = 1, 5 do
-                                    local fa = (fk - 1) * (math.pi * 2 / 5)
-                                    addPvSub(list, v3(0.12, 0.56, 0.12) * satSzPv, "sphere", Enum.Material.Neon, 0.12, (fk % 2 == 1) and 1 or 2,
-                                        cfAng(0, fa, 0) * cfNew(0, 0.24 * satSzPv, 0.13 * satSzPv) * cfAng(-0.20, 0, 0))
-                                end
-                            elseif satShapePv == "Crescent" then
-                                for k = -6, 6 do
-                                    local f = k / 6
-                                    local ca = f * 1.46
-                                    local taper = max(0.08, (1 - f * f) ^ 0.72)
-                                    local bly = (0.025 + taper * 0.19) * satSzPv
-                                    addPvSub(list, v3(bly, 0.21 * satSzPv, 0.075 * satSzPv), "sphere", Enum.Material.Neon, 0.03, (abs(k) >= 4) and 2 or 1,
-                                        cfNew(cos(ca) * 0.55 * satSzPv - 0.13 * satSzPv, sin(ca) * 0.55 * satSzPv, 0) * cfAng(0, 0, ca))
-                                end
-                                local starP = cfNew(0.23 * satSzPv, 0.04 * satSzPv, 0)
-                                addPvSub(list, v3(0.055, 0.36, 0.055) * satSzPv, "sphere", Enum.Material.Neon, 0.02, 3, starP)
-                                addPvSub(list, v3(0.32, 0.055, 0.055) * satSzPv, "sphere", Enum.Material.Neon, 0.02, 3, starP)
-                                addPvSub(list, v3(0.09, 0.13, 0.09) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew(0.02 * satSzPv, -0.76 * satSzPv, 0))
-                            elseif satShapePv == "Butterfly" then
-                                addPvSub(list, v3(0.10, 0.10, 0.72) * satSzPv, "sphere", Enum.Material.Neon, 0.05, 3, cfNew())
-                                addPvSub(list, v3(0.82, 0.04, 0.52) * satSzPv, "sphere", Enum.Material.Neon, 0.18, 1, cfNew(-0.44 * satSzPv, 0, -0.14 * satSzPv), "wingL")
-                                addPvSub(list, v3(0.82, 0.04, 0.52) * satSzPv, "sphere", Enum.Material.Neon, 0.18, 1, cfNew(0.44 * satSzPv, 0, -0.14 * satSzPv), "wingR")
-                                addPvSub(list, v3(0.52, 0.04, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.22, 2, cfNew(-0.30 * satSzPv, 0, 0.28 * satSzPv), "wingL")
-                                addPvSub(list, v3(0.52, 0.04, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.22, 2, cfNew(0.30 * satSzPv, 0, 0.28 * satSzPv), "wingR")
-                            elseif satShapePv == "Planet" then
-                                addPvSub(list, v3(0.56, 0.56, 0.56) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.06, 1, cfNew())
-                                for rk = 1, 10 do
-                                    local ra = (rk - 1) * (math.pi * 2 / 10)
-                                    addPvSub(list, v3(0.26, 0.03, 0.07) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 2, cfAng(0.36, 0, -0.22) * cfAng(0, ra, 0) * cfNew(0, 0, 0.54 * satSzPv))
-                                end
-                                addPvSub(list, v3(0.17, 0.17, 0.17) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.03, 3, cfNew(0.82 * satSzPv, 0, 0))
-                            elseif satShapePv == "Snowflake" then
-                                addPvSub(list, v3(0.16, 0.14, 0.16) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew())
-                                for k = 1, 3 do
-                                    local sa = (k - 1) * (math.pi / 3)
-                                    addPvSub(list, v3(0.07, 0.04, 1.38) * satSzPv, "sphere", Enum.Material.Neon, 0.06, 1, cfAng(0, sa, 0))
-                                    addPvSub(list, v3(0.045, 0.035, 0.34) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.40 * satSzPv) * cfAng(0, 0.78, 0) * cfNew(0, 0, 0.14 * satSzPv))
-                                    addPvSub(list, v3(0.045, 0.035, 0.34) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, 0.40 * satSzPv) * cfAng(0, -0.78, 0) * cfNew(0, 0, 0.14 * satSzPv))
-                                    addPvSub(list, v3(0.045, 0.035, 0.34) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.40 * satSzPv) * cfAng(0, 0.78, 0) * cfNew(0, 0, -0.14 * satSzPv))
-                                    addPvSub(list, v3(0.045, 0.035, 0.34) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, sa, 0) * cfNew(0, 0, -0.40 * satSzPv) * cfAng(0, -0.78, 0) * cfNew(0, 0, -0.14 * satSzPv))
-                                end
-                            elseif satShapePv == "Sakura" then
-                                addPvSub(list, v3(0.24, 0.18, 0.24) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew())
-                                for k = 1, 5 do
-                                    local pa = (k - 1) * (math.pi * 2 / 5)
-                                    addPvSub(list, v3(0.25, 0.05, 0.56) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, pa, 0) * cfAng(0.22, 0, 0) * cfNew(0, 0, -0.37 * satSzPv) * cfAng(0, 0.16, 0))
-                                    addPvSub(list, v3(0.25, 0.05, 0.56) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, pa, 0) * cfAng(0.22, 0, 0) * cfNew(0, 0, -0.37 * satSzPv) * cfAng(0, -0.16, 0))
-                                    addPvSub(list, v3(0.07, 0.07, 0.07) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.05, 2, cfAng(0, pa + 0.31, 0) * cfNew(0, 0.08 * satSzPv, -0.21 * satSzPv))
-                                end
-                            elseif satShapePv == "Lotus" then
-                                addPvSub(list, v3(0.26, 0.22, 0.26) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew())
-                                for k = 1, 6 do
-                                    local pa = (k - 1) * (math.pi / 3)
-                                    addPvSub(list, v3(0.28, 0.05, 0.64) * satSzPv, "sphere", Enum.Material.Neon, 0.14, 1, cfAng(0, pa, 0) * cfAng(0.50, 0, 0) * cfNew(0, 0, -0.42 * satSzPv))
-                                end
-                                for k = 1, 6 do
-                                    local pa = (k - 1) * (math.pi / 3) + 0.52
-                                    addPvSub(list, v3(0.19, 0.05, 0.46) * satSzPv, "sphere", Enum.Material.Neon, 0.10, 2, cfAng(0, pa, 0) * cfAng(0.92, 0, 0) * cfNew(0, 0, -0.28 * satSzPv))
-                                end
-                            elseif satShapePv == "Clover" then
-                                addPvSub(list, v3(0.20, 0.18, 0.20) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 3, cfNew())
-                                for k = 1, 4 do
-                                    local pa = (k - 1) * (math.pi * 0.5)
-                                    addPvSub(list, v3(0.28, 0.05, 0.50) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, pa, 0) * cfAng(0.14, 0, 0) * cfNew(0, 0, -0.34 * satSzPv) * cfAng(0, 0.30, 0))
-                                    addPvSub(list, v3(0.28, 0.05, 0.50) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 1, cfAng(0, pa, 0) * cfAng(0.14, 0, 0) * cfNew(0, 0, -0.34 * satSzPv) * cfAng(0, -0.30, 0))
-                                    addPvSub(list, v3(0.07, 0.07, 0.07) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.08, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0.05 * satSzPv, -0.42 * satSzPv))
-                                end
-                                addPvSub(list, v3(0.06, 0.05, 0.42) * satSzPv, "sphere", Enum.Material.Neon, 0.12, 2, cfNew(0, -0.02 * satSzPv, 0.27 * satSzPv) * cfAng(0.28, 0.22, 0))
-                            else -- Star
-                                addPvSub(list, v3(0.24, 0.24, 0.24) * satSzPv, Enum.PartType.Ball, Enum.Material.Neon, 0.03, 3, cfNew())
-                                for k = 1, 4 do
-                                    local pa = (k - 1) * (math.pi * 0.5)
-                                    addPvSub(list, v3(0.14, 0.10, 0.74) * satSzPv, "sphere", Enum.Material.Neon, 0.04, 1, cfAng(0, pa, 0) * cfNew(0, 0, -0.36 * satSzPv))
-                                    addPvSub(list, v3(0.09, 0.08, 0.46) * satSzPv, "sphere", Enum.Material.Neon, 0.08, 2, cfAng(0, pa + math.pi * 0.25, 0) * cfNew(0, 0, -0.25 * satSzPv))
-                                end
-                            end
-                            fxSatMeta[i] = list
-                        end
-                    end
-                end
-                if wantSat ~= "" and #fxSatMeta > 0 then
-                    local sCol, sCol2 = styleColors(sat.Style, sat.Color, sat.Speed or 1.4)
-                    local sBlade = sCol2:Lerp(WHITE, 0.44)
-                    local cnt = #fxSatMeta
-                    local sr = clamp(sat.Radius or 3.2, 1.5, 5.0) * 0.65
-                    local sSpd = clamp(sat.Speed or 1.4, 0.3, 3.5)
-                    for i = 1, cnt do
-                        local phase = (i - 1) * ((math.pi * 2) / cnt)
-                        local ang = tNow * sSpd * 1.85 + phase
-                        local pos = v3(cos(ang) * sr, rigCenterY + (sat.Height or 0.8) * 0.45 + sin(ang * 2 + i) * 0.28, sin(ang) * sr)
-                        local bCF
-                        if satShapePv == "Butterfly" or satShapePv == "Kunai" or satShapePv == "Katana" then
-                            bCF = cfNew(pos, pos + v3(-sin(ang), 0, cos(ang))) * cfAng(0, 0, 0.25 * sin(tNow * 2 + phase))
-                        elseif satShapePv == "Shuriken" then
-                            bCF = cfNew(pos) * cfAng(0.25, tNow * 8.5 + phase, 0.18)
-                        else
-                            bCF = cfNew(pos) * cfAng(0.35 + 0.12 * sin(tNow * 1.6 + phase), tNow * 1.8 + phase, 0)
-                        end
-                        local flap = sin(tNow * 9.0 + phase) * 0.56
-                        for _, item in ipairs(fxSatMeta[i]) do
-                            item.part.Color = (item.mode == 3) and sBlade or ((item.mode == 2) and sCol2 or sCol)
-                            item.part.Transparency = item.tr
-                            if item.anim == "wingL" then
-                                item.part.CFrame = bCF * cfAng(0, 0, -flap) * item.off
-                            elseif item.anim == "wingR" then
-                                item.part.CFrame = bCF * cfAng(0, 0, flap) * item.off
-                            else
-                                item.part.CFrame = bCF * item.off
-                            end
-                        end
-                    end
-                end
-
-                -- Footer readout
-                local modeTags = {}
-                if espOn then tinsert(modeTags, tostring(e.BoxType)) end
-                if espOn and e.Skeleton then tinsert(modeTags, "Скелет") end
-                if sc.Enabled or (espOn and e.Chams) then tinsert(modeTags, "Чамсы") end
-                if ch.Enabled then tinsert(modeTags, "Шляпа") end
-                if pt.Enabled then tinsert(modeTags, "Ленты") end
-                if aw.Enabled then tinsert(modeTags, "Крылья") end
-                if sat.Enabled then tinsert(modeTags, "Спутники") end
-                pvFooter.Text = (#modeTags > 0) and (table.concat(modeTags, " · ") .. string.format("  %.1fx", 1 / zoomMult)) or "ЛКМ: вращать · Колесо: зум"
-
-                -- 5) 2D ESP Overlay Projected From Real 3D Rig
-                local function hideOverlay2D()
-                    pvFill.Visible, pvFillBar.Visible, pvGlowBox.Visible = false, false, false
-                    pvHpBg.Visible, pvHeadDot.Visible, pvLookLine.Visible = false, false, false
-                    pvNameBg.Visible, pvNameLbl.Visible, pvSubLbl.Visible = false, false, false
-                    for i = 1, #pvSegs do pvSegs[i].Visible = false end
-                    for i = 1, #pvBones do pvBones[i].Visible = false end
-                    for i = 1, #pvJointFrames do pvJointFrames[i].Visible = false end
-                end
-                if not espOn then
-                    hideOverlay2D()
-                    return
-                end
-
-                local W, H = ov2d.AbsoluteSize.X, ov2d.AbsoluteSize.Y
-                if W < 20 or H < 20 then
-                    hideOverlay2D()
-                    return
-                end
-                local aspect = W / H
-
-                local cPts = {}
-                local xs, ys = { rigBMin.X, rigBMax.X }, { rigBMin.Y, rigBMax.Y }
-                local zs = { rigBMin.Z, rigBMax.Z }
-                local minSX, minSY, maxSX, maxSY = 1e6, 1e6, -1e6, -1e6
-                for xi = 1, 2 do
-                    for yi = 1, 2 do
-                        for zi = 1, 2 do
-                            local pt = projVP(v3(xs[xi], ys[yi], zs[zi]), camCF, W, H, aspect)
-                            if pt then
-                                cPts[#cPts + 1] = pt
-                                if pt.X < minSX then minSX = pt.X end
-                                if pt.Y < minSY then minSY = pt.Y end
-                                if pt.X > maxSX then maxSX = pt.X end
-                                if pt.Y > maxSY then maxSY = pt.Y end
-                            end
-                        end
-                    end
-                end
-                if #cPts < 4 then
-                    hideOverlay2D()
-                    return
-                end
-
-                local bw, bh = max(12, maxSX - minSX), max(24, maxSY - minSY)
-                local col = e.Rainbow and rainbow or e.Colors.Enemy
-                local bt = e.BoxType
-
-                pvFill.Visible = e.BoxFill and bt ~= "3D" and bt ~= "3D Corner"
-                pvFillBar.Visible = pvFill.Visible
-                if pvFill.Visible then
-                    pvFill.Position = UDim2.fromOffset(minSX, minSY)
-                    pvFill.Size = UDim2.fromOffset(bw, bh)
-                    pvFill.BackgroundColor3 = rgb(12, 16, 24):Lerp(col, 0.30)
-                    pvFill.BackgroundTransparency = 1 - clamp(e.FillOpacity * 0.95, 0.06, 0.72)
-                    pvFillBar.Position = UDim2.fromOffset(minSX + 1, minSY + 1)
-                    pvFillBar.Size = UDim2.fromOffset(max(2, bw - 2), 2)
-                    pvFillBar.BackgroundColor3 = col:Lerp(WHITE, 0.35)
-                end
-
-                pvGlowBox.Visible = e.BoxGlow and bt ~= "3D" and bt ~= "3D Corner"
-                if pvGlowBox.Visible then
-                    pvGlowBox.Position = UDim2.fromOffset(minSX - 2, minSY - 2)
-                    pvGlowBox.Size = UDim2.fromOffset(bw + 4, bh + 4)
-                    pvGlowSt.Color = col:Lerp(WHITE, 0.25)
-                    pvGlowSt.Transparency = 0.60 + sin(tNow * 3.0) * 0.14
-                end
-
-                local th = clamp(e.BoxThickness, 1, 3)
-                local used = 0
-                local function seg(p1, p2)
-                    if not (p1 and p2) then return end
-                    used += 1
-                    if used <= #pvSegs then
-                        drawLineFrame(pvSegs[used], p1.X, p1.Y, p2.X, p2.Y, col, th, 0)
-                    end
-                end
-                if bt == "3D" and #cPts == 8 then
-                    -- cPts order: (1:000, 2:001, 3:010, 4:011, 5:100, 6:101, 7:110, 8:111)
-                    local ed3 = { {1,2},{2,6},{6,5},{5,1}, {3,4},{4,8},{8,7},{7,3}, {1,3},{2,4},{5,7},{6,8} }
-                    for _, ed in ipairs(ed3) do seg(cPts[ed[1]], cPts[ed[2]]) end
-                elseif bt == "3D Corner" and #cPts == 8 then
-                    local ed3 = { {1,2},{2,6},{6,5},{5,1}, {3,4},{4,8},{8,7},{7,3}, {1,3},{2,4},{5,7},{6,8} }
-                    for _, ed in ipairs(ed3) do
-                        local a, b = cPts[ed[1]], cPts[ed[2]]
-                        seg(a, a:Lerp(b, 0.28))
-                        seg(b, b:Lerp(a, 0.28))
-                    end
-                elseif bt == "Corner" then
-                    local armX, armY = bw * 0.26, bh * 0.18
-                    seg(v2(minSX, minSY), v2(minSX + armX, minSY)); seg(v2(minSX, minSY), v2(minSX, minSY + armY))
-                    seg(v2(maxSX, minSY), v2(maxSX - armX, minSY)); seg(v2(maxSX, minSY), v2(maxSX, minSY + armY))
-                    seg(v2(minSX, maxSY), v2(minSX + armX, maxSY)); seg(v2(minSX, maxSY), v2(minSX, maxSY - armY))
-                    seg(v2(maxSX, maxSY), v2(maxSX - armX, maxSY)); seg(v2(maxSX, maxSY), v2(maxSX, maxSY - armY))
-                else
-                    seg(v2(minSX, minSY), v2(maxSX, minSY))
-                    seg(v2(maxSX, minSY), v2(maxSX, maxSY))
-                    seg(v2(maxSX, maxSY), v2(minSX, maxSY))
-                    seg(v2(minSX, maxSY), v2(minSX, minSY))
-                end
-                for i = used + 1, #pvSegs do pvSegs[i].Visible = false end
-
-                pvHpBg.Visible = e.HealthBar
-                if e.HealthBar then
-                    local hpP = 0.78 + sin(tNow * 1.5) * 0.12
-                    pvHpBg.Position = UDim2.fromOffset(minSX - 7, minSY)
-                    pvHpBg.Size = UDim2.fromOffset(3, bh)
-                    pvHpFill.Size = UDim2.fromScale(1, hpP)
-                    pvHpFill.BackgroundColor3 = healthColor(hpP)
-                    pvHpTrail.Visible = e.HealthTrail
-                    pvHpTrail.Size = UDim2.fromScale(1, min(1, hpP + 0.12))
-                end
-
-                local headPos2 = rigHead and projVP(rigHead.Position, camCF, W, H, aspect)
-                pvHeadDot.Visible = e.HeadDot and headPos2 ~= nil
-                if pvHeadDot.Visible then
-                    pvHeadDot.Position = UDim2.fromOffset(headPos2.X, headPos2.Y)
-                    pvHeadDot.BackgroundColor3 = e.HeadDotFilled and col or WHITE
-                    pvHeadDot.BackgroundTransparency = e.HeadDotFilled and 0 or 1
-                    pvHeadSt.Color = e.HeadDotFilled and BLACK or col
-                end
-
-                local lookEnd2 = rigHead and projVP(rigHead.Position + rigHead.CFrame.LookVector * 2.4, camCF, W, H, aspect)
-                if e.LookLine and headPos2 and lookEnd2 then
-                    drawLineFrame(pvLookLine, headPos2.X, headPos2.Y, lookEnd2.X, lookEnd2.Y, e.Colors.Look, 1.5, 0.1)
-                else
-                    pvLookLine.Visible = false
-                end
-
-                -- 3D Projected Rig Skeleton
-                local jUsed = {}
-                for i = 1, #pvBones do
-                    local ed = rigEdges[i]
-                    local paPart = ed and rigJoints[ed[1]]
-                    local pbPart = ed and rigJoints[ed[2]]
-                    if e.Skeleton and paPart and pbPart then
-                        local p1 = projVP(paPart.Position, camCF, W, H, aspect)
-                        local p2 = projVP(pbPart.Position, camCF, W, H, aspect)
-                        if p1 and p2 then
-                            drawLineFrame(pvBones[i], p1.X, p1.Y, p2.X, p2.Y, e.Colors.Skeleton, clamp(e.SkeletonThickness, 1, 2.5), 0.1)
-                            jUsed[ed[1]] = p1
-                            jUsed[ed[2]] = p2
-                        else
-                            pvBones[i].Visible = false
-                        end
-                    else
-                        pvBones[i].Visible = false
-                    end
-                end
-                local jIdx = 0
-                if e.Skeleton and e.SkeletonJoints then
-                    for jName, jp in pairs(jUsed) do
-                        if not (jName == "Head" and e.HeadDot) then
-                            jIdx += 1
-                            if jIdx <= #pvJointFrames then
-                                pvJointFrames[jIdx].Position = UDim2.fromOffset(jp.X, jp.Y)
-                                pvJointFrames[jIdx].BackgroundColor3 = WHITE:Lerp(e.Colors.Skeleton, 0.35)
-                                pvJointFrames[jIdx].Visible = true
-                            end
-                        end
-                    end
-                end
-                for i = jIdx + 1, #pvJointFrames do pvJointFrames[i].Visible = false end
-
-                local cx = (minSX + maxSX) * 0.5
-                pvNameLbl.Visible = e.ShowName
-                pvNameBg.Visible = e.ShowName and e.NamePlate
-                if e.ShowName then
-                    local disp = (LP and LP.DisplayName) or "glupost"
-                    pvNameLbl.Text = (e.PriorityTarget and "★ " or "") .. disp
-                    pvNameLbl.Position = UDim2.fromOffset(cx, minSY - 6)
-                    pvNameLbl.TextColor3 = e.NamePlate and WHITE:Lerp(col, 0.25) or col
-                    pvNameLbl.TextStrokeTransparency = e.TextOutline and 0.35 or 1
-                    pvNameBg.Position = UDim2.fromOffset(cx, minSY - 4)
-                    pvNameBg.Size = UDim2.fromOffset(max(64, #disp * 7 + 14), 17)
-                    pvNameBar.BackgroundColor3 = col:Lerp(WHITE, 0.25)
-                end
-
-                local subParts = {}
-                if e.ShowHealth then tinsert(subParts, "HP 82") end
-                if e.ShowDistance then tinsert(subParts, "42 st") end
-                if e.ShowTool then tinsert(subParts, "[Katana]") end
-                pvSubLbl.Visible = #subParts > 0
-                if pvSubLbl.Visible then
-                    pvSubLbl.Position = UDim2.fromOffset(cx, maxSY + 4)
-                    pvSubLbl.Text = table.concat(subParts, " · ")
-                end
-            end)
-        end
 
         local function makeGroupControls(parentContainer, tabObj, groupTitle, cardStroke, expandGroupFn)
             local box = {}
@@ -26298,7 +21721,7 @@ Library, SaveManager = (function()
                 o = o or {}
                 local val = o.Default and true or false
                 local row = regTheme(mk("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 27),
+                    Size = UDim2.new(1, 0, 0, 26),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = TH.CtrlHover,
                     BackgroundTransparency = 1,
@@ -26307,13 +21730,11 @@ Library, SaveManager = (function()
                     ZIndex = 6,
                 }, parentContainer), "BackgroundColor3", "CtrlHover")
                 corner(row, 4)
-                local rowSt = stroke(row, TH.Border, 1, 1)
-                regTheme(rowSt, "Color", "Border")
                 pad(row, 5, 5, 3, 3)
-                mk("UISizeConstraint", { MinSize = v2(0, 27) }, row)
+                mk("UISizeConstraint", { MinSize = v2(0, 26) }, row)
                 local lbl = mk("TextLabel", {
                     Position = UDim2.fromOffset(0, 0),
-                    Size = UDim2.new(1, -40, 0, 20),
+                    Size = UDim2.new(1, -38, 0, 19),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
                     Font = F_MED,
@@ -26327,9 +21748,8 @@ Library, SaveManager = (function()
                 local sw = mk("Frame", {
                     AnchorPoint = v2(1, 0.5),
                     Position = UDim2.new(1, 0, 0.5, 0),
-                    Size = UDim2.fromOffset(32, 16),
+                    Size = UDim2.fromOffset(30, 15),
                     BackgroundColor3 = val and TH.AccentSoft or TH.CtrlBg,
-                    BackgroundTransparency = 0,
                     BorderSizePixel = 0,
                     ZIndex = 7,
                 }, row)
@@ -26337,8 +21757,8 @@ Library, SaveManager = (function()
                 local swSt = stroke(sw, val and TH.Accent or TH.BorderStrong, 1, 0)
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0, 0.5),
-                    Position = UDim2.new(0, val and 18 or 2, 0.5, 0),
-                    Size = UDim2.fromOffset(12, 12),
+                    Position = UDim2.new(0, val and 17 or 2, 0.5, 0),
+                    Size = UDim2.fromOffset(11, 11),
                     BackgroundColor3 = val and WHITE or TH.SubText,
                     BorderSizePixel = 0,
                     ZIndex = 8,
@@ -26347,15 +21767,23 @@ Library, SaveManager = (function()
 
                 local obj = { Value = val, _cbs = {} }
                 local function refresh(animate)
-                    tw(sw, 0.12, { BackgroundColor3 = obj.Value and TH.AccentSoft or TH.CtrlBg, BackgroundTransparency = 0 })
-                    tw(swSt, 0.12, { Color = obj.Value and TH.Accent or TH.BorderStrong, Transparency = 0 })
+                    local swCol = obj.Value and TH.AccentSoft or TH.CtrlBg
+                    local stCol = obj.Value and TH.Accent or TH.BorderStrong
+                    local knPos = UDim2.new(0, obj.Value and 17 or 2, 0.5, 0)
+                    local knCol = obj.Value and WHITE or TH.SubText
+                    local txCol = obj.Value and TH.Text or TH.SubText
                     if animate then
-                        twS(knob, 0.16, Enum.EasingStyle.Back, { Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0), BackgroundColor3 = obj.Value and WHITE or TH.SubText })
+                        tw(sw, 0.10, { BackgroundColor3 = swCol })
+                        tw(swSt, 0.10, { Color = stCol })
+                        tw(knob, 0.11, { Position = knPos, BackgroundColor3 = knCol })
+                        tw(lbl, 0.10, { TextColor3 = txCol })
                     else
-                        knob.Position = UDim2.new(0, obj.Value and 18 or 2, 0.5, 0)
-                        knob.BackgroundColor3 = obj.Value and WHITE or TH.SubText
+                        sw.BackgroundColor3 = swCol
+                        swSt.Color = stCol
+                        knob.Position = knPos
+                        knob.BackgroundColor3 = knCol
+                        lbl.TextColor3 = txCol
                     end
-                    tw(lbl, 0.12, { TextColor3 = obj.Value and TH.Text or TH.SubText })
                 end
                 tinsert(lib._accentRefs, {
                     fn = function()
@@ -26365,16 +21793,7 @@ Library, SaveManager = (function()
                         end
                     end,
                 })
-                regThemeFn(function()
-                    if lbl and lbl.Parent then lbl.TextColor3 = obj.Value and TH.Text or TH.SubText end
-                    if sw and sw.Parent then
-                        sw.BackgroundColor3 = obj.Value and TH.AccentSoft or TH.CtrlBg
-                        swSt.Color = obj.Value and TH.Accent or TH.BorderStrong
-                    end
-                    if knob and knob.Parent then
-                        knob.BackgroundColor3 = obj.Value and WHITE or TH.SubText
-                    end
-                end)
+                regThemeFn(function() refresh(false) end)
 
                 function obj:OnChanged(fn) tinsert(obj._cbs, fn) end
                 function obj:SetValue(nv)
@@ -26385,14 +21804,8 @@ Library, SaveManager = (function()
                     if o.Callback then o.Callback(nv) end
                     for _, fn in ipairs(obj._cbs) do pcall(fn, nv) end
                 end
-                conn(row.MouseEnter, function()
-                    tw(row, 0.10, { BackgroundTransparency = 0.45 })
-                    tw(rowSt, 0.10, { Transparency = 0.55 })
-                end)
-                conn(row.MouseLeave, function()
-                    tw(row, 0.10, { BackgroundTransparency = 1 })
-                    tw(rowSt, 0.10, { Transparency = 1 })
-                end)
+                conn(row.MouseEnter, function() tw(row, 0.08, { BackgroundTransparency = 0.55 }) end)
+                conn(row.MouseLeave, function() tw(row, 0.08, { BackgroundTransparency = 1 }) end)
                 conn(row.MouseButton1Click, function()
                     playUiClick(obj.Value and 0.96 or 1.12)
                     obj:SetValue(not obj.Value)
@@ -26407,8 +21820,9 @@ Library, SaveManager = (function()
             function box:AddSlider(idx, o)
                 o = o or {}
                 local mn, mx = tonumber(o.Min) or 0, tonumber(o.Max) or 100
-                local rnd = tonumber(o.Rounding) or 0
+                local rnd = max(0, floor(tonumber(o.Rounding) or 0))
                 local mult = 10 ^ rnd
+                local step = (rnd > 0) and (1 / mult) or 1
                 local function fmtVal(v)
                     local r = floor(v * mult + 0.5) / mult
                     if rnd <= 0 then return tostring(floor(r + 0.5)) end
@@ -26417,13 +21831,13 @@ Library, SaveManager = (function()
                 local val = clamp(tonumber(o.Default) or mn, mn, mx)
 
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 39),
+                    Size = UDim2.new(1, 0, 0, 38),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
                 regTheme(mk("TextLabel", {
                     Position = UDim2.fromOffset(2, 0),
-                    Size = UDim2.new(1, -62, 0, 18),
+                    Size = UDim2.new(1, -62, 0, 17),
                     BackgroundTransparency = 1,
                     Font = F_MED,
                     TextSize = 13,
@@ -26436,21 +21850,21 @@ Library, SaveManager = (function()
                 local valBox = regTheme(regTheme(regTheme(mk("TextBox", {
                     AnchorPoint = v2(1, 0),
                     Position = UDim2.new(1, -2, 0, 0),
-                    Size = UDim2.fromOffset(54, 19),
+                    Size = UDim2.fromOffset(54, 18),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Font = F_MONO,
-                    TextSize = 12,
-                    TextColor3 = TH.Text,
+                    TextSize = 11,
+                    TextColor3 = TH.SubText,
                     Text = fmtVal(val),
                     ClearTextOnFocus = false,
                     ZIndex = 7,
-                }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
+                }, wrap), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "SubText")
                 corner(valBox, 3)
                 local valBoxStroke = themedStroke(valBox, "Border", 1, 0.08)
 
                 local hit = mk("TextButton", {
-                    Position = UDim2.fromOffset(2, 22),
+                    Position = UDim2.fromOffset(2, 20),
                     Size = UDim2.new(1, -4, 0, 16),
                     BackgroundTransparency = 1,
                     Text = "",
@@ -26467,113 +21881,140 @@ Library, SaveManager = (function()
                     ZIndex = 7,
                 }, hit), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha")
                 corner(track, 2)
-                themedStroke(track, "Border", 1, 0.12)
+                themedStroke(track, "Border", 1, 0.14)
                 local fill = mk("Frame", {
                     Name = "NoPanelBg",
-                    Size = UDim2.fromScale(0.5, 1),
-                    BackgroundColor3 = WHITE,
-                    BackgroundTransparency = 0,
+                    Size = UDim2.fromScale(0, 1),
+                    BackgroundColor3 = TH.Accent,
                     BorderSizePixel = 0,
                     ZIndex = 8,
                 }, track)
                 corner(fill, 2)
-                attachAccentGradient(fill, 0)
-                local knobHalo = mk("Frame", {
-                    Name = "NoPanelBg",
-                    AnchorPoint = v2(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.5),
-                    Size = UDim2.fromOffset(18, 18),
-                    BackgroundColor3 = TH.Accent,
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    ZIndex = 8,
-                }, track)
-                corner(knobHalo, 99)
-                regAccent(knobHalo, "BackgroundColor3", "solid")
+                regAccent(fill, "BackgroundColor3", "solid")
                 local knob = mk("Frame", {
                     AnchorPoint = v2(0.5, 0.5),
-                    Position = UDim2.fromScale(0.5, 0.5),
+                    Position = UDim2.fromScale(0, 0.5),
                     Size = UDim2.fromOffset(10, 10),
-                    BackgroundColor3 = WHITE,
+                    BackgroundColor3 = TH.Text,
                     BorderSizePixel = 0,
                     ZIndex = 9,
                 }, track)
                 corner(knob, 99)
-                stroke(knob, TH.Accent, 1.5, 0.08)
-                regAccent(knob:FindFirstChildWhichIsA("UIStroke"), "Color", "solid")
+                local knobSt = stroke(knob, TH.Accent, 1.5, 0.05)
+                regAccent(knobSt, "Color", "solid")
+                regThemeFn(function()
+                    if knob and knob.Parent then knob.BackgroundColor3 = TH.Text end
+                end)
 
                 local obj = { Value = val, Min = mn, Max = mx, _cbs = {} }
-                local function refresh()
+                local function applyVisual(instant)
                     local p = (mx > mn) and clamp((obj.Value - mn) / (mx - mn), 0, 1) or 0
-                    tw(fill, 0.06, { Size = UDim2.fromScale(p, 1) })
-                    tw(knob, 0.06, { Position = UDim2.fromScale(p, 0.5) })
-                    tw(knobHalo, 0.06, { Position = UDim2.fromScale(p, 0.5) })
+                    local fs, kp = UDim2.fromScale(p, 1), UDim2.fromScale(p, 0.5)
+                    if instant then
+                        fill.Size = fs
+                        knob.Position = kp
+                    else
+                        tw(fill, 0.07, { Size = fs })
+                        tw(knob, 0.07, { Position = kp })
+                    end
                     valBox.Text = fmtVal(obj.Value)
                 end
+
+                local dragging = false
                 function obj:OnChanged(fn) tinsert(obj._cbs, fn) end
-                function obj:SetValue(nv)
-                    local num = tonumber(nv)
-                    if not num or num ~= num then refresh() return end
+                function obj:SetValue(nv, instant)
+                    local raw = nv
+                    if type(raw) == "string" then
+                        raw = raw:gsub(",", "."):match("%-?%d+%.?%d*")
+                    end
+                    local num = tonumber(raw)
+                    if not num or num ~= num then
+                        applyVisual(true)
+                        return
+                    end
                     num = clamp(floor(num * mult + 0.5) / mult, mn, mx)
-                    if obj.Value == num then refresh() return end
+                    if obj.Value == num then
+                        applyVisual(instant or dragging)
+                        return
+                    end
                     obj.Value = num
-                    refresh()
+                    applyVisual(instant or dragging)
                     if o.Callback then o.Callback(num) end
                     for _, fn in ipairs(obj._cbs) do pcall(fn, num) end
                 end
 
-                local dragging = false
-                local function updateFromX(px)
+                local function setFocusStyle(active)
+                    valBoxStroke.Color = active and TH.Accent or TH.Border
+                    valBox.TextColor3 = active and TH.Text or TH.SubText
+                    knob.Size = active and UDim2.fromOffset(12, 12) or UDim2.fromOffset(10, 10)
+                end
+                local function updateFromX(px, fine)
                     local ax, aw = track.AbsolutePosition.X, max(1, track.AbsoluteSize.X)
                     local p = clamp((px - ax) / aw, 0, 1)
-                    obj:SetValue(mn + (mx - mn) * p)
+                    local nextVal = mn + (mx - mn) * p
+                    if fine then
+                        local curP = (mx > mn) and ((obj.Value - mn) / (mx - mn)) or 0
+                        nextVal = mn + (mx - mn) * clamp(curP + (p - curP) * 0.2, 0, 1)
+                    end
+                    obj:SetValue(nextVal, true)
                 end
+
+                local hovering = false
                 conn(hit.MouseEnter, function()
-                    tw(knob, 0.12, { Size = UDim2.fromOffset(12, 12) })
-                    tw(knobHalo, 0.12, { BackgroundTransparency = 0.78 })
+                    hovering = true
+                    if not dragging then knob.Size = UDim2.fromOffset(11, 11) end
                 end)
                 conn(hit.MouseLeave, function()
-                    if not dragging then
-                        tw(knob, 0.12, { Size = UDim2.fromOffset(10, 10) })
-                        tw(knobHalo, 0.12, { BackgroundTransparency = 1 })
-                    end
+                    hovering = false
+                    if not dragging then knob.Size = UDim2.fromOffset(10, 10) end
                 end)
                 conn(hit.InputBegan, function(inp)
                     if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                        playUiClick(1.0)
                         dragging = true
-                        tw(knob, 0.10, { Size = UDim2.fromOffset(13, 13) })
-                        tw(knobHalo, 0.10, { BackgroundTransparency = 0.68 })
-                        tw(valBoxStroke, 0.10, { Color = TH.Accent, Transparency = 0.04 })
-                        tw(valBox, 0.10, { TextColor3 = TH.Accent })
-                        updateFromX(inp.Position.X)
+                        setFocusStyle(true)
+                        updateFromX(inp.Position.X, false)
+                        setActiveDrag({
+                            tag = "slider",
+                            onMove = function(mInp)
+                                if not (hit.Parent and win._visible) then
+                                    clearActiveDrag("slider")
+                                    return
+                                end
+                                if mInp.UserInputType == Enum.UserInputType.MouseMovement or mInp.UserInputType == Enum.UserInputType.Touch then
+                                    local fine = UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift)
+                                    updateFromX(mInp.Position.X, fine)
+                                end
+                            end,
+                            onEnd = function()
+                                dragging = false
+                                setFocusStyle(false)
+                            end,
+                            onCancel = function()
+                                dragging = false
+                                setFocusStyle(false)
+                            end,
+                        })
                     end
                 end)
-                conn(UIS.InputChanged, function(inp)
-                    if dragging and hit.Parent and win._visible and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-                        updateFromX(inp.Position.X)
-                    end
-                end)
-                conn(UIS.InputEnded, function(inp)
-                    if (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) and dragging then
-                        dragging = false
-                        tw(knob, 0.12, { Size = UDim2.fromOffset(10, 10) })
-                        tw(knobHalo, 0.12, { BackgroundTransparency = 1 })
-                        tw(valBoxStroke, 0.12, { Color = TH.Border, Transparency = 0.08 })
-                        tw(valBox, 0.12, { TextColor3 = TH.Text })
+                conn(hit.InputChanged, function(inp)
+                    if hovering and inp.UserInputType == Enum.UserInputType.MouseWheel then
+                        local dir = (inp.Position.Z > 0) and 1 or -1
+                        local fine = UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift)
+                        local delta = fine and step or max(step, floor(((mx - mn) / 40) * mult + 0.5) / mult)
+                        obj:SetValue(obj.Value + dir * delta, true)
                     end
                 end)
                 conn(valBox.Focused, function()
-                    tw(valBoxStroke, 0.10, { Color = TH.Accent, Transparency = 0.04 })
-                    tw(valBox, 0.10, { TextColor3 = TH.Accent })
+                    valBoxStroke.Color = TH.Accent
+                    valBox.TextColor3 = TH.Text
                 end)
                 conn(valBox.FocusLost, function()
-                    tw(valBoxStroke, 0.12, { Color = TH.Border, Transparency = 0.08 })
-                    tw(valBox, 0.12, { TextColor3 = TH.Text })
-                    obj:SetValue(tonumber(valBox.Text))
+                    valBoxStroke.Color = TH.Border
+                    valBox.TextColor3 = TH.SubText
+                    obj:SetValue(valBox.Text, false)
                 end)
                 bindTooltip(wrap, o.Tooltip)
-                refresh()
+                applyVisual(true)
                 lib.Options[idx] = obj
                 regS(o.Text, o.Tooltip, wrap)
                 return obj
@@ -26584,7 +22025,7 @@ Library, SaveManager = (function()
                 local vals = o.Values or {}
                 local val = o.Default ~= nil and o.Default or vals[1] or ""
                 local wrap = mk("Frame", {
-                    Size = UDim2.new(1, 0, 0, 44),
+                    Size = UDim2.new(1, 0, 0, 43),
                     BackgroundTransparency = 1,
                     ZIndex = 6,
                 }, parentContainer)
@@ -26602,7 +22043,7 @@ Library, SaveManager = (function()
                 }, wrap), "TextColor3", "Text")
                 local btn = regTheme(regTheme(mk("TextButton", {
                     Position = UDim2.fromOffset(2, 18),
-                    Size = UDim2.new(1, -4, 0, 26),
+                    Size = UDim2.new(1, -4, 0, 25),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Text = "",
@@ -26612,8 +22053,8 @@ Library, SaveManager = (function()
                 corner(btn, 4)
                 local bStroke = themedStroke(btn, "Border", 1, 0.08)
                 local valLbl = regTheme(mk("TextLabel", {
-                    Position = UDim2.fromOffset(9, 0),
-                    Size = UDim2.new(1, -28, 1, 0),
+                    Position = UDim2.fromOffset(8, 0),
+                    Size = UDim2.new(1, -26, 1, 0),
                     BackgroundTransparency = 1,
                     Font = F_REG,
                     TextSize = 12,
@@ -26629,7 +22070,7 @@ Library, SaveManager = (function()
                     Size = UDim2.fromOffset(12, 12),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
-                    TextSize = 11,
+                    TextSize = 10,
                     TextColor3 = TH.SubText,
                     Text = "▾",
                     ZIndex = 8,
@@ -26648,59 +22089,54 @@ Library, SaveManager = (function()
                 end
 
                 conn(btn.MouseEnter, function()
-                    tw(bStroke, 0.10, { Color = TH.Accent, Transparency = 0.05 })
-                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0 })
+                    bStroke.Color = TH.BorderStrong
+                    btn.BackgroundColor3 = TH.CtrlHover
+                    btn.BackgroundTransparency = 0
                 end)
                 conn(btn.MouseLeave, function()
-                    tw(bStroke, 0.10, { Color = TH.Border, Transparency = 0.08 })
-                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
+                    bStroke.Color = TH.Border
+                    btn.BackgroundColor3 = TH.CtrlBg
+                    btn.BackgroundTransparency = TH.CtrlAlpha
                 end)
                 conn(btn.MouseButton1Click, function()
-                    playUiClick(1.04)
                     if activePopup and activePopup.Name == "Drop_" .. idx then
                         closeActivePopup()
                         return
                     end
                     closeActivePopup()
+                    playUiClick(1.04)
+
                     local bp, bs = btn.AbsolutePosition, btn.AbsoluteSize
                     local ovPos, ovSize = overlay.AbsolutePosition, overlay.AbsoluteSize
                     local curCam = workspace.CurrentCamera
                     local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
                     local maxW = (ovSize.X > 100) and ovSize.X or cvp.X
                     local maxH = (ovSize.Y > 100) and ovSize.Y or cvp.Y
-                    local relX = bp.X - ovPos.X
-                    local relY = bp.Y - ovPos.Y
-                    local itemH, gap, padY = 24, 2, 10
+                    local relX, relY = bp.X - ovPos.X, bp.Y - ovPos.Y
+
+                    local itemH, gap, padY = 23, 2, 8
                     local cnt = #obj.Values
-                    local hasSearch = (cnt >= 8)
+                    local hasSearch = (cnt >= 7)
                     local topOff = hasSearch and 28 or 0
-                    local totalCanvasH = max(itemH + padY, cnt * itemH + max(0, cnt - 1) * gap + padY)
-                    local maxListH = clamp(floor(maxH * 0.44), 160, 290)
-                    local listH = clamp(totalCanvasH + topOff, 32 + topOff, maxListH)
-                    local px = clamp(relX, 6, max(6, maxW - bs.X - 6))
-                    local py = relY + bs.Y + 4
-                    if py + listH > maxH - 8 then
-                        local upY = relY - listH - 4
-                        if upY >= 8 then
-                            py = upY
-                        else
-                            local spaceBelow = max(60, maxH - (relY + bs.Y + 12))
-                            local spaceAbove = max(60, relY - 12)
-                            if spaceAbove > spaceBelow then
-                                listH = min(listH, spaceAbove)
-                                py = max(8, relY - listH - 4)
-                            else
-                                listH = min(listH, spaceBelow)
-                                py = relY + bs.Y + 4
-                            end
-                        end
+                    local maxListH = clamp(floor(maxH * 0.42), 140, 280)
+                    local function calcHeight(visibleCnt)
+                        local ch = max(itemH + padY, visibleCnt * itemH + max(0, visibleCnt - 1) * gap + padY)
+                        local lh = clamp(ch + topOff, 31 + topOff, maxListH)
+                        return ch, lh, (ch > (lh - topOff) + 1)
                     end
-                    local scrollable = (totalCanvasH > (listH - topOff) + 1)
+                    local totalCanvasH, listH, scrollable = calcHeight(cnt)
+                    local px = clamp(relX, 6, max(6, maxW - bs.X - 6))
+                    local openUp = (relY + bs.Y + 4 + listH > maxH - 8) and (relY - listH - 4 >= 8)
+                    local py = openUp and (relY - listH - 4) or (relY + bs.Y + 4)
+                    if not openUp and py + listH > maxH - 8 then
+                        listH = max(64, maxH - py - 8)
+                        scrollable = (totalCanvasH > (listH - topOff) + 1)
+                    end
 
                     local pop = mk("Frame", {
                         Name = "Drop_" .. idx,
                         Position = UDim2.fromOffset(px, py),
-                        Size = UDim2.fromOffset(bs.X, max(24, listH - 10)),
+                        Size = UDim2.fromOffset(bs.X, listH),
                         BackgroundColor3 = TH.DropBg,
                         BackgroundTransparency = 0,
                         Active = true,
@@ -26708,20 +22144,16 @@ Library, SaveManager = (function()
                         ZIndex = 76,
                     }, overlay)
                     corner(pop, 4)
-                    themedStroke(pop, "BorderStrong", 1, 0.08)
-                    local popScale = mk("UIScale", { Scale = 0.96 }, pop)
-                    twS(popScale, 0.13, Enum.EasingStyle.Quart, { Scale = 1 })
-                    twS(pop, 0.14, Enum.EasingStyle.Quart, { Size = UDim2.fromOffset(bs.X, listH) })
-                    twS(arrowLbl, 0.14, Enum.EasingStyle.Quart, { Rotation = 180 })
+                    themedStroke(pop, "BorderStrong", 1, 0)
+                    arrowLbl.Rotation = 180
                     popupBackdrop.Visible = true
                     activePopup = pop
                     activePopupTrigger = btn
                     openedPopupAt = clock()
                     closePopupFn = function()
-                        if arrowLbl and arrowLbl.Parent then tw(arrowLbl, 0.12, { Rotation = 0 }) end
+                        if arrowLbl and arrowLbl.Parent then arrowLbl.Rotation = 0 end
                     end
 
-                    local optRows = {}
                     local scroll = mk("ScrollingFrame", {
                         Position = UDim2.fromOffset(0, topOff),
                         Size = UDim2.new(1, 0, 1, -topOff),
@@ -26730,7 +22162,7 @@ Library, SaveManager = (function()
                         ScrollingEnabled = scrollable,
                         ScrollingDirection = Enum.ScrollingDirection.Y,
                         ElasticBehavior = Enum.ElasticBehavior.Never,
-                        ScrollBarThickness = scrollable and 4 or 0,
+                        ScrollBarThickness = scrollable and 3 or 0,
                         ScrollBarImageColor3 = TH.BorderStrong,
                         CanvasSize = UDim2.fromOffset(0, totalCanvasH),
                         AutomaticCanvasSize = Enum.AutomaticSize.None,
@@ -26738,19 +22170,97 @@ Library, SaveManager = (function()
                         ClipsDescendants = true,
                         ZIndex = 76,
                     }, pop)
-                    pad(scroll, 4, scrollable and 10 or 4, 4, 4)
+                    pad(scroll, 4, scrollable and 8 or 4, 4, 4)
                     mk("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, scroll)
+
+                    local emptyLbl = mk("TextLabel", {
+                        Size = UDim2.new(1, 0, 0, itemH),
+                        BackgroundTransparency = 1,
+                        Font = F_REG,
+                        TextSize = 11,
+                        TextColor3 = TH.Muted,
+                        Text = "Ничего не найдено",
+                        Visible = (cnt == 0),
+                        LayoutOrder = 99999,
+                        ZIndex = 77,
+                    }, scroll)
+
+                    local optRows = {}
+                    local function selectValue(vItem)
+                        playUiClick(1.10)
+                        obj:SetValue(vItem)
+                        closeActivePopup()
+                    end
+
+                    local curIdx = 1
+                    for iVal, vItem in ipairs(obj.Values) do
+                        local isCur = (vItem == obj.Value)
+                        if isCur then curIdx = iVal end
+                        local opt = mk("TextButton", {
+                            Size = UDim2.new(1, 0, 0, itemH),
+                            BackgroundColor3 = isCur and TH.AccentSoft or TH.CtrlHover,
+                            BackgroundTransparency = isCur and 0.14 or 1,
+                            Text = "",
+                            AutoButtonColor = false,
+                            LayoutOrder = iVal,
+                            ZIndex = 77,
+                        }, scroll)
+                        corner(opt, 3)
+                        if isCur then
+                            mk("Frame", {
+                                AnchorPoint = v2(0, 0.5),
+                                Position = UDim2.new(0, 0, 0.5, 0),
+                                Size = UDim2.fromOffset(2, itemH - 8),
+                                BackgroundColor3 = TH.Accent,
+                                BorderSizePixel = 0,
+                                ZIndex = 78,
+                            }, opt)
+                        end
+                        mk("TextLabel", {
+                            Position = UDim2.fromOffset(8, 0),
+                            Size = UDim2.new(1, -12, 1, 0),
+                            BackgroundTransparency = 1,
+                            Font = isCur and F_BOLD or F_REG,
+                            TextSize = 12,
+                            TextColor3 = isCur and TH.Text or TH.SubText,
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            TextTruncate = Enum.TextTruncate.AtEnd,
+                            Text = tostring(vItem),
+                            ZIndex = 78,
+                        }, opt)
+                        tinsert(optRows, { btn = opt, val = vItem, low = string.lower(tostring(vItem)) })
+
+                        local pressPos = nil
+                        opt.MouseEnter:Connect(function()
+                            if vItem ~= obj.Value then opt.BackgroundTransparency = 0.25 end
+                        end)
+                        opt.MouseLeave:Connect(function()
+                            if vItem ~= obj.Value then opt.BackgroundTransparency = 1 end
+                            pressPos = nil
+                        end)
+                        opt.InputBegan:Connect(function(inp)
+                            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                                pressPos = inp.Position
+                            end
+                        end)
+                        opt.InputEnded:Connect(function(inp)
+                            if pressPos and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+                                local moved = (inp.Position - pressPos).Magnitude
+                                pressPos = nil
+                                if moved <= 6 then selectValue(vItem) end
+                            end
+                        end)
+                    end
 
                     if hasSearch then
                         local sWrap = mk("Frame", {
                             Position = UDim2.fromOffset(4, 4),
                             Size = UDim2.new(1, -8, 0, 22),
                             BackgroundColor3 = TH.CtrlBg,
-                            BackgroundTransparency = 0,
                             ZIndex = 77,
                         }, pop)
                         corner(sWrap, 3)
-                        local sSt = themedStroke(sWrap, "Border", 1, 0.12)
+                        local sSt = themedStroke(sWrap, "Border", 1, 0.10)
                         local sInp = mk("TextBox", {
                             Position = UDim2.fromOffset(7, 0),
                             Size = UDim2.new(1, -14, 1, 0),
@@ -26765,9 +22275,19 @@ Library, SaveManager = (function()
                             TextXAlignment = Enum.TextXAlignment.Left,
                             ZIndex = 78,
                         }, sWrap)
-                        conn(sInp.Focused, function() tw(sSt, 0.10, { Color = TH.Accent, Transparency = 0.05 }) end)
-                        conn(sInp.FocusLost, function() tw(sSt, 0.10, { Color = TH.Border, Transparency = 0.12 }) end)
-                        conn(sInp:GetPropertyChangedSignal("Text"), function()
+                        sInp.Focused:Connect(function() sSt.Color = TH.Accent end)
+                        sInp.FocusLost:Connect(function(enterPressed)
+                            sSt.Color = TH.Border
+                            if enterPressed then
+                                for _, r in ipairs(optRows) do
+                                    if r.btn.Visible then
+                                        selectValue(r.val)
+                                        break
+                                    end
+                                end
+                            end
+                        end)
+                        sInp:GetPropertyChangedSignal("Text"):Connect(function()
                             local fq = string.lower((sInp.Text or ""):match("^%s*(.-)%s*$") or "")
                             local visCount = 0
                             for _, r in ipairs(optRows) do
@@ -26775,67 +22295,18 @@ Library, SaveManager = (function()
                                 r.btn.Visible = m
                                 if m then visCount += 1 end
                             end
-                            local newH = max(itemH + padY, visCount * itemH + max(0, visCount - 1) * gap + padY)
-                            scroll.CanvasSize = UDim2.fromOffset(0, newH)
+                            emptyLbl.Visible = (visCount == 0)
+                            local newCH, newLH, newScr = calcHeight(max(1, visCount))
+                            scroll.CanvasSize = UDim2.fromOffset(0, newCH)
                             scroll.CanvasPosition = v2(0, 0)
+                            scroll.ScrollingEnabled = newScr
+                            scroll.ScrollBarThickness = newScr and 3 or 0
+                            local nextY = openUp and (relY - newLH - 4) or py
+                            pop.Position = UDim2.fromOffset(px, nextY)
+                            pop.Size = UDim2.fromOffset(bs.X, newLH)
                         end)
                     end
 
-                    local curIdx = 1
-                    for iVal, vItem in ipairs(obj.Values) do
-                        local isCur = (vItem == obj.Value)
-                        if isCur then curIdx = iVal end
-                        local opt = mk("TextButton", {
-                            Size = UDim2.new(1, 0, 0, itemH),
-                            BackgroundColor3 = isCur and TH.AccentSoft or TH.CtrlHover,
-                            BackgroundTransparency = isCur and 0.10 or 1,
-                            Font = isCur and F_BOLD or F_REG,
-                            TextSize = 12,
-                            TextColor3 = isCur and TH.Accent or TH.Text,
-                            TextXAlignment = Enum.TextXAlignment.Left,
-                            TextTruncate = Enum.TextTruncate.AtEnd,
-                            Text = (isCur and "✓ " or "  ") .. tostring(vItem),
-                            AutoButtonColor = false,
-                            LayoutOrder = iVal,
-                            ZIndex = 77,
-                        }, scroll)
-                        corner(opt, 3)
-                        tinsert(optRows, { btn = opt, low = string.lower(tostring(vItem)) })
-                        conn(opt.MouseEnter, function()
-                            if vItem ~= obj.Value then tw(opt, 0.08, { BackgroundTransparency = 0.22, BackgroundColor3 = TH.CtrlHover }) end
-                        end)
-                        conn(opt.MouseLeave, function()
-                            if vItem ~= obj.Value then tw(opt, 0.08, { BackgroundTransparency = 1 }) end
-                        end)
-                        local picked = false
-                        local pressPos = nil
-                        local function pickItem()
-                            if picked then return end
-                            picked = true
-                            playUiClick(1.12)
-                            obj:SetValue(vItem)
-                            closeActivePopup()
-                        end
-                        if not scrollable then
-                            conn(opt.MouseButton1Down, pickItem)
-                        else
-                            conn(opt.InputBegan, function(inp)
-                                if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                                    pressPos = inp.Position
-                                end
-                            end)
-                            conn(opt.InputEnded, function(inp)
-                                if pressPos and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
-                                    if (inp.Position - pressPos).Magnitude <= 8 then
-                                        pickItem()
-                                    end
-                                    pressPos = nil
-                                end
-                            end)
-                        end
-                        conn(opt.Activated, pickItem)
-                        conn(opt.MouseButton1Click, pickItem)
-                    end
                     if scrollable and curIdx > 1 then
                         local targetY = clamp((curIdx - 2) * (itemH + gap), 0, max(0, totalCanvasH - (listH - topOff)))
                         scroll.CanvasPosition = v2(0, targetY)
@@ -26864,22 +22335,50 @@ Library, SaveManager = (function()
                 }, tbWrap), "TextColor3", "SubText")
 
                 local suggestPop = nil
+                local suggestRows = {}
+                local suggestItems = {}
+                local suggestSel = 0
                 local ignoreChange = false
                 local debounceGen = 0
 
+                local function setSuggestSel(i)
+                    suggestSel = i
+                    for idxR, r in ipairs(suggestRows) do
+                        local on = (idxR == i)
+                        r.btn.BackgroundTransparency = on and 0.14 or 1
+                        r.bar.Visible = on
+                    end
+                end
+
                 local function closeSuggest()
+                    debounceGen += 1
                     local prev = suggestPop
                     if prev then
                         pcall(function() prev:Destroy() end)
                         suggestPop = nil
                     end
+                    table.clear(suggestRows)
+                    table.clear(suggestItems)
+                    suggestSel = 0
                     if lib._inputPopup == prev or (lib._inputPopup and not lib._inputPopup.Parent) then
                         lib._inputPopup = nil
                     end
                     if lib._closeInputPopup == closeSuggest then
                         lib._closeInputPopup = nil
+                        _disp.suggestClose = nil
+                        _disp.suggestCheck = nil
+                        _disp.suggestKey = nil
                     end
-                    if dropBtn and dropBtn.Parent then tw(dropBtn, 0.12, { Rotation = 0 }) end
+                    if dropBtn and dropBtn.Parent then dropBtn.Rotation = 0 end
+                end
+
+                local function pickSuggest(it)
+                    if not it then return end
+                    playUiClick(1.10)
+                    ignoreChange = true
+                    obj:SetValue(it.insertText)
+                    ignoreChange = false
+                    closeSuggest()
                 end
 
                 local function rebuildSuggest()
@@ -26895,8 +22394,8 @@ Library, SaveManager = (function()
                     local maxH = (ovSize.Y > 100) and ovSize.Y or cvp.Y
                     local relX = sp.X - ovPos.X
                     local relY = sp.Y - ovPos.Y
-                    local rowCnt = (#items > 0) and min(8, #items) or 1
-                    local estH = 22 + rowCnt * 25 + max(0, rowCnt - 1) * 2 + 10
+                    local rowCnt = min(8, #items)
+                    local estH = 22 + rowCnt * 25 + max(0, rowCnt - 1) * 2 + 8
                     local px = clamp(relX, 6, max(6, maxW - ss.X - 6))
                     local py = relY + ss.Y + 4
                     if py + estH > maxH - 8 and (relY - estH - 4) >= 8 then
@@ -26906,8 +22405,7 @@ Library, SaveManager = (function()
                     suggestPop = mk("Frame", {
                         Name = "InputSuggest",
                         Position = UDim2.fromOffset(px, py),
-                        Size = UDim2.fromOffset(ss.X, 0),
-                        AutomaticSize = Enum.AutomaticSize.Y,
+                        Size = UDim2.fromOffset(ss.X, estH),
                         BackgroundColor3 = TH.DropBg,
                         BackgroundTransparency = 0,
                         Active = true,
@@ -26916,27 +22414,50 @@ Library, SaveManager = (function()
                     }, overlay)
                     lib._inputPopup = suggestPop
                     lib._closeInputPopup = closeSuggest
+                    _disp.suggestClose = closeSuggest
+                    _disp.suggestCheck = function(mp)
+                        if suggestPop and suggestPop.Parent then
+                            if not pointInGui(suggestPop, mp) and not pointInGui(tbWrap, mp) then
+                                closeSuggest()
+                            end
+                        end
+                    end
+                    _disp.suggestKey = function(kc)
+                        if not (suggestPop and suggestPop.Parent) then return false end
+                        if kc == Enum.KeyCode.Escape then
+                            closeSuggest()
+                            return true
+                        elseif #suggestItems > 0 and kc == Enum.KeyCode.Down then
+                            setSuggestSel((suggestSel % #suggestItems) + 1)
+                            return true
+                        elseif #suggestItems > 0 and kc == Enum.KeyCode.Up then
+                            setSuggestSel(((suggestSel - 2) % #suggestItems) + 1)
+                            return true
+                        elseif #suggestItems > 0 and (kc == Enum.KeyCode.Return or kc == Enum.KeyCode.KeypadEnter) and suggestItems[suggestSel] then
+                            pickSuggest(suggestItems[suggestSel])
+                            return true
+                        end
+                        return false
+                    end
                     corner(suggestPop, 4)
-                    themedStroke(suggestPop, "BorderStrong", 1, 0.08)
+                    themedStroke(suggestPop, "BorderStrong", 1, 0.06)
                     pad(suggestPop, 4, 4, 4, 4)
                     mk("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, suggestPop)
-                    local sScale = mk("UIScale", { Scale = 0.96 }, suggestPop)
-                    twS(sScale, 0.12, Enum.EasingStyle.Quart, { Scale = 1 })
-                    if dropBtn and dropBtn.Parent then twS(dropBtn, 0.12, Enum.EasingStyle.Quart, { Rotation = 180 }) end
+                    if dropBtn and dropBtn.Parent then dropBtn.Rotation = 180 end
 
                     local hdrText
                     if res.scanning and #items == 0 then
-                        hdrText = "Сканирование объектов на карте..."
+                        hdrText = "Сканирование..."
                     elseif #items == 0 then
-                        hdrText = (res.query and res.query ~= "") and "Совпадений не найдено" or "Объекты не найдены"
+                        hdrText = (res.query and res.query ~= "") and "Совпадений нет" or "Пусто"
                     else
-                        hdrText = string.format("Подсказки (%d типов в мире)", res.totalCatalog or #items)
+                        hdrText = string.format("Подсказки (%d)", res.totalCatalog or #items)
                     end
                     regTheme(mk("TextLabel", {
-                        Size = UDim2.new(1, 0, 0, 18),
+                        Size = UDim2.new(1, 0, 0, 16),
                         BackgroundTransparency = 1,
                         Font = F_REG,
-                        TextSize = 11,
+                        TextSize = 10,
                         TextColor3 = TH.Muted,
                         TextXAlignment = Enum.TextXAlignment.Left,
                         Text = "  " .. hdrText,
@@ -26944,8 +22465,9 @@ Library, SaveManager = (function()
                         ZIndex = 77,
                     }, suggestPop), "TextColor3", "Muted")
 
-                    for i = 1, min(8, #items) do
+                    for i = 1, rowCnt do
                         local it = items[i]
+                        suggestItems[i] = it
                         local row = mk("TextButton", {
                             Size = UDim2.new(1, 0, 0, 25),
                             BackgroundColor3 = TH.CtrlHover,
@@ -26956,21 +22478,20 @@ Library, SaveManager = (function()
                             ZIndex = 77,
                         }, suggestPop)
                         corner(row, 3)
-                        local rowBar = mk("Frame", {
+                        local bar = mk("Frame", {
                             Name = "NoPanelBg",
                             AnchorPoint = v2(0, 0.5),
                             Position = UDim2.new(0, 0, 0.5, 0),
-                            Size = UDim2.fromOffset(2, 15),
+                            Size = UDim2.fromOffset(2, 14),
                             BackgroundColor3 = TH.Accent,
-                            BackgroundTransparency = 1,
                             BorderSizePixel = 0,
+                            Visible = false,
                             ZIndex = 78,
                         }, row)
-                        corner(rowBar, 1)
-                        regAccent(rowBar, "BackgroundColor3", "solid")
+                        regAccent(bar, "BackgroundColor3", "solid")
                         regTheme(mk("TextLabel", {
                             Position = UDim2.fromOffset(8, 0),
-                            Size = UDim2.new(1, -92, 1, 0),
+                            Size = UDim2.new(1, -86, 1, 0),
                             BackgroundTransparency = 1,
                             Font = F_MED,
                             TextSize = 12,
@@ -26983,31 +22504,20 @@ Library, SaveManager = (function()
                         regTheme(mk("TextLabel", {
                             AnchorPoint = v2(1, 0),
                             Position = UDim2.new(1, -6, 0, 0),
-                            Size = UDim2.fromOffset(80, 25),
+                            Size = UDim2.fromOffset(74, 25),
                             BackgroundTransparency = 1,
-                            Font = F_REG,
-                            TextSize = 11,
-                            TextColor3 = TH.SubText,
+                            Font = F_MONO,
+                            TextSize = 10,
+                            TextColor3 = TH.Muted,
                             TextXAlignment = Enum.TextXAlignment.Right,
-                            Text = (it.kind == "Model" and "Model · " or "") .. "×" .. tostring(it.count or 1),
+                            Text = (it.kind == "Model" and "M · " or "") .. "×" .. tostring(it.count or 1),
                             ZIndex = 78,
-                        }, row), "TextColor3", "SubText")
-                        conn(row.MouseEnter, function()
-                            tw(row, 0.08, { BackgroundTransparency = 0.20 })
-                            tw(rowBar, 0.08, { BackgroundTransparency = 0 })
-                        end)
-                        conn(row.MouseLeave, function()
-                            tw(row, 0.08, { BackgroundTransparency = 1 })
-                            tw(rowBar, 0.08, { BackgroundTransparency = 1 })
-                        end)
-                        conn(row.MouseButton1Down, function()
-                            playUiClick(1.10)
-                            ignoreChange = true
-                            obj:SetValue(it.insertText)
-                            ignoreChange = false
-                            closeSuggest()
-                        end)
+                        }, row), "TextColor3", "Muted")
+                        suggestRows[i] = { btn = row, bar = bar }
+                        conn(row.MouseEnter, function() setSuggestSel(i) end)
+                        conn(row.MouseButton1Down, function() pickSuggest(it) end)
                     end
+                    if rowCnt > 0 then setSuggestSel(1) end
                 end
 
                 function obj:RefreshSuggestions()
@@ -27016,8 +22526,8 @@ Library, SaveManager = (function()
                     end
                 end
 
-                conn(dropBtn.MouseEnter, function() tw(dropBtn, 0.08, { TextColor3 = TH.Accent }) end)
-                conn(dropBtn.MouseLeave, function() tw(dropBtn, 0.08, { TextColor3 = TH.SubText }) end)
+                conn(dropBtn.MouseEnter, function() dropBtn.TextColor3 = TH.Accent end)
+                conn(dropBtn.MouseLeave, function() dropBtn.TextColor3 = TH.SubText end)
                 conn(dropBtn.MouseButton1Down, function()
                     playUiClick(1.04)
                     if suggestPop and suggestPop.Parent then
@@ -27045,7 +22555,7 @@ Library, SaveManager = (function()
                             debounceGen += 1
                             local g = debounceGen
                             local curTxt = tb.Text
-                            task.delay(0.30, function()
+                            task.delay(0.28, function()
                                 if not lib._unloaded and g == debounceGen and tb and tb.Parent then
                                     obj.Value = curTxt
                                     if o.Callback then o.Callback(curTxt) end
@@ -27057,20 +22567,10 @@ Library, SaveManager = (function()
                     end
                 end)
                 conn(tb.FocusLost, function()
-                    task.delay(0.16, function()
+                    debounceGen += 1
+                    task.delay(0.14, function()
                         if tb and not tb:IsFocused() then closeSuggest() end
                     end)
-                end)
-                conn(UIS.InputBegan, function(inp)
-                    if lib._unloaded or not (suggestPop and suggestPop.Parent) then return end
-                    if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Escape then
-                        closeSuggest()
-                    elseif inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.MouseButton2 then
-                        local mp = UIS:GetMouseLocation()
-                        if not pointInGui(suggestPop, mp) and not pointInGui(tbWrap, mp) then
-                            closeSuggest()
-                        end
-                    end
                 end)
                 conn(tbWrap.AncestryChanged, function()
                     if not tbWrap.Parent then closeSuggest() end
@@ -27131,14 +22631,14 @@ Library, SaveManager = (function()
                     for _, fn in ipairs(obj._cbs) do pcall(fn, nv) end
                 end
                 conn(tbWrap.MouseEnter, function()
-                    if not tb:IsFocused() then tw(tStroke, 0.10, { Color = TH.BorderStrong, Transparency = 0.04 }) end
+                    if not tb:IsFocused() then tStroke.Color = TH.BorderStrong; tStroke.Transparency = 0.04 end
                 end)
                 conn(tbWrap.MouseLeave, function()
-                    if not tb:IsFocused() then tw(tStroke, 0.10, { Color = TH.Border, Transparency = 0.08 }) end
+                    if not tb:IsFocused() then tStroke.Color = TH.Border; tStroke.Transparency = 0.08 end
                 end)
-                conn(tb.Focused, function() tw(tStroke, 0.12, { Color = TH.Accent, Transparency = 0.04 }) end)
+                conn(tb.Focused, function() tStroke.Color = TH.Accent; tStroke.Transparency = 0 end)
                 conn(tb.FocusLost, function()
-                    tw(tStroke, 0.12, { Color = TH.Border, Transparency = 0.08 })
+                    tStroke.Color = TH.Border; tStroke.Transparency = 0.08
                     if o.Finished ~= false then obj:SetValue(tb.Text) end
                 end)
                 if o.Finished == false then
@@ -27156,11 +22656,11 @@ Library, SaveManager = (function()
             function box:AddButton(o)
                 o = o or {}
                 local btn = regTheme(regTheme(regTheme(mk("TextButton", {
-                    Size = UDim2.new(1, 0, 0, 29),
+                    Size = UDim2.new(1, 0, 0, 27),
                     BackgroundColor3 = TH.CtrlBg,
                     BackgroundTransparency = TH.CtrlAlpha,
                     Font = F_MED,
-                    TextSize = 13,
+                    TextSize = 12,
                     TextColor3 = TH.Text,
                     TextTruncate = Enum.TextTruncate.AtEnd,
                     Text = tostring(o.Text or "Button"),
@@ -27169,33 +22669,24 @@ Library, SaveManager = (function()
                 }, parentContainer), "BackgroundColor3", "CtrlBg"), "BackgroundTransparency", "CtrlAlpha"), "TextColor3", "Text")
                 corner(btn, 4)
                 local st = themedStroke(btn, "Border", 1, 0.08)
-                local btnScale = mk("UIScale", { Scale = 1 }, btn)
-                local btnBar = mk("Frame", {
-                    Name = "NoPanelBg",
-                    AnchorPoint = v2(0, 0.5),
-                    Position = UDim2.new(0, 0, 0.5, 0),
-                    Size = UDim2.new(0, 2, 1, -12),
-                    BackgroundColor3 = TH.Accent,
-                    BackgroundTransparency = 1,
-                    BorderSizePixel = 0,
-                    ZIndex = 8,
-                }, btn)
-                corner(btnBar, 1)
-                regAccent(btnBar, "BackgroundColor3", "solid")
                 conn(btn.MouseEnter, function()
-                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0 })
-                    tw(st, 0.10, { Color = TH.Accent, Transparency = 0.04 })
-                    tw(btnBar, 0.10, { BackgroundTransparency = 0 })
+                    btn.BackgroundColor3 = TH.CtrlHover
+                    btn.BackgroundTransparency = 0
+                    st.Color = TH.BorderStrong
                 end)
                 conn(btn.MouseLeave, function()
-                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
-                    tw(st, 0.10, { Color = TH.Border, Transparency = 0.08 })
-                    tw(btnBar, 0.10, { BackgroundTransparency = 1 })
+                    btn.BackgroundColor3 = TH.CtrlBg
+                    btn.BackgroundTransparency = TH.CtrlAlpha
+                    st.Color = TH.Border
+                end)
+                conn(btn.MouseButton1Down, function()
+                    st.Color = TH.Accent
+                end)
+                conn(btn.MouseButton1Up, function()
+                    st.Color = TH.BorderStrong
                 end)
                 conn(btn.MouseButton1Click, function()
                     playUiClick(1.06)
-                    btnScale.Scale = 0.97
-                    twS(btnScale, 0.14, Enum.EasingStyle.Back, { Scale = 1 })
                     if o.Func then o.Func() end
                 end)
                 bindTooltip(btn, o.Tooltip)
@@ -27257,6 +22748,7 @@ Library, SaveManager = (function()
                     end
                     cObj.SetValue = cObj.SetValueRGB
 
+                    local defaultCol = co.Default or WHITE
                     conn(swatch.MouseButton1Click, function()
                         playUiClick(1.04)
                         if activePopup and activePopup.Name == "Col_" .. idx then
@@ -27264,49 +22756,55 @@ Library, SaveManager = (function()
                             return
                         end
                         closeActivePopup()
+                        local oldCol = cObj.Value
+                        local popW, popH = 216, 224
                         local sp, ss = swatch.AbsolutePosition, swatch.AbsoluteSize
                         local ovPos, ovSize = overlay.AbsolutePosition, overlay.AbsoluteSize
                         local curCam = workspace.CurrentCamera
                         local cvp = curCam and curCam.ViewportSize or v2(1280, 720)
                         local maxW = (ovSize.X > 100) and ovSize.X or cvp.X
                         local maxH = (ovSize.Y > 100) and ovSize.Y or cvp.Y
-                        local px = clamp((sp.X - ovPos.X) - 180, 8, max(8, maxW - 224))
-                        local py = clamp((sp.Y - ovPos.Y) + ss.Y + 6, 8, max(8, maxH - 210))
+                        local relX = sp.X - ovPos.X
+                        local relY = sp.Y - ovPos.Y
+                        local px = clamp(relX - popW + ss.X, 8, max(8, maxW - popW - 8))
+                        local py = relY + ss.Y + 4
+                        if py + popH > maxH - 8 and (relY - popH - 4) >= 8 then
+                            py = relY - popH - 4
+                        else
+                            py = clamp(py, 8, max(8, maxH - popH - 8))
+                        end
 
                         local pop = mk("Frame", {
                             Name = "Col_" .. idx,
                             Position = UDim2.fromOffset(px, py),
-                            Size = UDim2.fromOffset(216, 198),
+                            Size = UDim2.fromOffset(popW, popH),
                             BackgroundColor3 = TH.DropBg,
                             BackgroundTransparency = 0,
                             Active = true,
                             ZIndex = 75,
                         }, overlay)
                         corner(pop, 4)
-                        themedStroke(pop, "BorderStrong", 1, 0.08)
-                        local colScale = mk("UIScale", { Scale = 0.96 }, pop)
-                        tw(colScale, 0.12, { Scale = 1 })
+                        themedStroke(pop, "BorderStrong", 1, 0.06)
                         popupBackdrop.Visible = true
                         activePopup = pop
                         activePopupTrigger = swatch
                         openedPopupAt = clock()
-                        closePopupFn = nil
 
                         local ch, cs, cv = Color3.toHSV(cObj.Value)
                         local svBox = mk("TextButton", {
                             Position = UDim2.fromOffset(10, 10),
-                            Size = UDim2.fromOffset(162, 144),
+                            Size = UDim2.fromOffset(162, 138),
                             BackgroundColor3 = hsv(ch, 1, 1),
                             Text = "",
                             AutoButtonColor = false,
                             ZIndex = 76,
                         }, pop)
-                        corner(svBox, 4)
+                        corner(svBox, 3)
                         local wGrad = mk("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 77 }, svBox)
-                        corner(wGrad, 4)
+                        corner(wGrad, 3)
                         mk("UIGradient", { Transparency = NumberSequence.new(0, 1) }, wGrad)
                         local bGrad = mk("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = BLACK, BorderSizePixel = 0, ZIndex = 78 }, svBox)
-                        corner(bGrad, 4)
+                        corner(bGrad, 3)
                         mk("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(1, 0) }, bGrad)
                         local svDot = mk("Frame", {
                             AnchorPoint = v2(0.5, 0.5),
@@ -27316,17 +22814,17 @@ Library, SaveManager = (function()
                             ZIndex = 79,
                         }, svBox)
                         corner(svDot, 99)
-                        stroke(svDot, BLACK, 1.4, 0)
+                        stroke(svDot, BLACK, 1.3, 0)
 
                         local hueBar = mk("TextButton", {
                             Position = UDim2.fromOffset(182, 10),
-                            Size = UDim2.fromOffset(22, 144),
+                            Size = UDim2.fromOffset(22, 138),
                             BackgroundColor3 = WHITE,
                             Text = "",
                             AutoButtonColor = false,
                             ZIndex = 76,
                         }, pop)
-                        corner(hueBar, 4)
+                        corner(hueBar, 3)
                         mk("UIGradient", {
                             Rotation = 90,
                             Color = ColorSequence.new({
@@ -27349,40 +22847,96 @@ Library, SaveManager = (function()
                         corner(hueMark, 2)
                         stroke(hueMark, BLACK, 1, 0)
 
-                        local prevSw = mk("Frame", {
-                            Position = UDim2.fromOffset(10, 162),
-                            Size = UDim2.fromOffset(32, 24),
-                            BackgroundColor3 = cObj.Value,
+                        -- Old vs New comparison swatch (click Old to revert)
+                        local cmpWrap = mk("Frame", {
+                            Position = UDim2.fromOffset(10, 156),
+                            Size = UDim2.fromOffset(44, 24),
+                            BackgroundTransparency = 1,
+                            ClipsDescendants = true,
                             ZIndex = 76,
                         }, pop)
-                        corner(prevSw, 5)
-                        stroke(prevSw, TH.BorderStrong, 1, 0)
+                        corner(cmpWrap, 3)
+                        stroke(cmpWrap, TH.BorderStrong, 1, 0)
+                        local oldSw = mk("TextButton", {
+                            Size = UDim2.fromScale(0.5, 1),
+                            BackgroundColor3 = oldCol,
+                            BorderSizePixel = 0,
+                            Text = "",
+                            AutoButtonColor = false,
+                            ZIndex = 77,
+                        }, cmpWrap)
+                        local newSw = mk("Frame", {
+                            Position = UDim2.fromScale(0.5, 0),
+                            Size = UDim2.fromScale(0.5, 1),
+                            BackgroundColor3 = cObj.Value,
+                            BorderSizePixel = 0,
+                            ZIndex = 77,
+                        }, cmpWrap)
 
                         local hexBox = mk("TextBox", {
-                            Position = UDim2.fromOffset(48, 162),
-                            Size = UDim2.fromOffset(156, 24),
+                            Position = UDim2.fromOffset(60, 156),
+                            Size = UDim2.fromOffset(108, 24),
                             BackgroundColor3 = TH.CtrlBg,
-                            BackgroundTransparency = TH.CtrlAlpha,
+                            BackgroundTransparency = 0,
                             Font = F_MONO,
-                            TextSize = 12,
+                            TextSize = 11,
                             TextColor3 = TH.Text,
-                            Text = "#" .. cObj.Value:ToHex(),
+                            Text = "#" .. string.upper(cObj.Value:ToHex()),
                             ClearTextOnFocus = false,
                             ZIndex = 76,
                         }, pop)
                         corner(hexBox, 3)
-                        stroke(hexBox, TH.BorderStrong, 1, 0.12)
+                        local hexSt = stroke(hexBox, TH.Border, 1, 0.08)
+
+                        local resetBtn = mk("TextButton", {
+                            Position = UDim2.fromOffset(174, 156),
+                            Size = UDim2.fromOffset(30, 24),
+                            BackgroundColor3 = TH.CtrlBg,
+                            BackgroundTransparency = 0,
+                            Font = F_BOLD,
+                            TextSize = 12,
+                            TextColor3 = TH.SubText,
+                            Text = "↺",
+                            AutoButtonColor = false,
+                            ZIndex = 76,
+                        }, pop)
+                        corner(resetBtn, 3)
+                        stroke(resetBtn, TH.Border, 1, 0.08)
+
+                        local presets = { TH.Accent, WHITE, rgb(242, 66, 94), rgb(245, 166, 35), rgb(52, 211, 153), rgb(96, 165, 250) }
+                        local presetConns = {}
+                        for pi, pCol in ipairs(presets) do
+                            local pBtn = mk("TextButton", {
+                                Position = UDim2.fromOffset(10 + (pi - 1) * 33, 190),
+                                Size = UDim2.fromOffset(29, 20),
+                                BackgroundColor3 = pCol,
+                                Text = "",
+                                AutoButtonColor = false,
+                                ZIndex = 76,
+                            }, pop)
+                            corner(pBtn, 3)
+                            stroke(pBtn, TH.BorderStrong, 1, 0.25)
+                            presetConns[#presetConns + 1] = pBtn.MouseButton1Click:Connect(function()
+                                ch, cs, cv = Color3.toHSV(pCol)
+                                local nc = hsv(ch, cs, cv)
+                                svBox.BackgroundColor3 = hsv(ch, 1, 1)
+                                svDot.Position = UDim2.fromScale(cs, 1 - cv)
+                                hueMark.Position = UDim2.fromScale(0.5, ch)
+                                newSw.BackgroundColor3 = nc
+                                hexBox.Text = "#" .. string.upper(nc:ToHex())
+                                cObj:SetValueRGB(nc)
+                            end)
+                        end
 
                         local function applyHSV()
                             local nc = hsv(ch, cs, cv)
                             svBox.BackgroundColor3 = hsv(ch, 1, 1)
                             svDot.Position = UDim2.fromScale(cs, 1 - cv)
                             hueMark.Position = UDim2.fromScale(0.5, ch)
-                            prevSw.BackgroundColor3 = nc
-                            hexBox.Text = "#" .. nc:ToHex()
+                            newSw.BackgroundColor3 = nc
+                            hexBox.Text = "#" .. string.upper(nc:ToHex())
                             cObj:SetValueRGB(nc)
                         end
-                        local dragSV, dragHue = false, false
                         local function updSV()
                             local mp = UIS:GetMouseLocation()
                             cs = clamp((mp.X - svBox.AbsolutePosition.X) / max(1, svBox.AbsoluteSize.X), 0, 1)
@@ -27395,32 +22949,61 @@ Library, SaveManager = (function()
                             applyHSV()
                         end
                         local c1 = svBox.InputBegan:Connect(function(inp)
-                            if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragSV = true updSV() end
-                        end)
-                        local c2 = hueBar.InputBegan:Connect(function(inp)
-                            if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragHue = true updHue() end
-                        end)
-                        local c3 = UIS.InputChanged:Connect(function(inp)
-                            if inp.UserInputType == Enum.UserInputType.MouseMovement then
-                                if dragSV then updSV()
-                                elseif dragHue then updHue() end
+                            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                                updSV()
+                                setActiveDrag({
+                                    tag = "popup",
+                                    onMove = function(mInp)
+                                        if mInp.UserInputType == Enum.UserInputType.MouseMovement or mInp.UserInputType == Enum.UserInputType.Touch then
+                                            updSV()
+                                        end
+                                    end,
+                                })
                             end
                         end)
-                        local c4 = UIS.InputEnded:Connect(function(inp)
-                            if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragSV, dragHue = false, false end
+                        local c2 = hueBar.InputBegan:Connect(function(inp)
+                            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                                updHue()
+                                setActiveDrag({
+                                    tag = "popup",
+                                    onMove = function(mInp)
+                                        if mInp.UserInputType == Enum.UserInputType.MouseMovement or mInp.UserInputType == Enum.UserInputType.Touch then
+                                            updHue()
+                                        end
+                                    end,
+                                })
+                            end
                         end)
-                        local c5 = hexBox.FocusLost:Connect(function()
-                            local hx = (hexBox.Text or ""):gsub("#", "")
-                            if #hx == 6 then
+                        local c3 = oldSw.MouseButton1Click:Connect(function()
+                            ch, cs, cv = Color3.toHSV(oldCol)
+                            applyHSV()
+                        end)
+                        local c4 = resetBtn.MouseButton1Click:Connect(function()
+                            ch, cs, cv = Color3.toHSV(defaultCol)
+                            applyHSV()
+                        end)
+                        local c5 = hexBox.Focused:Connect(function() hexSt.Color = TH.Accent end)
+                        local c6 = hexBox.FocusLost:Connect(function()
+                            hexSt.Color = TH.Border
+                            local hx = (hexBox.Text or ""):match("^%s*(.-)%s*$") or ""
+                            hx = hx:gsub("^#", ""):upper()
+                            if #hx == 3 then
+                                hx = hx:sub(1, 1):rep(2) .. hx:sub(2, 2):rep(2) .. hx:sub(3, 3):rep(2)
+                            end
+                            if #hx == 6 and hx:match("^[0-9A-F]+$") then
                                 local ok, nc = pcall(Color3.fromHex, hx)
                                 if ok and typeof(nc) == "Color3" then
                                     ch, cs, cv = Color3.toHSV(nc)
                                     applyHSV()
+                                    return
                                 end
                             end
+                            hexBox.Text = "#" .. string.upper(cObj.Value:ToHex())
                         end)
                         closePopupFn = function()
-                            for _, cc in ipairs({ c1, c2, c3, c4, c5 }) do pcall(function() cc:Disconnect() end) end
+                            clearActiveDrag("popup")
+                            for _, cc in ipairs({ c1, c2, c3, c4, c5, c6 }) do pcall(function() cc:Disconnect() end) end
+                            for _, cc in ipairs(presetConns) do pcall(function() cc:Disconnect() end) end
                         end
                     end)
                     lib.Options[idx] = cObj
@@ -27440,7 +23023,7 @@ Library, SaveManager = (function()
                         BackgroundColor3 = TH.CtrlBg,
                         BackgroundTransparency = TH.CtrlAlpha,
                         Font = F_MONO,
-                        TextSize = 12,
+                        TextSize = 11,
                         TextColor3 = TH.Text,
                         Text = curKey,
                         AutoButtonColor = false,
@@ -27470,8 +23053,20 @@ Library, SaveManager = (function()
                     end
 
                     local listening = false
-                    conn(kbBtn.MouseEnter, function() if not listening then tw(kbBtn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0 }) tw(kStroke, 0.10, { Color = TH.Accent }) end end)
-                    conn(kbBtn.MouseLeave, function() if not listening then tw(kbBtn, 0.10, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha }) tw(kStroke, 0.10, { Color = TH.Border }) end end)
+                    conn(kbBtn.MouseEnter, function()
+                        if not listening then
+                            kbBtn.BackgroundColor3 = TH.CtrlHover
+                            kbBtn.BackgroundTransparency = 0
+                            kStroke.Color = TH.Accent
+                        end
+                    end)
+                    conn(kbBtn.MouseLeave, function()
+                        if not listening then
+                            kbBtn.BackgroundColor3 = TH.CtrlBg
+                            kbBtn.BackgroundTransparency = TH.CtrlAlpha
+                            kStroke.Color = TH.Border
+                        end
+                    end)
                     conn(kbBtn.MouseButton1Click, function()
                         if listening then return end
                         playUiClick(1.05)
@@ -27479,15 +23074,16 @@ Library, SaveManager = (function()
                         listening = true
                         lib._listeningKey = true
                         kbBtn.Text = "..."
-                        tw(kStroke, 0.10, { Color = TH.Accent })
-                        tw(kbBtn, 0.10, { BackgroundColor3 = TH.AccentSoft })
-                        local waitConn
+                        kStroke.Color = TH.Accent
+                        kbBtn.BackgroundColor3 = TH.AccentSoft
+                        kbBtn.BackgroundTransparency = 0
                         local function finishListen(newK)
-                            if waitConn then pcall(function() waitConn:Disconnect() end) waitConn = nil end
+                            _disp.key = nil
                             lib._cancelKeyListen = nil
                             listening = false
-                            tw(kStroke, 0.12, { Color = TH.Border })
-                            tw(kbBtn, 0.12, { BackgroundColor3 = TH.CtrlBg, BackgroundTransparency = TH.CtrlAlpha })
+                            kStroke.Color = TH.Border
+                            kbBtn.BackgroundColor3 = TH.CtrlBg
+                            kbBtn.BackgroundTransparency = TH.CtrlAlpha
                             if newK ~= nil then
                                 kObj:SetValue(newK)
                             else
@@ -27496,24 +23092,29 @@ Library, SaveManager = (function()
                             task.defer(function() lib._listeningKey = false end)
                         end
                         lib._cancelKeyListen = function() finishListen(nil) end
-                        waitConn = UIS.InputBegan:Connect(function(inp)
-                            local newK = nil
-                            if inp.UserInputType == Enum.UserInputType.Keyboard then
-                                if inp.KeyCode ~= Enum.KeyCode.Unknown then
-                                    newK = (inp.KeyCode == Enum.KeyCode.Escape) and "None" or inp.KeyCode.Name
+                        _disp.key = function(inp)
+                            local ut = inp.UserInputType
+                            if ut == Enum.UserInputType.Keyboard then
+                                local kc = inp.KeyCode
+                                if kc == Enum.KeyCode.Unknown then return end
+                                if kc == Enum.KeyCode.Escape then
+                                    finishListen(nil)
+                                elseif kc == Enum.KeyCode.Backspace or kc == Enum.KeyCode.Delete then
+                                    finishListen("None")
+                                else
+                                    finishListen(kc.Name)
                                 end
-                            elseif inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                            elseif ut == Enum.UserInputType.MouseButton1 then
                                 if idx == "MenuKey" then finishListen(nil) return end
-                                newK = "MB1"
-                            elseif inp.UserInputType == Enum.UserInputType.MouseButton2 then
+                                finishListen("MB1")
+                            elseif ut == Enum.UserInputType.MouseButton2 then
                                 if idx == "MenuKey" then finishListen(nil) return end
-                                newK = "MB2"
-                            elseif inp.UserInputType == Enum.UserInputType.MouseButton3 then
+                                finishListen("MB2")
+                            elseif ut == Enum.UserInputType.MouseButton3 then
                                 if idx == "MenuKey" then finishListen(nil) return end
-                                newK = "MB3"
+                                finishListen("MB3")
                             end
-                            if newK then finishListen(newK) end
-                        end)
+                        end
                     end)
                     lib.Options[idx] = kObj
                     regS(ko.Text or text, "Горячая клавиша", row)
@@ -27579,23 +23180,20 @@ Library, SaveManager = (function()
                 ZIndex = 6,
             }, tabScroll)
             corner(btn, 4)
-            local btnStroke = stroke(btn, TH.Border, 1, 1)
 
             local bar = mk("Frame", {
                 AnchorPoint = v2(0, 0.5),
                 Position = UDim2.new(0, 0, 0.5, 0),
-                Size = UDim2.new(0, 2, 1, -6),
+                Size = UDim2.new(0, 2, 1, -10),
                 BackgroundColor3 = TH.Accent,
                 BorderSizePixel = 0,
                 Visible = false,
                 ZIndex = 8,
             }, btn)
-            corner(bar, 1)
             regAccent(bar, "BackgroundColor3", "solid")
 
             local ic = buildIcon(btn, iconKind, TH.SubText)
             ic.box.Position = UDim2.fromOffset(10, 6)
-            local iconScale = mk("UIScale", { Scale = 1 }, ic.box)
 
             local lbl = mk("TextLabel", {
                 Position = UDim2.fromOffset(30, 0),
@@ -27665,7 +23263,7 @@ Library, SaveManager = (function()
             conn(rightCol:GetPropertyChangedSignal("AbsoluteSize"), syncPageCanvas)
             task.defer(syncPageCanvas)
 
-            local tabObj = { name = name, btn = btn, btnStroke = btnStroke, bar = bar, lbl = lbl, activeDot = activeDot, icon = ic, iconScale = iconScale, page = page, leftCol = leftCol, rightCol = rightCol }
+            local tabObj = { name = name, btn = btn, bar = bar, lbl = lbl, activeDot = activeDot, icon = ic, page = page, leftCol = leftCol, rightCol = rightCol }
             function tabObj:SetActiveDot(v)
                 if activeDot and activeDot.Parent then
                     activeDot.Visible = v and true or false
@@ -27675,18 +23273,17 @@ Library, SaveManager = (function()
 
             conn(btn.MouseEnter, function()
                 if win._activeTab ~= tabObj then
-                    tw(btn, 0.10, { BackgroundColor3 = TH.CtrlHover, BackgroundTransparency = 0.48 })
-                    tw(lbl, 0.10, { Position = UDim2.fromOffset(33, 0) })
+                    btn.BackgroundColor3 = TH.CtrlHover
+                    btn.BackgroundTransparency = 0.52
                 end
             end)
             conn(btn.MouseLeave, function()
                 if win._activeTab ~= tabObj then
-                    tw(btn, 0.10, { BackgroundTransparency = 1 })
-                    tw(lbl, 0.10, { Position = UDim2.fromOffset(30, 0) })
+                    btn.BackgroundTransparency = 1
                 end
             end)
             conn(btn.MouseButton1Click, function()
-                playUiClick(1.08)
+                playUiClick(1.06)
                 selectTab(tabObj)
             end)
 
@@ -27705,43 +23302,23 @@ Library, SaveManager = (function()
                 conn(card.MouseLeave, function() tw(cst, 0.12, { Color = TH.Border, Transparency = 0.10 }) end)
                 local hdr = regTheme(mk("Frame", {
                     Name = "CardHdr",
-                    Size = UDim2.new(1, 0, 0, 28),
+                    Size = UDim2.new(1, 0, 0, 26),
                     BackgroundColor3 = TH.CardHead,
-                    BackgroundTransparency = 0.08,
+                    BackgroundTransparency = 0.05,
                     ZIndex = 6,
                 }, card), "BackgroundColor3", "CardHead")
                 corner(hdr, 4)
-                do
-                    local hBar = mk("Frame", {
-                        Name = "NoPanelBg",
-                        AnchorPoint = v2(0, 0.5),
-                        Position = UDim2.new(0, 0, 0.5, 0),
-                        Size = UDim2.fromOffset(2, 14),
-                        BackgroundColor3 = TH.Accent,
-                        BorderSizePixel = 0,
-                        ZIndex = 7,
-                    }, hdr)
-                    corner(hBar, 1)
-                    regAccent(hBar, "BackgroundColor3", "solid")
-                    mk("UIGradient", {
-                        Rotation = 90,
-                        Color = ColorSequence.new({
-                            ColorSequenceKeypoint.new(0, WHITE),
-                            ColorSequenceKeypoint.new(1, rgb(225, 225, 232)),
-                        }),
-                    }, hdr)
-                end
                 local hdrLine = regTheme(mk("Frame", {
                     Position = UDim2.new(0, 0, 1, -1),
                     Size = UDim2.new(1, 0, 0, 1),
                     BackgroundColor3 = TH.Border,
-                    BackgroundTransparency = 0.18,
+                    BackgroundTransparency = 0.15,
                     BorderSizePixel = 0,
                     ZIndex = 7,
                 }, hdr), "BackgroundColor3", "Border")
                 regTheme(mk("TextLabel", {
-                    Position = UDim2.fromOffset(11, 0),
-                    Size = UDim2.new(1, -31, 1, 0),
+                    Position = UDim2.fromOffset(10, 0),
+                    Size = UDim2.new(1, -28, 1, 0),
                     BackgroundTransparency = 1,
                     Font = F_BOLD,
                     TextSize = 12,
@@ -27770,7 +23347,7 @@ Library, SaveManager = (function()
                     ZIndex = 8,
                 }, hdr)
                 local body = mk("Frame", {
-                    Position = UDim2.fromOffset(0, 28),
+                    Position = UDim2.fromOffset(0, 26),
                     Size = UDim2.new(1, 0, 0, 0),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
@@ -27784,7 +23361,7 @@ Library, SaveManager = (function()
                     collapsed = c and true or false
                     body.Visible = not collapsed
                     hdrLine.Visible = not collapsed
-                    twS(chev, 0.16, Enum.EasingStyle.Quart, { Rotation = collapsed and -90 or 0 })
+                    chev.Rotation = collapsed and -90 or 0
                     task.defer(syncPageCanvas)
                     if not silent then playUiClick(collapsed and 0.94 or 1.08) end
                 end
@@ -27792,12 +23369,12 @@ Library, SaveManager = (function()
                     if collapsed then setCollapsed(false, true) end
                 end
                 conn(hdrBtn.MouseEnter, function()
-                    tw(chev, 0.12, { TextColor3 = TH.Text })
-                    tw(hdr, 0.12, { BackgroundTransparency = 0 })
+                    chev.TextColor3 = TH.Text
+                    hdr.BackgroundTransparency = 0
                 end)
                 conn(hdrBtn.MouseLeave, function()
-                    tw(chev, 0.12, { TextColor3 = TH.SubText })
-                    tw(hdr, 0.12, { BackgroundTransparency = 0.08 })
+                    chev.TextColor3 = TH.SubText
+                    hdr.BackgroundTransparency = 0.05
                 end)
                 conn(hdrBtn.MouseButton1Click, function() setCollapsed(not collapsed, false) end)
 
@@ -28085,25 +23662,7 @@ local UiBg = (function()
     local CHIBI_FRAMES_DIR = "glupost_hub/chibi_frames"
     local CACHE_EXTS = { ".png", ".jpg", ".jpeg", ".webp", ".gif" }
     local DEFAULT_ERIS_URL = "https://i0.wp.com/beneaththetangles.com/wp-content/uploads/2022/04/eris-boreas-greyrat-mushoku-tensei-art.jpg?resize=662%2C1024&ssl=1"
-    local CHIBI_PRESETS = {
-        "https://media.tenor.com/Zd3GFaJ_f6gAAAAM/eris-mushoku-tensei.gif",
-        "https://media.tenor.com/VnnYb_clsjwAAAAM/eris-mald.gif",
-        "https://media.tenor.com/amjG0T26598AAAAM/eris-mushoku-tensei.gif",
-        "https://media.tenor.com/nx0-0_QhHgIAAAAM/mushoku-tensei-eris.gif",
-        "https://media.tenor.com/VG7sXqxrbV0AAAAM/eris-mushoku-tensei.gif",
-        "https://media.tenor.com/IK8Jp7jaMnMAAAAM/eris-greyrat.gif",
-        "https://media.tenor.com/syoFqolv230AAAAM/eris-eris-boreas-greyrat.gif",
-        "https://media.tenor.com/t02NweN43-0AAAAM/eris-boreas-greyrat-mushoku-tensei.gif",
-        "https://media.tenor.com/kgCoKiHDrD8AAAAM/eris-greyrat-mushoku-tensei.gif",
-        "https://media.tenor.com/MecCyD9sGGsAAAAM/eris-boreas-greyrat-mushoku-tensei.gif",
-        "https://media.tenor.com/SOlubuFJa74AAAAM/eris-greyrat-mushoku-tensei.gif",
-        "https://media.tenor.com/5bG-KKkKfv8AAAAM/eris-mushoku-tensei.gif",
-    }
-    local CHIBI_STATIC_FALLBACKS = {
-        "https://safebooru.org/images/839/297dc93e6cf22de58c41382bf33620a1a15d514d.png",
-        "https://safebooru.org/images/516/f0dc28f0732f309c148aa1e850b1456790fb60bb.jpg",
-        "https://safebooru.org/images/3602/2a281b40718b5c98b165a318670a7b06c4b18410.png",
-    }
+    local DEFAULT_CHIBI_URL = "https://media.tenor.com/Zd3GFaJ_f6gAAAAM/eris-mushoku-tensei.gif"
 
     local screenGuiRef, mainFrameRef, bgLayer, bgImg, bgWash, bgWashGrad
     local bgAnimConn, bgSizeConn
@@ -28112,8 +23671,6 @@ local UiBg = (function()
     local urlAssetCache, urlPending, urlFailed = {}, {}, {}
     local erisUrls = {}
     local erisFetchFailedAt = 0
-    local chibiUrls = {}
-    local chibiFetchFailedAt = 0
     local chibiLastShownAsset = nil
     local chibiLastSourceKey = nil
     local chibiReqGen = 0
@@ -28146,12 +23703,7 @@ local UiBg = (function()
 
     local function diskKeyFor(key)
         if type(key) == "string" and key:match("^eris:chibi") then
-            local idx = tonumber(key:match("^eris:chibi:(%d+)$"))
-            local resolvedUrl = idx and (chibiUrls[idx] or CHIBI_PRESETS[idx])
-            if resolvedUrl then
-                return "chibi_v5:" .. resolvedUrl
-            end
-            return "chibi_v5:" .. key
+            return "chibi_v5:" .. DEFAULT_CHIBI_URL
         elseif type(key) == "string" and key:match("^eris:") then
             return "eris_v2:" .. key
         end
@@ -29115,60 +24667,6 @@ local UiBg = (function()
         return findCachedAsset(key)
     end
 
-    local function populateChibiList(allowNet)
-        local seen = {}
-        for _, u in ipairs(chibiUrls) do seen[u] = true end
-        for _, u in ipairs(CHIBI_PRESETS) do
-            if not seen[u] then
-                seen[u] = true
-                tinsert(chibiUrls, u)
-            end
-        end
-        if not allowNet or #chibiUrls > #CHIBI_PRESETS + 4 then return #chibiUrls > 0 end
-        if chibiFetchFailedAt > 0 and clock() - chibiFetchFailedAt < 12 then return #chibiUrls > 0 end
-
-        local added = 0
-        for _, searchUrl in ipairs({
-            "https://tenor.com/search/eris-greyrat-gifs",
-            "https://tenor.com/search/eris-mushoku-tensei-gifs",
-        }) do
-            local html = fetchUrlBytes(searchUrl, { ["Accept"] = "text/html" })
-            if html then
-                for gifU in html:gmatch("https://media%.tenor%.com/[%w%-%_]+/[^\"'<>%s]+%.gif") do
-                    local lowU = string.lower(gifU)
-                    if not seen[gifU] and lowU:find("eris", 1, true) and not lowU:find("epstein", 1, true) then
-                        seen[gifU] = true
-                        tinsert(chibiUrls, gifU)
-                        added += 1
-                        if added >= 10 then break end
-                    end
-                end
-            end
-            if added >= 10 then break end
-        end
-
-        if added == 0 then
-            local raw = fetchUrlBytes("https://safebooru.org/index.php?page=dapi&s=post&q=index&tags=eris_greyrat+animated&limit=20&json=1", { ["Accept"] = "application/json" })
-            if raw then
-                local ok, data = pcall(HttpSvc.JSONDecode, HttpSvc, raw)
-                if ok and type(data) == "table" then
-                    for _, post in ipairs(data) do
-                        if type(post) == "table" then
-                            local u = normalizeNetUrl(post.file_url or post.sample_url)
-                            if u and not seen[u] and string.lower(u):match("%.gif$") then
-                                seen[u] = true
-                                tinsert(chibiUrls, u)
-                                added += 1
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        chibiFetchFailedAt = (added == 0) and clock() or 0
-        return #chibiUrls > 0
-    end
-
     local function resolveDirectMediaUrl(rawUrl, body)
         if type(body) ~= "string" then return nil end
         local head = string.lower(body:sub(1, 256))
@@ -29182,7 +24680,7 @@ local UiBg = (function()
         return normalizeNetUrl(cand)
     end
 
-    local function downloadChibiAsync(cacheKey, isChibiPool, chibiIdx, reqGen)
+    local function downloadChibiAsync(cacheKey, isDefaultChibi, _, reqGen)
         local failAt = urlFailed[cacheKey]
         if urlPending[cacheKey] then
             if reqGen then urlPending[cacheKey] = reqGen end
@@ -29200,51 +24698,15 @@ local UiBg = (function()
         end
         urlPending[cacheKey] = reqGen or true
         task.spawn(function()
-            local body, ext = nil, nil
-            local actualIdx, actualKey = chibiIdx, cacheKey
-            local usedFallback = false
-            if isChibiPool then
-                populateChibiList(chibiIdx > #CHIBI_PRESETS)
-                local n = #chibiUrls
-                if n > 0 then
-                    local tries = math.min(n, 6)
-                    for step = 0, tries - 1 do
-                        local idx = ((chibiIdx - 1 + step) % n) + 1
-                        local cand = chibiUrls[idx]
-                        local cFail = urlFailed[cand]
-                        if not (cFail and clock() - cFail < 10) then
-                            local b = fetchUrlBytes(cand)
-                            local e = b and detectImageExt(b, cand)
-                            if e then
-                                body, ext, actualIdx = b, e, idx
-                                actualKey = "eris:chibi:" .. tostring(idx)
-                                break
-                            else
-                                urlFailed[cand] = clock()
-                            end
-                        end
-                    end
-                end
-                if not ext then
-                    for _, fb in ipairs(CHIBI_STATIC_FALLBACKS) do
-                        local b = fetchUrlBytes(fb)
-                        local e = b and detectImageExt(b, fb)
-                        if e then
-                            body, ext, usedFallback = b, e, true
-                            break
-                        end
-                    end
-                end
-            else
-                body = fetchUrlBytes(cacheKey)
-                ext = body and detectImageExt(body, cacheKey)
-                if not ext and body then
-                    local directUrl = resolveDirectMediaUrl(cacheKey, body)
-                    if directUrl then
-                        local b2 = fetchUrlBytes(directUrl)
-                        local e2 = b2 and detectImageExt(b2, directUrl)
-                        if e2 then body, ext = b2, e2 end
-                    end
+            local fetchUrl = isDefaultChibi and DEFAULT_CHIBI_URL or cacheKey
+            local body = fetchUrlBytes(fetchUrl)
+            local ext = body and detectImageExt(body, fetchUrl)
+            if not ext and body and not isDefaultChibi then
+                local directUrl = resolveDirectMediaUrl(fetchUrl, body)
+                if directUrl then
+                    local b2 = fetchUrlBytes(directUrl)
+                    local e2 = b2 and detectImageExt(b2, directUrl)
+                    if e2 then body, ext = b2, e2 end
                 end
             end
 
@@ -29257,49 +24719,26 @@ local UiBg = (function()
                 return
             end
 
-            if isChibiPool and actualKey ~= cacheKey then
-                local existing = findCachedChibiAsset(actualKey)
-                local cur = cfg().UI
-                if isCurrentReq and cur.ChibiEris ~= false and UiBg.normalizeChibiId(cur.ChibiId) == cacheKey then
-                    cur.ChibiId = actualKey
-                    chibiLastSourceKey = actualKey
-                    UiBg._suppressChibiCb = true
-                    safeSet("UiChibiId", actualKey)
-                    UiBg._suppressChibiCb = false
-                end
-                if existing then
-                    if isCurrentReq then
-                        if Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
-                        pcall(UiBg.applyChibi)
-                    end
-                    return
-                end
-            end
-
             ensureBgDir()
-            local diskName = usedFallback and ("chibi_fb_" .. hashUrl(actualKey)) or hashUrl(diskKeyFor(actualKey))
-            local path = BG_DIR .. "/" .. diskName .. ext
+            local path = BG_DIR .. "/" .. hashUrl(diskKeyFor(cacheKey)) .. ext
             local okW = pcall(writefile, path, body)
             local okA, assetId = false, nil
             if okW then okA, assetId = pcall(assetFn, path) end
             if okA and type(assetId) == "string" and assetId ~= "" then
-                if not usedFallback then
-                    urlFailed[actualKey] = nil
-                    urlFailed[cacheKey] = nil
-                end
-                if ext == ".gif" and decodeGifToFramesAsync(actualKey, body, assetId) then
+                urlFailed[cacheKey] = nil
+                if ext == ".gif" and decodeGifToFramesAsync(cacheKey, body, assetId) then
                     return
                 end
-                urlAssetCache[actualKey] = assetId
+                urlAssetCache[cacheKey] = assetId
                 local cur = cfg().UI
                 local curNorm = UiBg.normalizeChibiId(cur.ChibiId)
-                if isCurrentReq and cur.ChibiEris ~= false and curNorm == actualKey then
+                if isCurrentReq and cur.ChibiEris ~= false and curNorm == cacheKey then
                     pcall(UiBg.applyChibi)
                 elseif isCurrentReq and Window and Window.SetChibiLoading then
                     Window:SetChibiLoading(false)
                 end
             else
-                urlFailed[actualKey] = clock()
+                urlFailed[cacheKey] = clock()
                 if isCurrentReq and Window and Window.SetChibiLoading then Window:SetChibiLoading(false) end
             end
         end)
@@ -29674,30 +25113,7 @@ local UiBg = (function()
         end
     end
 
-    function UiBg.nextChibi()
-        populateChibiList(false)
-        local U = cfg().UI
-        local curNorm = UiBg.normalizeChibiId(U.ChibiId)
-        local curIdx = tonumber(curNorm and curNorm:match("^eris:chibi:(%d+)$")) or 0
-        local maxCycle = math.max(#chibiUrls, #CHIBI_PRESETS)
-        local nextIdx = (curIdx % maxCycle) + 1
-        local nextTok = "eris:chibi:" .. tostring(nextIdx)
-        U.ChibiEris = true
-        U.ChibiId = nextTok
-        urlFailed[nextTok] = nil
-        UiBg._suppressChibiCb = true
-        safeSet("UiChibiOn", true)
-        safeSet("UiChibiId", nextTok)
-        UiBg._suppressChibiCb = false
-        UiBg.applyChibi()
-        pcall(function()
-            Library:Notify({
-                Title = "Чиби Эрис",
-                Description = "Гифка #" .. tostring(nextIdx) .. " / " .. tostring(maxCycle),
-                Time = 2,
-            })
-        end)
-    end
+
 
     function UiBg.nextErisArt()
         local U = cfg().UI
@@ -30283,7 +25699,7 @@ do
             addToggle(d, "CmbHitboxIgnoreFF", "Пропускать со щитом (ForceField)", { "Combat", "HitboxIgnoreFF" },
                 "Не расширяет хитбоксы у неуязвимых игроков со щитом спавна (ForceField).")
             addToggle(d, "CmbHitboxVis", "Контур хитбокса (Box)", { "Combat", "HitboxVisual" },
-                "Рисует цветную рамку SelectionBox вокруг расширенных хитбоксов.")
+                "Рисует цветную рамку SelectionBox вокруг расширенных хитбосов.")
             withDep(hb, "CmbHitboxVis", true, function(vd)
                 addColorPicker(vd, "CmbHitboxCol", "Цвет контура хитбокса", { "Combat", "HitboxColor" })
             end)
@@ -30291,48 +25707,56 @@ do
     end
 
     do
-        CUR_GROUP = "Уклонение: Наклон и Присед (AA)"
-        local ev = Tabs.RagePvP:AddLeftGroupbox("Уклонение: Наклон и Присед (AA)")
-        addToggle(ev, "CmbLeanOn", "Наклон тела (Lean / Tilt AA)", { "Combat", "LeanEnabled" },
-            "Наклоняет верхнюю часть тела и голову (влево/вправо/вперёд), сбивая прицел вражеского аимбота и хедшоты.")
-        ev:AddLabel("Клавиша наклона"):AddKeyPicker("KeyCmbLean", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Lean AA",
+        CUR_GROUP = "Desync (HvH)"
+        local ds = Tabs.RagePvP:AddRightGroupbox("Desync (HvH)")
+        addToggle(ds, "CmbDesyncOn", "Включить Desync", { "Combat", "DesyncEnabled" },
+            "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере с безопасным откатом и защитой от предикта.")
+        ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyCmbDesync", {
+            Default = "None", Mode = "Toggle", NoUI = true, Text = "Desync AA",
         })
-        regSearch("Клавиша наклона тела (KeyCmbLean)", "Вкл/выкл наклона персонажа Anti-Aim")
-        withDep(ev, "CmbLeanOn", true, function(d)
-            addDropdown(d, "CmbLeanMode", "Режим наклона", { "Combat", "LeanMode" },
-                { "Зигзаг (Jitter)", "Волна (Sway)", "Влево (Left)", "Вправо (Right)", "Случайный (Random)" },
-                "Зигзаг — быстрый переброс наклона влево/вправо; Волна — плавное качание; Случайный — непредсказуемый угол.")
-            addSlider(d, "CmbLeanAngle", "Угол наклона (°)", { "Combat", "LeanAngle" }, 5, 85, 0,
-                "На сколько градусов заваливать торс и голову в сторону.")
-            addSlider(d, "CmbLeanFwd", "Наклон вперёд (°)", { "Combat", "LeanForward" }, -45, 70, 0,
-                "Сгибает корпус вперёд (или назад при отрицательном значении), опуская голову ниже линии огня.")
-            addSlider(d, "CmbLeanSpd", "Скорость наклона (Гц)", { "Combat", "LeanSpeed" }, 1, 30, 0,
-                "Частота смены стороны для режимов Зигзаг и Волна.")
-            addDropdown(d, "CmbLeanWhen", "Когда наклоняться", { "Combat", "LeanWhen" },
-                { "Всегда (Always)", "При стрельбе / Аимботе", "Только с Anti-Aim" },
-                "Можно включить постоянно или только во время перестрелки / захвата цели аимботом.")
+        regSearch("Клавиша Desync (KeyCmbDesync)", "Быстрое переключение Desync")
+        withDep(ds, "CmbDesyncOn", true, function(d)
+            addDropdown(d, "CmbDesyncMode", "Режим Desync", { "Combat", "DesyncMode" },
+                { "Safe Jitter", "Orbit Desync", "Sky Flick", "Spam Void", "Void", "Underground", "Custom" },
+                "Safe Jitter / Orbit / Sky Flick — безопасные сдвиги в ближней зоне; Spam Void / Void — увод в пустоту; Underground — под пол.")
+            addSlider(d, "CmbDesyncRange", "Радиус Safe / Orbit / Sky", { "Combat", "DesyncRange" }, 4, 150, 0,
+                "Амплитуда сдвига (в стадах) для режимов Safe Jitter, Orbit Desync и Sky Flick.")
+            withDep(d, "CmbDesyncMode", "Spam Void", function(sd)
+                addSlider(sd, "CmbVoidTime", "Время в Void (с)", { "Combat", "VoidTime" }, 0.05, 2.0, 2, "Базовая длительность фазы в пустоте.")
+                addSlider(sd, "CmbGroundTime", "Время на земле (с)", { "Combat", "GroundTime" }, 0.05, 2.0, 2, "Базовая длительность возврата на место.")
+            end)
+            withDep(d, "CmbDesyncMode", "Custom", function(cd)
+                addSlider(cd, "CmbCustX", "Смещение X", { "Combat", "CustomX" }, -25, 25, 1, "Сдвиг по оси X.")
+                addSlider(cd, "CmbCustY", "Смещение Y", { "Combat", "CustomY" }, -25, 25, 1, "Сдвиг по оси Y.")
+                addSlider(cd, "CmbCustZ", "Смещение Z", { "Combat", "CustomZ" }, -25, 25, 1, "Сдвиг по оси Z.")
+            end)
+            addToggle(d, "CmbDesyncAntiPred", "Анти-предикт (джиттер фаз)", { "Combat", "DesyncAntiPredict" },
+                "Добавляет случайную вариацию углов, высоты и интервалов VoidTime/GroundTime, чтобы противник не ловил тайминги.")
+            addToggle(d, "CmbDesyncPauseShoot", "Авто-пауза при выстреле", { "Combat", "DesyncPauseOnShoot" },
+                "На долю секунды приостанавливает Desync во время выстрела (ЛКМ / аим), чтобы ваши пули точно регистрировались на сервере.")
+            addToggle(d, "CmbDesyncToolChk", "Пауза с оружием в руках", { "Combat", "DesyncToolCheck" },
+                "Временно отключает Desync, пока в руках предмет.")
+            addToggle(d, "CmbDesyncRig", "Призрак серверной позиции", { "Combat", "DesyncRig" },
+                "Показывает лёгкую переиспользуемую копию вашего серверного положения без лагов.")
+            withDep(d, "CmbDesyncRig", true, function(rd)
+                addColorPicker(rd, "CmbDesyncRigCol", "Цвет Rig", { "Combat", "DesyncRigColor" })
+                addSlider(rd, "CmbDesyncRigTr", "Прозрачность Rig", { "Combat", "DesyncRigTrans" }, 0, 0.95, 2, "Прозрачность визуала Desync.")
+            end)
         end)
-        addToggle(ev, "CmbCrouchOn", "Присед / Fake Duck (Crouch AA)", { "Combat", "CrouchEnabled" },
-            "Приседает или спамит приседом, резко меняя высоту хитбокса головы и усложняя попадание по вам.")
-        ev:AddLabel("Клавиша приседа"):AddKeyPicker("KeyCmbCrouch", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Crouch AA",
-        })
-        regSearch("Клавиша приседа / Fake Duck (KeyCmbCrouch)", "Вкл/выкл приседа и спама приседом")
-        withDep(ev, "CmbCrouchOn", true, function(d)
-            addDropdown(d, "CmbCrouchMode", "Режим приседа", { "Combat", "CrouchMode" },
-                { "Спам приседом (Fake Duck)", "Постоянный (Hold)", "Пульс (Random)" },
-                "Спам приседом (Fake Duck) — быстрые рывки вверх-вниз; Постоянный — держит присед; Пульс — рваная высота.")
-            addSlider(d, "CmbCrouchDepth", "Глубина приседа (стады)", { "Combat", "CrouchDepth" }, 0.2, 2.4, 2,
-                "Насколько низко опускать корпус и голову.")
-            addSlider(d, "CmbCrouchSpd", "Скорость приседа (Гц)", { "Combat", "CrouchSpeed" }, 1, 30, 0,
-                "Частота срабатывания спама приседом в секунду.")
-            addDropdown(d, "CmbCrouchWhen", "Когда приседать", { "Combat", "CrouchWhen" },
-                { "Всегда (Always)", "При стрельбе / Аимботе", "Только с Anti-Aim" },
-                "Включать присед постоянно, в момент стрельбы/аима или только с активным Anti-Aim.")
-            addToggle(d, "CmbCrouchNoShake", "Стабилизация камеры (1-е лицо)", { "Combat", "CrouchNoCamShake" },
-                "Компенсирует высоту камеры от 1-го лица, чтобы экран не дёргался при спаме приседом.")
+    end
+
+    do
+        CUR_GROUP = "Визуальный Anti-Aim"
+        local vaa = Tabs.RagePvP:AddRightGroupbox("Визуальный Anti-Aim")
+        addToggle(vaa, "CmbSpinOn", "SpinBot (визуальная крутилка)", { "Combat", "SpinEnabled" },
+            "Визуально вращает модель персонажа вокруг своей оси, не мешая камере и Desync.")
+        withDep(vaa, "CmbSpinOn", true, function(d)
+            addSlider(d, "CmbSpinSpd", "Скорость SpinBot", { "Combat", "SpinSpeed" }, 1, 80, 0,
+                "Скорость вращения модели (рад/сек).")
         end)
+        addDropdown(vaa, "CmbDesyncPitch", "Наклон взгляда (визуал)", { "Combat", "DesyncPitch" },
+            { "Нет", "Вниз (Down)", "Вверх (Up)" },
+            "Чисто визуальный наклон головы/корпуса вниз или вверх, без конфликта с камерой и Desync.")
     end
 
     do
@@ -30348,10 +25772,10 @@ do
             Text = "Цель вручную",
             Values = { "Авто / По бинду" },
             Default = "Авто / По бинду",
-            Tooltip = "Позволяет зафиксировать конкретного игрока на сервере для Strafe / LookAt / Melee.",
+            Tooltip = "Позволяет зафиксировать конкретного игрока на сервере для LookAt / Glue / Melee.",
             Callback = function(v) Combat.setTargetByName(v) end,
         })
-        regSearch("Цель вручную (CmbTargetPlayer)", "Выбор конкретного игрока для Strafe / LookAt / Glue")
+        regSearch("Цель вручную (CmbTargetPlayer)", "Выбор конкретного игрока для LookAt / Glue / Melee")
         addDropdown(tl, "CmbPart", "Кость цели", { "Combat", "TargetPart" },
             { "Head", "UpperTorso", "HumanoidRootPart", "LowerTorso" },
             "Часть тела цели для LookAt, Glue, Melee Back-TP и трейсера.")
@@ -30394,89 +25818,6 @@ do
         regSearch("Мгновенный ресет (Force Reset)", "Быстрый сброс персонажа в любой игре")
     end
 
-    do
-        CUR_GROUP = "Desync и Strafe (Anti-Aim)"
-        local ds = Tabs.RagePvP:AddRightGroupbox("Desync и Strafe (Anti-Aim)")
-        addToggle(ds, "CmbDesyncOn", "Включить Desync (Anti-Aim)", { "Combat", "DesyncEnabled" },
-            "Сдвигает серверный хитбокс (CFrame Desync) при неподвижной камере, сбивая вражеские читы.")
-        ds:AddLabel("Клавиша Desync"):AddKeyPicker("KeyCmbDesync", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Desync AA",
-        })
-        regSearch("Клавиша Desync (KeyCmbDesync)", "Быстрое переключение Anti-Aim")
-        withDep(ds, "CmbDesyncOn", true, function(d)
-            addDropdown(d, "CmbDesyncMode", "Режим Desync", { "Combat", "DesyncMode" },
-                { "Void", "Spam Void", "Safe Jitter", "Orbit Desync", "Sky Flick", "Chaos", "Epilepsy", "Underground", "Custom" },
-                "Safe Jitter / Orbit / Sky Flick — сдвиги в ближней зоне без анти-войда; Void / Spam Void — увод в пустоту; Chaos/Epilepsy — хаос; Underground — под пол.")
-            addSlider(d, "CmbDesyncRange", "Радиус Safe / Orbit / Sky", { "Combat", "DesyncRange" }, 4, 150, 0,
-                "Амплитуда сдвига (в стадах) для режимов Safe Jitter, Orbit Desync и Sky Flick.")
-            addDropdown(d, "CmbDesyncPitch", "Наклон Pitch (Anti-Aim)", { "Combat", "DesyncPitch" },
-                { "Нет", "Вниз (Down)", "Вверх (Up)", "Случайный (Random)" },
-                "Ломает угол головы серверного хитбокса (вниз / вверх / случайно), сбивая хедшоты врагов.")
-            withDep(d, "CmbDesyncMode", "Spam Void", function(sd)
-                addSlider(sd, "CmbVoidTime", "Время в Void (с)", { "Combat", "VoidTime" }, 0.05, 2.0, 2, "Длительность фазы в пустоте.")
-                addSlider(sd, "CmbGroundTime", "Время на земле (с)", { "Combat", "GroundTime" }, 0.05, 2.0, 2, "Длительность возврата на место.")
-            end)
-            withDep(d, "CmbDesyncMode", "Custom", function(cd)
-                addSlider(cd, "CmbCustX", "Смещение X", { "Combat", "CustomX" }, -25, 25, 1, "Сдвиг по оси X.")
-                addSlider(cd, "CmbCustY", "Смещение Y", { "Combat", "CustomY" }, -25, 25, 1, "Сдвиг по оси Y.")
-                addSlider(cd, "CmbCustZ", "Смещение Z", { "Combat", "CustomZ" }, -25, 25, 1, "Сдвиг по оси Z.")
-            end)
-            addToggle(d, "CmbDesyncToolChk", "Пауза с оружием в руках", { "Combat", "DesyncToolCheck" },
-                "Временно отключает Desync, пока в руках предмет.")
-            addToggle(d, "CmbDesyncRig", "Подсветка фейк-модели (Rig)", { "Combat", "DesyncRig" },
-                "Показывает неоновую копию вашего серверного положения.")
-            withDep(d, "CmbDesyncRig", true, function(rd)
-                addColorPicker(rd, "CmbDesyncRigCol", "Цвет Rig", { "Combat", "DesyncRigColor" })
-                addSlider(rd, "CmbDesyncRigTr", "Прозрачность Rig", { "Combat", "DesyncRigTrans" }, 0, 0.95, 2, "Прозрачность визуала Desync.")
-            end)
-        end)
-        addToggle(ds, "CmbAutoVoidHit", "Авто-Void при уроне", { "Combat", "AutoVoidOnHit" },
-            "Автоматически уводит хитбокс в Void на несколько секунд при получении урона.")
-        withDep(ds, "CmbAutoVoidHit", true, function(d)
-            addSlider(d, "CmbAutoVoidDur", "Длительность Void (с)", { "Combat", "AutoVoidDuration" }, 0.3, 6.0, 1,
-                "Сколько секунд держать защиту после попадания по вам.")
-        end)
-        addToggle(ds, "CmbAutoVoidLowHP", "Авто-Void при низком HP", { "Combat", "AutoVoidLowHP" },
-            "Автоматически включает защиту в Void, пока ваше здоровье ниже выбранного порога (%).")
-        withDep(ds, "CmbAutoVoidLowHP", true, function(d)
-            addSlider(d, "CmbAutoVoidHP", "Порог HP для Auto-Void (%)", { "Combat", "AutoVoidHPThresh" }, 5, 95, 0,
-                "Процент здоровья, при котором срабатывает аварийный увод в Void.")
-        end)
-        addToggle(ds, "CmbStrafeOn", "Включить Target Strafe", { "Combat", "StrafeEnabled" },
-            "Движение/орбита вокруг захваченной цели с обходом попаданий.")
-        ds:AddLabel("Клавиша Strafe"):AddKeyPicker("KeyCmbStrafe", {
-            Default = "None", Mode = "Toggle", NoUI = true, Text = "Target Strafe",
-        })
-        regSearch("Клавиша Target Strafe (KeyCmbStrafe)", "Вкл/выкл орбиты вокруг цели")
-        withDep(ds, "CmbStrafeOn", true, function(d)
-            addDropdown(d, "CmbStrafeMode", "Режим стрейфа", { "Combat", "StrafeMode" },
-                { "Orbit", "Random", "Spiral", "ZigZag", "Void Shoot" },
-                "Orbit — круг; Random — хаотичный шум; Spiral — меняющийся радиус; ZigZag — синусоида по фронту; Void Shoot — прыжок в пустоту при стрельбе.")
-            addToggle(d, "CmbStrafeSpoof", "Спуф камеры (Spoof Strafe)", { "Combat", "StrafeSpoof" },
-                "Ваша камера остаётся на месте, пока сервер видит ваш персонаж летающим вокруг цели.")
-            addToggle(d, "CmbStrafeVis", "Визуал позиции стрейфа", { "Combat", "StrafeVis" },
-                "Показывает призрак там, где находится серверный хитбокс.")
-            withDep(d, "CmbStrafeVis", true, function(vd)
-                addColorPicker(vd, "CmbStrafeVisCol", "Цвет стрейфа", { "Combat", "StrafeVisColor" })
-            end)
-            addSlider(d, "CmbStrafeSpd", "Скорость вращения", { "Combat", "StrafeSpeed" }, 1, 30, 1, "Скорость орбиты вокруг цели.")
-            addSlider(d, "CmbStrafeDist", "Радиус орбиты", { "Combat", "StrafeDistance" }, 2, 30, 1, "Дистанция до цели в стадах.")
-            addSlider(d, "CmbStrafeH", "Высота (Offset Y)", { "Combat", "StrafeHeight" }, -10, 20, 1, "Смещение по высоте относительно цели.")
-        end)
-        addToggle(ds, "CmbSpinOn", "SpinBot (Вращение AA)", { "Combat", "SpinEnabled" },
-            "Быстро вращает модель персонажа вокруг своей оси для сбивания предикта и хедшотов врагов.")
-        withDep(ds, "CmbSpinOn", true, function(d)
-            addSlider(d, "CmbSpinSpd", "Скорость SpinBot", { "Combat", "SpinSpeed" }, 1, 80, 0,
-                "Скорость вращения модели (рад/сек).")
-        end)
-        addToggle(ds, "CmbJitterYaw", "Jitter Yaw (Дёргание AA)", { "Combat", "JitterYaw" },
-            "Быстро переключает угол разворота персонажа влево-вправо относительно камеры.")
-        withDep(ds, "CmbJitterYaw", true, function(d)
-            addSlider(d, "CmbJitterRange", "Амплитуда Jitter (°)", { "Combat", "JitterRange" }, 5, 180, 0,
-                "Угол разброса разворота в градусах (90-180° для HvH).")
-        end)
-    end
-
     local initList = { "Авто / По бинду" }
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP then tinsert(initList, plr.Name) end
@@ -30485,7 +25826,6 @@ do
         pcall(function() Options.CmbTargetPlayer:SetValues(initList) end)
     end
 end
-
 do
     CUR_TAB, CUR_GROUP = "Оружие и HvH", "Отдача и Разброс"
     local wr = Tabs.Weapon:AddLeftGroupbox("Отдача и Разброс")
@@ -30942,33 +26282,6 @@ do
     end
 
     do
-        CUR_GROUP = "Мини-радар (2D)"
-        local rd = Tabs.ESP:AddRightGroupbox("Мини-радар (2D)")
-        addToggle(rd, "RadarOn", "Включить радар", { "Radar", "Enabled" },
-            "Включает 2D мини-карту с позициями игроков вокруг вас. Горячую клавишу можно назначить в «Настройки UI».")
-        withDep(rd, "RadarOn", true, function(d)
-            addDropdown(d, "RadarPos", "Угол экрана", { "Radar", "Position" },
-                { "TopLeft", "TopRight", "BottomLeft", "BottomRight" },
-                "Угол экрана, в котором закрепляется окно радара (автоматически смещается ниже HUD, чтобы не перекрывать их).",
-                function()
-                    if not isSyncingUI then cfg().Radar.PosX = -1 cfg().Radar.PosY = -1 end
-                end)
-            addSlider(d, "RadarSize", "Размер радара", { "Radar", "Size" }, 80, 260, 0,
-                "Ширина и высота квадратного радара в пикселях.")
-            addSlider(d, "RadarRange", "Радиус (стады)", { "Radar", "Range" }, 50, 25000, 0,
-                "На какой дистанции игроки попадают в границы радара.")
-            addSlider(d, "RadarOpacity", "Плотность фона", { "Radar", "Opacity" }, 0.1, 1, 2,
-                "Насколько плотным будет тёмный фон мини-радара.")
-            addSlider(d, "RadarDot", "Размер точек", { "Radar", "DotSize" }, 2, 6, 0,
-                "Размер маркеров игроков на радаре.")
-            addToggle(d, "RadarLook", "Направление взгляда", { "Radar", "ShowLookDir" },
-                "Рисует короткую чёрточку от каждой точки на радаре в сторону, куда смотрит игрок.")
-            addToggle(d, "RadarSweep", "Луч радара (Sweep)", { "Radar", "Sweep" },
-                "Добавляет тактическую развёртку радара, кольца дистанции (33%/66%) и подсветку приоритетной цели.")
-        end)
-    end
-
-    do
         CUR_GROUP = "Поиск объектов (Object ESP)"
         local o = Tabs.ESP:AddRightGroupbox("Поиск объектов (Object ESP)")
         local function setObjFilterPreset(filterStr, enableOn)
@@ -31259,38 +26572,6 @@ do
         addColorPicker(d, "SelfChamsOutlineColor", "Цвет контура", { "SelfChams", "OutlineColor" })
     end)
 
-    CUR_GROUP = "Шлейф Sandevistan"
-    local snd = Tabs.SelfFX:AddLeftGroupbox("Шлейф Sandevistan")
-    addToggle(snd, "AfterimageOn", "Включить Sandevistan", { "Afterimage", "Enabled" },
-        "Оставляет за вашим персонажем светящиеся силуэты при движении или рывках. Можно комбинировать с лентами.")
-    withDep(snd, "AfterimageOn", true, function(d)
-        addDropdown(d, "AfterimageTrig", "Условие срабатывания", { "Afterimage", "TriggerMode" }, { "Moving", "Dash/Air", "Always" },
-            "Moving — при ходьбе/беге выше мин. скорости; Dash/Air — только в прыжке, падении или быстром рывке; Always — постоянно.")
-        addDropdown(d, "AfterimageStyle", "Стиль силуэтов", { "Afterimage", "Style" }, { "Sandevistan", "Phantom", "Inferno", "Void", "Cyber", "Rainbow", "Sakura", "Matrix", "Sunset", "Gold", "Super Saiyan", "Gojo Infinity", "Domain", "Ultra Instinct", "Custom" },
-            "Цветовая палитра клонов: Sandevistan, Phantom, Inferno, Super Saiyan, Gojo Infinity, Domain, Ultra Instinct и др.")
-        addDropdown(d, "AfterimageFade", "Исчезновение", { "Afterimage", "FadeMode" }, { "Static", "Ascend", "Expand", "Implode", "Glitch", "Spiral", "Shunpo" },
-            "Static — на месте; Ascend — всплытие; Expand/Implode — разлёт/сжатие; Glitch — сбой; Spiral — вихрь; Shunpo — аниме-блинк.")
-        addDropdown(d, "AfterimageMat", "Материал силуэта", { "Afterimage", "Material" }, { "Neon", "ForceField", "Glass", "Wireframe", "SmoothPlastic" },
-            "Neon — яркое свечение; ForceField — энерго-сетка; Glass — ледяной силуэт; Wireframe — неоновый каркас линий; SmoothPlastic — матовый.")
-        addToggle(d, "AfterimageArc", "Векторная нить", { "Afterimage", "ConnectArc" },
-            "Рисует светящуюся неоновую линию, соединяющую все активные копии эха от самой старой к вашему персонажу.")
-        addToggle(d, "AfterimageSolid", "Сплошное свечение", { "Afterimage", "SolidGlow" },
-            "Скрывает текстуры одежды и наклейки на копиях, делая силуэт чистым монолитным.")
-        addSlider(d, "AfterimageInterval", "Интервал эха", { "Afterimage", "Interval" }, 0.03, 0.4, 2,
-            "Как часто появляется новый силуэт (меньше значение — плотнее шлейф).")
-        addSlider(d, "AfterimageLife", "Время жизни", { "Afterimage", "Lifetime" }, 0.15, 1.5, 2,
-            "Сколько секунд каждый след остаётся видимым перед растворением.")
-        addSlider(d, "AfterimageTransparency", "Прозрачность эха", { "Afterimage", "Transparency" }, 0.1, 0.9, 2,
-            "Прозрачность свежего силуэта сразу в момент появления.")
-        addSlider(d, "AfterimageMinSpeed", "Мин. скорость", { "Afterimage", "MinSpeed" }, 0, 30, 0,
-            "Минимальная скорость персонажа (для режима Moving), при которой начинает тянуться шлейф.")
-        addSlider(d, "AfterimageMax", "Макс. копий", { "Afterimage", "MaxCopies" }, 4, 24, 0,
-            "Ограничение числа активных силуэтов в мире ради стабильного FPS.")
-        addToggle(d, "AfterimageAcc", "Копировать аксессуары", { "Afterimage", "IncludeAccessories" },
-            "Включает шапки, крылья и другие аксессуары в состав оставляемых силуэтов.")
-        addColorPicker(d, "AfterimageColor", "Свой цвет", { "Afterimage", "Color" })
-    end)
-
     CUR_GROUP = "Энергетические ленты"
     local tr = Tabs.SelfFX:AddLeftGroupbox("Энергетические ленты")
     addToggle(tr, "TrailOn", "Включить ленты", { "ParticleTrail", "Enabled" },
@@ -31313,28 +26594,6 @@ do
         addColorPicker(d, "TrailColor", "Свой цвет лент", { "ParticleTrail", "Color" })
     end)
 
-    do
-        CUR_GROUP = "Аниме крылья и хвосты"
-        local awg = Tabs.SelfFX:AddLeftGroupbox("Аниме крылья и хвосты")
-        addToggle(awg, "AwOn", "Включить крылья / хвосты", { "AnimeWings", "Enabled" },
-            "Добавляет за спину анимированные неоновые крылья, кагуне из Tokyo Ghoul, 9 плавных хвостов кицунэ или крылья кибер-меха.")
-        withDep(awg, "AwOn", true, function(d)
-            addDropdown(d, "AwShape", "Форма за спиной", { "AnimeWings", "Shape" }, { "Seraph", "Demon", "Kagune", "Nine Tails", "Cyber Mecha" },
-                "Seraph — 6 крыльев серафима; Demon — крылья демона; Kagune — 4 кагуне; Nine Tails — 9 хвостов кицунэ; Cyber Mecha — клинки.")
-            addDropdown(d, "AwStyle", "Цветовой стиль", { "AnimeWings", "Style" }, { "Gojo Infinity", "Super Saiyan", "Domain", "Ultra Instinct", "Aurora", "Holographic", "Rainbow", "Cyber", "Flame", "Void", "Frost", "Sakura", "Matrix", "Sunset", "Gold", "Custom" },
-                "Аниме и градиентные палитры свечения крыльев и хвостов.")
-            addSlider(d, "AwSize", "Размер", { "AnimeWings", "Size" }, 0.5, 2.2, 2,
-                "Масштаб крыльев, кагуне или хвостов за спиной.")
-            addSlider(d, "AwSpeed", "Скорость взмахов", { "AnimeWings", "FlapSpeed" }, 0.2, 4.0, 1,
-                "Скорость анимации взмахов крыльев и колыхания хвостов.")
-            addSlider(d, "AwTransp", "Прозрачность", { "AnimeWings", "Transparency" }, 0.02, 0.9, 2,
-                "Прозрачность неоновых сегментов (меньше — ярче и плотнее).")
-            addToggle(d, "AwHideFP", "Скрывать в 1-м лице", { "AnimeWings", "HideFirstPerson" },
-                "Автоматически прячет крылья и хвосты, когда камера вплотную к персонажу.")
-            addColorPicker(d, "AwColor", "Свой цвет", { "AnimeWings", "Color" })
-        end)
-    end
-
     CUR_GROUP = "Шляпа / Нимб"
     local hat = Tabs.SelfFX:AddRightGroupbox("Шляпа / Нимб / Корона")
     addToggle(hat, "HatOn", "Включить шляпу / нимб", { "ChinaHat", "Enabled" },
@@ -31350,140 +26609,23 @@ do
             "Высота вершины конуса, ушек, рогов или шипов короны.")
         addSlider(d, "HatOpacity", "Непрозрачность", { "ChinaHat", "Opacity" }, 0.1, 0.9, 2,
             "Плотность цвета заливки и линий.")
-        addToggle(d, "HatHideFP", "Скрывать в 1-м лице", { "ChinaHat", "HideFirstPerson" },
+        addToggle(hat, "HatHideFP", "Скрывать в 1-м лице", { "ChinaHat", "HideFirstPerson" },
             "Автоматически прячет объект, когда камера приближена вплотную к голове, чтобы не мешать обзору.")
         addColorPicker(d, "HatColor", "Свой цвет", { "ChinaHat", "Color" })
     end)
-
-    CUR_GROUP = "Аура персонажа"
-    local au = Tabs.SelfFX:AddRightGroupbox("Аура персонажа")
-    addToggle(au, "AuraOn", "Включить ауру", { "PlayerAura", "Enabled" },
-        "Создаёт объёмную энергетическую ауру вокруг персонажа, включая аниме-ауры Ki Burst, Magic Circle, Sakura Storm и Domain Sphere.")
-    withDep(au, "AuraOn", true, function(d)
-        addDropdown(d, "AuraShape", "Форма ауры", { "PlayerAura", "Shape" }, { "Orbitals", "Helix", "Crown", "Ground", "Sigil", "Galaxy", "Vortex", "Atom", "Ki Burst", "Magic Circle", "Sakura Storm", "Domain Sphere" },
-            "Orbitals/Helix/Crown/Ground/Sigil/Galaxy/Vortex/Atom + аниме: Ki Burst (всплеск Ки), Magic Circle (печать), Sakura Storm (вихрь сакуры), Domain Sphere.")
-        addDropdown(d, "AuraStyle", "Стиль ауры", { "PlayerAura", "Style" }, { "Aurora", "Holographic", "Rainbow", "Cyber", "Flame", "Void", "Frost", "Sakura", "Matrix", "Sunset", "Gold", "Super Saiyan", "Gojo Infinity", "Domain", "Ultra Instinct", "Custom" },
-            "Цветовая схема свечения и частиц ауры.")
-        addSlider(d, "AuraSize", "Размер ауры", { "PlayerAura", "Size" }, 1.8, 8, 1,
-            "Радиус объёмной ауры вокруг персонажа.")
-        addSlider(d, "AuraTransparency", "Прозрачность", { "PlayerAura", "Transparency" }, 0.1, 0.95, 2,
-            "Насколько мягко и полупрозрачно выглядят линии ауры.")
-        addToggle(d, "AuraParticles", "Частицы вокруг", { "PlayerAura", "Particles" },
-            "Добавляет искры, поднимающиеся вокруг всего силуэта персонажа.")
-        addToggle(d, "AuraLight", "Свет вокруг (Glow)", { "PlayerAura", "GlowLight" },
-            "Добавляет мягкий клиентский свет (PointLight), подсвечивающий персонажа и землю в цвет ауры.")
-        addColorPicker(d, "AuraColor", "Свой цвет ауры", { "PlayerAura", "Color" })
-    end)
-
-    CUR_GROUP = "Орбитальные спутники"
-    local sat = Tabs.SelfFX:AddRightGroupbox("Орбитальные спутники")
-    addToggle(sat, "SatOn", "Включить спутников", { "Satellites", "Enabled" },
-        "Запускает вокруг персонажа 3D-спутников: звёзды, сакуру, лотос, а также аниме-предметы (кунаи, сюрикены, духи огня, катаны, карты мага) со шлейфами.")
-    withDep(sat, "SatOn", true, function(d)
-        addDropdown(d, "SatShape", "Узор спутников", { "Satellites", "Shape" }, { "Star", "Sakura", "Lotus", "Clover", "Crescent", "Snowflake", "Butterfly", "Planet", "Kunai", "Shuriken", "Spirit Flame", "Katana", "Magic Card" },
-            "Star/Sakura/Lotus/Clover/Crescent/Snowflake/Butterfly/Planet + аниме: Kunai (кунай), Shuriken (сюрикен), Spirit Flame (огонёк духа), Katana, Magic Card.")
-        addDropdown(d, "SatStyle", "Цветовой стиль", { "Satellites", "Style" }, { "Aurora", "Holographic", "Rainbow", "Cyber", "Flame", "Void", "Frost", "Sakura", "Matrix", "Sunset", "Gold", "Super Saiyan", "Gojo Infinity", "Domain", "Ultra Instinct", "Custom" },
-            "Цветовая палитра орбитальных спутников.")
-        addSlider(d, "SatCount", "Количество", { "Satellites", "Count" }, 1, 6, 0,
-            "Сколько объектов одновременно вращается на орбите.")
-        addSlider(d, "SatRadius", "Радиус орбиты", { "Satellites", "Radius" }, 1.5, 7, 1,
-            "Дистанция орбиты от тела персонажа в стадах.")
-        addSlider(d, "SatHeight", "Высота орбиты", { "Satellites", "Height" }, -2, 4, 1,
-            "Поднимает или опускает плоскость орбит относительно центра персонажа.")
-        addSlider(d, "SatSpeed", "Скорость", { "Satellites", "Speed" }, 0.3, 4, 1,
-            "Как быстро спутники облетают вокруг вас.")
-        addSlider(d, "SatSize", "Размер", { "Satellites", "Size" }, 0.2, 1.2, 2,
-            "Физический размер каждого спутника.")
-        addToggle(d, "SatTrail", "Шлейф спутников", { "Satellites", "Trail" },
-            "Добавляет за каждым орбитальным спутником плавный светящийся шлейф в цвет палитры.")
-        addColorPicker(d, "SatColor", "Свой цвет", { "Satellites", "Color" })
-    end)
-
-    CUR_GROUP = "Кольца прыжка"
-    local jr = Tabs.SelfFX:AddRightGroupbox("Кольца прыжка")
-    addToggle(jr, "JumpRingsOn", "Волны прыжка", { "JumpRings", "Enabled" },
-        "При каждом вашем прыжке и приземлении под ногами расходится светящаяся ударная волна, магическая печать, сюрикен или цветок сакуры.")
-    withDep(jr, "JumpRingsOn", true, function(d)
-        addDropdown(d, "JumpRingsShape", "Форма волны", { "JumpRings", "Shape" }, { "Ring", "Magic Seal", "Shuriken", "Sakura" },
-            "Ring — ударное кольцо; Magic Seal — гексаграмма-печать; Shuriken — волна сюрикена; Sakura — раскрытие лепестков сакуры.")
-        addDropdown(d, "JumpRingsStyle", "Стиль волн", { "JumpRings", "Style" }, { "Aurora", "Holographic", "Rainbow", "Cyber", "Flame", "Void", "Frost", "Sakura", "Matrix", "Sunset", "Gold", "Super Saiyan", "Gojo Infinity", "Domain", "Ultra Instinct", "Custom" },
-            "Цветовой стиль расширяющихся волн.")
-        addSlider(d, "JumpRingsRad", "Макс. радиус", { "JumpRings", "MaxRadius" }, 2, 12, 1,
-            "До какого размера расширяется волна перед исчезновением.")
-        addSlider(d, "JumpRingsLife", "Время жизни", { "JumpRings", "Lifetime" }, 0.2, 1.5, 2,
-            "Длительность анимации расширения волны в секундах.")
-        addToggle(d, "JumpRingsSparks", "Двойная волна и искры", { "JumpRings", "Sparks" },
-            "Добавляет внутреннюю задержную волну и 8 вертикальных искр при отрыве/приземлении.")
-        addColorPicker(d, "JumpRingsCol", "Свой цвет волн", { "JumpRings", "Color" })
-    end)
 end
-
 do
     CUR_TAB, CUR_GROUP = "HUD и Прицел", "HUD и индикаторы"
     local hud = Tabs.Overlay:AddLeftGroupbox("HUD и индикаторы")
-    addToggle(hud, "Watermark", "Водяной знак (FPS)", { "Overlay", "Watermark" },
-        "Компактная плашка вверху экрана с версией хаба, текущим FPS, пингом и счётчиком активных Drawing-объектов.")
-    addToggle(hud, "Keybinds", "Список модулей", { "Overlay", "Keybinds" },
-        "Показывает аккуратную боковую панель со списком всех включённых в данный момент модулей и их биндами.")
-    addToggle(hud, "TargetHUD", "Панель цели", { "Overlay", "TargetHUD" },
-        "Выводит карточку ближайшего/приоритетного врага: ник, здоровье, дистанция, оружие и статус видимости.")
-    withDep(hud, "TargetHUD", true, function(d)
-        addDropdown(d, "TargetHUDPos", "Позиция панели", { "Overlay", "TargetHUDPos" },
-            { "BottomCenter", "TopCenter", "RightCenter" },
-            "Место на экране для карточки цели: снизу по центру, сверху по центру или справа.",
-            function()
-                if not isSyncingUI then cfg().Overlay.TargetHUDX = -1 cfg().Overlay.TargetHUDY = -1 end
-            end)
-    end)
-    addToggle(hud, "SpeedArcOn", "Спидометр (дуга)", { "Overlay", "Speedometer" },
-        "Рисует дуговой спидометр и текущую скорость вашего персонажа в стадах/сек.")
+    addToggle(hud, "Watermark", "Инфо-панель сервера", { "Overlay", "Watermark" },
+        "Компактная плашка вверху экрана: версия, FPS, пинг, онлайн/лимит слотов, время сессии, короткий ID сервера и текущее время.")
+    addToggle(hud, "SpeedArcOn", "Спидометр (компактный)", { "Overlay", "Speedometer" },
+        "Рисует минималистичную компактную дугу скорости и текущее значение в стадах/сек.")
     withDep(hud, "SpeedArcOn", true, function(d)
         addSlider(d, "SpeedArcMax", "Макс. скорость", { "Overlay", "SpeedometerMax" }, 20, 150, 0,
             "Скорость, при которой дуга спидометра заполняется на 100%.")
     end)
-    addToggle(hud, "SpeedLinesOn", "Линии скорости", { "Overlay", "SpeedLines" },
-        "При быстром беге или падении по краям экрана вспыхивают динамические радиальные линии скорости.")
-    withDep(hud, "SpeedLinesOn", true, function(d)
-        addSlider(d, "SpeedLinesMin", "Мин. скорость", { "Overlay", "SpeedLinesMinSpeed" }, 8, 60, 0,
-            "Порог скорости в стадах/сек, с которого появляются линии по краям экрана.")
-        addSlider(d, "SpeedLinesOp", "Прозрачность", { "Overlay", "SpeedLinesOpacity" }, 0.1, 1, 2,
-            "Яркость и насыщенность боковых линий скорости.")
-        addToggle(d, "SpeedLinesRb", "Радужные линии", { "Overlay", "SpeedLinesRainbow" },
-            "Переливает линии скорости цветами радуги.")
-        addColorPicker(d, "SpeedLinesCol", "Цвет линий", { "Overlay", "SpeedLinesColor" })
-    end)
     addColorPicker(hud, "Accent", "Акцентный цвет HUD", { "Overlay", "Accent" })
-    addToggle(hud, "DragHUD", "Двигать HUD мышкой", { "Overlay", "DragHUD" },
-        "Разрешает хватать мышкой и свободно двигать Target HUD, Мини-радар и Список модулей прямо по экрану.")
-    withDep(hud, "DragHUD", true, function(d)
-        d:AddButton({
-            Text = "Сбросить позиции HUD",
-            Tooltip = "Возвращает Target HUD, Мини-радар и Список модулей на стандартные места.",
-            Func = function()
-                cfg().Radar.PosX, cfg().Radar.PosY = -1, -1
-                cfg().Overlay.TargetHUDX, cfg().Overlay.TargetHUDY = -1, -1
-                cfg().Overlay.KeybindsX, cfg().Overlay.KeybindsY = -1, -1
-                pcall(function() Library:Notify({ Title = "HUD", Description = "Позиции HUD сброшены", Time = 2 }) end)
-            end,
-        })
-    end)
-
-    CUR_GROUP = "Виньетка экрана"
-    local vg = Tabs.Overlay:AddLeftGroupbox("Виньетка экрана")
-    addToggle(vg, "VigLowHP", "Пульс при низком HP", { "Vignette", "LowHP" },
-        "Края экрана начинают тревожно пульсировать, когда ваше здоровье падает ниже заданного порога.")
-    withDep(vg, "VigLowHP", true, function(d)
-        addSlider(d, "VigLowHPThr", "Порог HP (%)", { "Vignette", "LowHPThreshold" }, 10, 75, 0,
-            "Процент здоровья, с которого включается пульсирующая виньетка.")
-        addColorPicker(d, "VigLowHPCol", "Цвет низкого HP", { "Vignette", "LowHPColor" })
-    end)
-    addToggle(vg, "VigKill", "Вспышка убийства", { "Vignette", "KillFlash" },
-        "При смерти ближайшей отслеживаемой цели по краям экрана проходит короткая цветная вспышка.")
-    withDep(vg, "VigKill", true, function(d)
-        addColorPicker(d, "VigKillCol", "Цвет вспышки", { "Vignette", "KillColor" })
-    end)
-    addSlider(vg, "VigIntensity", "Яркость виньетки", { "Vignette", "Intensity" }, 0.2, 1.5, 2,
-        "Общая интенсивность затемнения/подсветки краёв экрана.")
 
     CUR_GROUP = "Кастомный прицел"
     local xh = Tabs.Overlay:AddRightGroupbox("Кастомный прицел")
@@ -31530,10 +26672,7 @@ do
         addColorPicker(d, "HmColor", "Цвет попадания", { "Hitmarker", "Color" })
         addColorPicker(d, "HmKillCol", "Цвет добивания", { "Hitmarker", "KillColor" })
     end)
-    addToggle(hm, "KillFxOn", "3D-вспышка убийства", { "Hitmarker", "KillEffect" },
-        "При добивании цели на её месте в 3D-мире вспыхивают расходящиеся энергетические лучи и ударное кольцо.")
 end
-
 do
     CUR_TAB, CUR_GROUP = "Мир и Камера", "Атмосфера и небо"
     local w = Tabs.World:AddLeftGroupbox("Атмосфера и небо")
@@ -31581,22 +26720,6 @@ do
     withDep(w, "AmbientOn", true, function(d)
         addColorPicker(d, "AmbientCol", "В помещении (Ambient)", { "World", "Ambient" })
         addColorPicker(d, "OutdoorCol", "На улице (Outdoor)", { "World", "OutdoorAmbient" })
-    end)
-
-    CUR_GROUP = "Отражения и шейдеры"
-    local sh = Tabs.World:AddLeftGroupbox("Отражения (Шейдеры)")
-    addToggle(sh, "ShadersOn", "Шейдерные отражения", { "World", "Shaders" },
-        "Включает PBR-отражения окружения и неба, глянец поверхностей карты, отражения на воде и солнечные лучи (RTX/Shader-эффект).")
-    withDep(sh, "ShadersOn", true, function(d)
-        addDropdown(d, "ShaderMode", "Режим шейдера", { "World", "ShaderMode" },
-            { "RTX Gloss", "Wet / Rain", "Chrome Mirror", "Cinematic" },
-            "RTX Gloss — реалистичный глянец и блики; Wet / Rain — эффект мокрого пола; Chrome Mirror — зеркальный блеск; Cinematic — мягкие кино-шейдеры.")
-        addSlider(d, "ShaderIntensity", "Сила отражений", { "World", "ShaderIntensity" }, 0.1, 1.0, 2,
-            "Интенсивность отражения неба, глянца поверхностей, воды и световых лучей.")
-        addToggle(d, "ShaderSurfaces", "Глянец поверхностей карты", { "World", "ShaderSurfaces" },
-            "Добавляет зеркальное отражение неба на пол, стены и объекты карты (в режиме Wet / Rain делает поверхности мокрыми).")
-        addToggle(d, "ShaderSunRays", "Солнечные лучи (SunRays)", { "World", "ShaderSunRays" },
-            "Добавляет объёмные световые лучи (SunRaysEffect) от солнца или луны.")
     end)
 
     CUR_GROUP = "Fullbright и видимость"
@@ -32009,79 +27132,8 @@ do
 end
 
 do
-    CUR_TAB, CUR_GROUP = "Фарм и Гринд", "Авто-фарм целей и Кликер"
-    local gf = Tabs.Farm:AddLeftGroupbox("Авто-фарм целей и Кликер")
-    addToggle(gf, "GrindFarmOn", "Авто-фарм объектов / целей", { "Grind", "AutoFarmEnabled" },
-        "Находит ближайшие фарм-объекты (сундуки, руду, деревья, кристаллы, мобов и др.), держится у цели до разрушения и атакует.")
-    gf:AddLabel("Клавиша авто-фарма"):AddKeyPicker("KeyAutoFarm", {
-        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Farm",
-    })
-    withDep(gf, "GrindFarmOn", true, function(fm)
-        addDropdown(fm, "GrindFarmMode", "Способ фарма", { "Grind", "FarmMode" },
-            { "TP к цели (Фарм)", "Орбита вокруг цели", "На месте (Атака / Промпт)" },
-            "TP — переносит к цели с видом сверху/сбоку; Орбита — вращается вокруг цели; На месте — бьёт ближайшие цели без телепорта.")
-        addInput(fm, "GrindFarmFilter", "Фильтр целей (-исключение)", { "Grind", "FarmFilter" }, "ore, chest, tree, -boss",
-            "Пусто — умный поиск по стандартным папкам/тегам фарма; либо слова через запятую и исключения через минус.")
-        addSlider(fm, "GrindFarmRad", "Радиус поиска целей (стады)", { "Grind", "FarmRadius" }, 25, 5000, 0,
-            "Максимальная дистанция поиска целей фарма.")
-        addSlider(fm, "GrindFarmHeight", "Высота / дистанция до цели", { "Grind", "FarmHeightOffset" }, -4, 16, 1,
-            "Вертикальный отступ над целью (или радиус орбиты).")
-        addSlider(fm, "GrindFarmDelay", "Интервал шага фарма (сек)", { "Grind", "FarmDelay" }, 0.08, 1.20, 2,
-            "Пауза между проверками и переключениями на следующую цель.")
-        addToggle(fm, "GrindFarmAtk", "Авто-атака / Юз предмета у цели", { "Grind", "FarmAutoAttack" },
-            "Автоматически активирует инструмент в руках (и при необходимости берёт из рюкзака), пока персонаж у цели.")
-        addToggle(fm, "GrindFarmRetSpot", "Возвращаться на точку фарма", { "Grind", "ReturnToFarmSpot" },
-            "Если цели закончились или после сбора лута — возвращает на сохранённую точку фарма.")
-    end)
-
-    addToggle(gf, "GrindAutoClickOn", "Авто-кликер / Юз предмета", { "Grind", "AutoClickEnabled" },
-        "Активирует инструмент в руках и/или кликает с заданной частотой (безопасно пропускает окно меню и кнопки покупок).")
-    gf:AddLabel("Клавиша авто-кликера"):AddKeyPicker("KeyAutoClick", {
-        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Clicker",
-    })
-    withDep(gf, "GrindAutoClickOn", true, function(ac)
-        addDropdown(ac, "GrindClickMode", "Режим авто-кликера", { "Grind", "AutoClickMode" },
-            { "Универсальный (Tool + Клик)", "Только инструмент (Без курсора)", "Только левый клик (Экран)" },
-            "«Только инструмент» работает в фоне без эмуляции мыши; «Только левый клик» подходит для кликеров без Tool.")
-        addSlider(ac, "GrindAutoClickCPS", "Кликов в секунду (CPS)", { "Grind", "AutoClickCPS" }, 1, 25, 0,
-            "Частота срабатываний авто-кликера и активации Tool в секунду.")
-        addToggle(ac, "GrindAutoEquip", "Авто-экип инструмента", { "Grind", "AutoClickEquip" },
-            "Автоматически берёт инструмент из рюкзака, если в руках ничего нет.")
-        withDep(ac, "GrindAutoEquip", true, function(eq)
-            addInput(eq, "GrindAutoEquipName", "Имя инструмента (необяз.)", { "Grind", "AutoClickEquipName" }, "pickaxe, sword...",
-                "Пусто — берёт первый Tool из рюкзака; иначе ищет инструмент по части названия.")
-        end)
-    end)
-    regSearch("Авто-фарм / Авто-кликер / Кирка / Руда / Сундуки / Auto Farm / CPS", "Автоматический фарм объектов и умный авто-кликер")
-
-    CUR_GROUP = "Ауры, Промпты и Tycoon"
-    local ga = Tabs.Farm:AddLeftGroupbox("Ауры, Промпты и Tycoon")
-    addToggle(ga, "GrindPromptAuraOn", "Аура промптов (Prompt Aura)", { "Grind", "PromptAuraEnabled" },
-        "Автоматически активирует подходящие ProximityPrompt рядом (через fireproximityprompt или эмуляцию клавиши).")
-    withDep(ga, "GrindPromptAuraOn", true, function(pa)
-        addSlider(pa, "GrindPromptAuraRad", "Радиус ауры промптов", { "Grind", "PromptAuraRadius" }, 6, 80, 0,
-            "Максимальная дистанция срабатывания ауры промптов.")
-        addToggle(pa, "GrindPromptAuraHold", "Мгновенное нажатие (Hold = 0)", { "Grind", "PromptAuraHoldZero" },
-            "Обнуляет длительность удержания у промптов в радиусе ауры.")
-        addInput(pa, "GrindPromptAuraFilter", "Фильтр промптов (-исключение)", { "Grind", "PromptAuraFilter" }, "egg, chest, -shop",
-            "Пусто — все безопасные промпты рядом; либо слова через запятую и исключения через минус.")
-    end)
-    addToggle(ga, "GrindClickAuraOn", "Аура кликов (ClickDetector Aura)", { "Grind", "ClickAuraEnabled" },
-        "Автоматически нажимает ближайшие ClickDetector в мире (кнопки, ресурсы, петы, дропперы), кроме магазинов.")
-    withDep(ga, "GrindClickAuraOn", true, function(ca)
-        addSlider(ca, "GrindClickAuraRad", "Радиус Click Aura", { "Grind", "ClickAuraRadius" }, 6, 80, 0,
-            "Максимальная дистанция срабатывания ClickDetector.")
-        addInput(ca, "GrindClickAuraFilter", "Фильтр ClickDetector (-исключение)", { "Grind", "ClickAuraFilter" }, "tree, coin, -buy",
-            "Пусто — все безопасные ClickDetector в радиусе; либо фильтр по названию.")
-    end)
-    addToggle(ga, "GrindCollectorPads", "Авто-сбор кассы / Падов (Tycoon)", { "Grind", "AutoCollectorPads" },
-        "Удалённо активирует площадки сбора денег (Collector / Cash / Claim / Checkpoint), игнорируя кнопки покупки.")
-    addToggle(ga, "GrindAutoRebirth", "Авто-перерождение (Auto Rebirth)", { "Grind", "AutoRebirth" },
-        "Автоматически нажимает доступные кнопки Rebirth / Ascend / Prestige в интерфейсе (кроме покупок за Robux).")
-    regSearch("Аура промптов / ClickDetector Aura / Tycoon касса / Auto Rebirth", "Автоматизация промптов, клик-детекторов, падов и перерождений")
-
-    CUR_GROUP = "Автоподбор лута и ESP"
-    local gp = Tabs.Farm:AddRightGroupbox("Автоподбор лута и ESP")
+    CUR_TAB, CUR_GROUP = "Автоподбор", "Автоподбор и взгляд"
+    local gp = Tabs.Farm:AddLeftGroupbox("Автоподбор лута")
     addToggle(gp, "GrindPickupOn", "Автоподбор вещей / лута", { "Grind", "AutoPickupEnabled" },
         "Находит дропнутые Tool, предметы с Touch/Prompt/ClickDetector и дропы в папках/тегах (Coins/Drops/Loot/Orbs) и собирает их.")
     gp:AddLabel("Клавиша автоподбора"):AddKeyPicker("KeyAutoPickup", {
@@ -32094,7 +27146,7 @@ do
         addToggle(d, "GrindPickupBring", "Подтягивать физический лут", { "Grind", "PickupBring" },
             "Локально притягивает незакреплённые дропы/монеты к ногам персонажа для срабатывания подбора.")
         addToggle(d, "GrindReturnAfterTP", "Возвращаться обратно после TP", { "Grind", "ReturnAfterTP" },
-            "После сбора всех доступных вещей возвращает персонажа на исходную позицию (или на сохранённую точку фарма).")
+            "После сбора всех доступных вещей возвращает персонажа на исходную позицию.")
     end)
     addDropdown(gp, "GrindPickupScope", "Что подбирать (Область)", { "Grind", "PickupScope" },
         { "Все подходящие (Радиус)", "На которые смотрю (Прицел / Курсор)", "Сначала под прицелом, затем остальные" },
@@ -32109,26 +27161,29 @@ do
         "Разрешает в режиме взгляда поднимать или активировать любой предмет/модель под прицелом (кроме стен, игроков и техники).")
     addSlider(gp, "GrindLookFOV", "Радиус прицела взгляда (px)", { "Grind", "PickupLookFOV" }, 25, 400, 0,
         "Допуск в пикселях вокруг прицела/курсора для удобного захвата мелкого лута.")
-    addToggle(gp, "GrindPickupESP", "Показывать найденный лут (ESP)", { "Grind", "PickupShowESP" },
+
+    CUR_GROUP = "Фильтр, ESP и действия"
+    local gf = Tabs.Farm:AddRightGroupbox("Фильтр, ESP и действия")
+    addToggle(gf, "GrindPickupESP", "Показывать найденный лут (ESP)", { "Grind", "PickupShowESP" },
         "Отображает на экране до 15 ближайших найденных вещей с дистанцией (работает даже без включённого автоподбора).")
-    withDep(gp, "GrindPickupESP", true, function(ed)
+    withDep(gf, "GrindPickupESP", true, function(ed)
         addToggle(ed, "GrindPickupESPTr", "Трейсеры к ближайшему луту", { "Grind", "PickupShowESPTracer" },
             "Рисует линии от низа экрана к 5 ближайшим найденным предметам.")
         addColorPicker(ed, "GrindPickupESPCol", "Цвет подсветки лута", { "Grind", "PickupESPColor" })
     end)
-    addInput(gp, "GrindPickupFilter", "Фильтр лута (-исключение)", { "Grind", "PickupFilter" }, "пусто = все, либо: coin, gem, -fake",
+    addInput(gf, "GrindPickupFilter", "Фильтр лута (-исключение)", { "Grind", "PickupFilter" }, "пусто = все, либо: coin, gem, -fake",
         "Пусто — умный подбор Tool и дропов. Можно указать слова через запятую и исключения через минус.")
-    addToggle(gp, "GrindToolsOnly", "Только предметы Tool (в инвентарь)", { "Grind", "PickupToolsOnly" },
+    addToggle(gf, "GrindToolsOnly", "Только предметы Tool (в инвентарь)", { "Grind", "PickupToolsOnly" },
         "Фильтрует исключительно экземпляры Tool, которые попадают прямо в рюкзак/инвентарь.")
-    addToggle(gp, "GrindPickupUnlim", "Без лимита радиуса", { "Grind", "PickupUnlimited" },
+    addToggle(gf, "GrindPickupUnlim", "Без лимита радиуса", { "Grind", "PickupUnlimited" },
         "Ищет и подбирает подходящие вещи по всей карте.")
-    withDep(gp, "GrindPickupUnlim", false, function(rd)
+    withDep(gf, "GrindPickupUnlim", false, function(rd)
         addSlider(rd, "GrindPickupRadius", "Радиус поиска лута (стады)", { "Grind", "PickupRadius" }, 25, 5000, 0,
             "Максимальная дистанция поиска подбираемых вещей.")
     end)
-    addSlider(gp, "GrindPickupDelay", "Задержка между подбором (с)", { "Grind", "PickupTPDelay" }, 0.08, 0.80, 2,
+    addSlider(gf, "GrindPickupDelay", "Задержка между подбором (с)", { "Grind", "PickupTPDelay" }, 0.08, 0.80, 2,
         "Пауза между попытками подбора/телепорта к следующей вещи.")
-    gp:AddButton({
+    gf:AddButton({
         Text = "Подобрать всё рядом (1 раз)",
         Tooltip = "Разово пробует подобрать все доступные вещи в радиусе без включения цикла.",
         Func = function()
@@ -32136,7 +27191,7 @@ do
             pcall(function() Library:Notify({ Title = "Auto Pickup", Description = "Попыток подбора: " .. tostring(n), Time = 2.5 }) end)
         end,
     })
-    gp:AddButton({
+    gf:AddButton({
         Text = "TP к ближайшей вещи",
         Tooltip = "Мгновенно телепортирует к ближайшему предмету и пытается его подобрать.",
         Func = function()
@@ -32145,64 +27200,16 @@ do
             end
         end,
     })
-    regSearch("Автоподбор / Лут ESP / Трейсеры / Bring / Притягивание / Инвентарь / TP к вещам", "Универсальный подбор дропов, ESP лута и телепорт к предметам")
-
-    CUR_GROUP = "Скип времени и Точка фарма"
-    local gt = Tabs.Farm:AddRightGroupbox("Скип времени и Точка фарма")
-    addToggle(gt, "GrindTimeSkipOn", "Авто-скип времени (Клиент)", { "Grind", "TimeSkipEnabled" },
-        "Универсально ускоряет клиентские таймеры, промпты, анимации вылупления яиц и кнопки пропуска (серверные таймеры на стороне сервера обойти нельзя).")
-    gt:AddLabel("Клавиша скипа времени"):AddKeyPicker("KeyTimeSkip", {
-        Default = "None", Mode = "Toggle", NoUI = true, Text = "Auto Time Skip",
-    })
-    withDep(gt, "GrindTimeSkipOn", true, function(d)
-        addToggle(d, "GrindInstantPrompt", "Мгновенные промпты (Hold = 0)", { "Grind", "InstantPrompts" },
-            "Обнуляет длительность удержания (HoldDuration) у всех ProximityPrompt для мгновенного открытия и сбора.")
-        addToggle(d, "GrindSkipTimers", "Сброс локальных таймеров / КД", { "Grind", "SkipClientTimers" },
-            "Обнуляет клиентские NumberValue/IntValue и атрибуты таймеров/кулдаунов (egg/hatch/cooldown/timer и т.д.).")
-        addToggle(d, "GrindSkipAnims", "Ускорение анимаций и частиц", { "Grind", "SkipAnimations" },
-            "Ускоряет анимации и частицы эффектов открытия яиц, кейсов, рулеток и наград.")
-        addToggle(d, "GrindAutoClickSkip", "Авто-клик Skip / Claim в GUI", { "Grind", "AutoClickSkip" },
-            "Автоматически нажимает кнопки Skip / Claim / Open / OK внутри окон яиц и наград (игнорируя покупки за Robux/магазин).")
-        addToggle(d, "GrindAutoOpenP", "Авто-открытие промптов (яйца/лут)", { "Grind", "AutoOpenPrompts" },
-            "Автоматически активирует ближайшие промпты открытия яиц, сундуков и сбора наград (кроме покупок).")
-        d:AddButton({
-            Text = "Скипнуть таймеры сейчас",
-            Tooltip = "Разово обнуляет найденные клиентские таймеры и кулдауны.",
-            Func = function()
-                local n = Grind.skipTimersOnce()
-                pcall(function() Library:Notify({ Title = "Time Skip", Description = "Сброшено таймеров: " .. tostring(n), Time = 2.5 }) end)
-            end,
-        })
-    end)
-    gt:AddButton({
-        Text = "Сохранить текущую точку фарма",
-        Tooltip = "Запоминает вашу позицию как базу фарма для быстрого возврата и опции «Возвращаться на точку фарма».",
-        Func = function()
-            if Grind.setFarmSpot() then
-                pcall(function() Library:Notify({ Title = "Точка фарма", Description = "Позиция сохранена", Time = 2.2 }) end)
-            end
-        end,
-    })
-    gt:AddButton({
-        Text = "TP на сохранённую точку фарма",
-        Tooltip = "Телепортирует персонажа обратно на сохранённую точку фарма.",
-        Func = function()
-            if not Grind.tpFarmSpot() then
-                pcall(function() Library:Notify({ Title = "Точка фарма", Description = "Сначала сохраните точку фарма", Time = 2.2 }) end)
-            end
-        end,
-    })
-    gt:AddButton({
-        Text = "Пересканировать карту (лут и цели)",
-        Tooltip = "Принудительно обновляет кэш предметов, целей фарма, промптов, клик-детекторов и таймеров.",
+    gf:AddButton({
+        Text = "Пересканировать лут",
+        Tooltip = "Принудительно обновляет кэш предметов на карте.",
         Func = function()
             Grind.forceRescan()
-            pcall(function() Library:Notify({ Title = "Сканирование", Description = "Кэш фарма и лута обновлён", Time = 2.2 }) end)
+            pcall(function() Library:Notify({ Title = "Auto Pickup", Description = "Кэш лута обновлён", Time = 2.0 }) end)
         end,
     })
-    regSearch("Скип времени / Таймеры / Яйца / Точка фарма / Пересканировать карту", "Ускорение клиентских таймеров, вылупления яиц и управление точкой фарма")
+    regSearch("Автоподбор / Лут ESP / Трейсеры / Bring / TP к вещам", "Компактный подбор дропов, подбор взглядом и ESP лута")
 end
-
 do
     local HELP_ORDER = {
         "Общее и быстрый старт",
@@ -32443,25 +27450,18 @@ do
             if Window and Window.SyncMiniButton then Window:SyncMiniButton() end
         end)
     addToggle(ui, "UiChibiOn", "Чиби Эрис (маскот)", { "UI", "ChibiEris" },
-        "Анимированная Чиби Эрис в углу окна меню (можно перетаскивать по окну и нажимать для смены гифки и фраз).",
+        "Анимированная Чиби Эрис в углу окна меню (можно перетаскивать по окну и нажимать для фраз).",
         function()
             if UiBg and UiBg.applyChibi then UiBg.applyChibi() end
         end)
     withDep(ui, "UiChibiOn", true, function(d)
         addInput(d, "UiChibiId", "Гифка/Арт Чиби (URL/ID)", { "UI", "ChibiId" }, "eris:chibi, https://...gif или ID",
-            "По умолчанию eris:chibi (анимированные GIF Эрис с покадровым декодированием), либо прямая ссылка на .gif/.png/.jpg, ссылка Tenor/Giphy или Roblox ID.",
+            "По умолчанию одна встроенная GIF Эрис, либо прямая ссылка на .gif/.png/.jpg или Roblox ID.",
             function()
                 if isSyncingUI or (UiBg and UiBg._suppressChibiCb) then return end
                 if UiBg and UiBg.clearChibiFailures then UiBg.clearChibiFailures() end
                 if UiBg and UiBg.applyChibi then UiBg.applyChibi() end
             end)
-        d:AddButton({
-            Text = "Следующая гифка / арт Чиби",
-            Tooltip = "Переключает маскота на следующую анимированную гифку Эрис.",
-            Func = function()
-                if UiBg and UiBg.nextChibi then UiBg.nextChibi() end
-            end,
-        })
         addSlider(d, "UiChibiSize", "Размер Чиби (px)", { "UI", "ChibiSize" }, 64, 128, 0,
             "Размер рамки анимированной Чиби Эрис в окне меню.",
             function()
@@ -32484,11 +27484,6 @@ do
             end,
         })
     end)
-    addToggle(ui, "UiPreviewOn", "Окно превью ВХ", { "UI", "ShowPreview" },
-        "Пристыкованное справа окно с живым предпросмотром рамок, HP, скелета и плашек ВХ.",
-        function(v)
-            if Window and Window.SetPreviewVisible then Window:SetPreviewVisible(v) end
-        end)
     addDropdown(ui, "UiThemePreset", "Тема меню", { "UI", "Theme" },
         (Library and Library._themeOrder) or { "Crimson Eris", "Neverlose", "Obsidian Dark", "Midnight Violet", "Sakura Night", "Emerald Mint", "Frost Light" },
         "Готовые цветовые темы оформления для всего окна меню (по умолчанию — Crimson Eris).",
@@ -32554,9 +27549,8 @@ do
     kb:AddLabel("ВХ (ESP)"):AddKeyPicker("KeyESP", { Default = "None", Mode = "Toggle", NoUI = true, Text = "ВХ (ESP)" })
     kb:AddLabel("Тип рамки"):AddKeyPicker("KeyBox", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Тип рамки" })
     kb:AddLabel("Скелет"):AddKeyPicker("KeySkel", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Скелет" })
-    kb:AddLabel("Мини-радар"):AddKeyPicker("KeyRadar", { Default = "None", Mode = "Toggle", NoUI = true, Text = "Мини-радар" })
     kb:AddLabel("3-е лицо"):AddKeyPicker("KeyTP", { Default = "None", Mode = "Toggle", NoUI = true, Text = "3-е лицо" })
-    regSearch("Горячие клавиши", "Бинды ВХ, рамки, скелета, радара и 3-го лица (по умолчанию None)")
+    regSearch("Горячие клавиши", "Бинды ВХ, рамки, скелета и 3-го лица (по умолчанию None)")
 
     local function applyStylePreset(name, patch)
         local root = cfg()
@@ -33088,11 +28082,19 @@ do
     local p = cfg()
     if p.ESP.UnlimitedDistance == nil then p.ESP.UnlimitedDistance = false end
     if p.ESP.BoxType == "Bracket" then p.ESP.BoxType = "3D Corner" end
-    local satMap = {
-        ["Cyber Drone"] = "Star", Shard = "Star", Seraph = "Sakura", Crystal = "Lotus",
-        Lantern = "Clover", Blade = "Crescent", Disc = "Snowflake", Diamond = "Star", Ring = "Planet", Orb = "Planet",
-    }
-    if satMap[p.Satellites.Shape] then p.Satellites.Shape = satMap[p.Satellites.Shape] end
+    if p.Combat then
+        local validD = { ["Safe Jitter"] = true, ["Orbit Desync"] = true, ["Sky Flick"] = true, ["Spam Void"] = true, Void = true, Underground = true, Custom = true }
+        if not validD[p.Combat.DesyncMode] then p.Combat.DesyncMode = "Safe Jitter" end
+        if p.Combat.DesyncPitch ~= "Вниз (Down)" and p.Combat.DesyncPitch ~= "Вверх (Up)" then p.Combat.DesyncPitch = "Нет" end
+        if p.Combat.DesyncAntiPredict == nil then p.Combat.DesyncAntiPredict = true end
+        if p.Combat.DesyncPauseOnShoot == nil then p.Combat.DesyncPauseOnShoot = true end
+        p.Combat.StrafeEnabled = false
+        p.Combat.LeanEnabled = false
+        p.Combat.CrouchEnabled = false
+        p.Combat.JitterYaw = false
+        p.Combat.AutoVoidOnHit = false
+        p.Combat.AutoVoidLowHP = false
+    end
     local scMap = { Glass = "Liquid Glass", ["Energy Rim"] = "Liquid Glass", Scanline = "Liquid Glass", ForceField = "Liquid Glass", Pulse = "Liquid Glass" }
     if scMap[p.SelfChams.Style] then p.SelfChams.Style = scMap[p.SelfChams.Style] end
     if Library and Library._legacyThemes and Library._legacyThemes[p.UI.Theme] then
@@ -33104,10 +28106,10 @@ do
     if type(p.UI.BgZoom) ~= "number" or p.UI.BgZoom < 1 then p.UI.BgZoom = 1.0 end
     if not p.UI.BgFxMode or p.UI.BgFxMode == "" then p.UI.BgFxMode = "Смешанный" end
     if type(p.UI.UiScale) ~= "number" or p.UI.UiScale < 0.8 or p.UI.UiScale > 1.3 then p.UI.UiScale = 1.00 end
-    if p.UI.MenuBlur == nil then p.UI.MenuBlur = true end
+    if p.UI.MenuBlur == nil then p.UI.MenuBlur = false end
     if p.UI.UiSounds == nil then p.UI.UiSounds = true end
     if p.UI.MiniButton == nil then p.UI.MiniButton = true end
-    if p.UI.ChibiEris == nil then p.UI.ChibiEris = true end
+    if p.UI.ChibiEris == nil then p.UI.ChibiEris = false end
     if type(p.UI.ChibiId) ~= "string" or p.UI.ChibiId == "" then p.UI.ChibiId = "eris:chibi" end
     if type(p.UI.ChibiSize) ~= "number" or p.UI.ChibiSize < 64 or p.UI.ChibiSize > 128 then p.UI.ChibiSize = 84 end
     if type(p.UI.ChibiSpeed) ~= "number" or p.UI.ChibiSpeed < 0.5 or p.UI.ChibiSpeed > 2.0 then p.UI.ChibiSpeed = 1.0 end
@@ -33628,18 +28630,6 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         end
     end
     if gp then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 and cfg().Overlay.DragHUD then
-        local mp = UIS:GetMouseLocation()
-        for _, id in ipairs({ "th", "radar", "kb" }) do
-            local r = hudState.rects[id]
-            if r and mp.X >= r.x and mp.X <= r.x + r.w and mp.Y >= r.y and mp.Y <= r.y + r.h then
-                hudState.drag = id
-                hudState.offX = mp.X - r.x
-                hudState.offY = mp.Y - r.y
-                return
-            end
-        end
-    end
     if matchesBind(input, "MenuKey", "None") then return end
     if matchesBind(input, "KeyESP", "None") then
         cfg().ESP.Enabled = not cfg().ESP.Enabled safeSet("EspOn", cfg().ESP.Enabled)
@@ -33649,8 +28639,6 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         cfg().ESP.BoxType = t[i] safeSet("BoxType", t[i])
     elseif matchesBind(input, "KeySkel", "None") then
         cfg().ESP.Skeleton = not cfg().ESP.Skeleton safeSet("ShowSk", cfg().ESP.Skeleton)
-    elseif matchesBind(input, "KeyRadar", "None") then
-        cfg().Radar.Enabled = not cfg().Radar.Enabled safeSet("RadarOn", cfg().Radar.Enabled)
     elseif matchesBind(input, "KeyTP", "None") then
         cfg().ThirdPerson.Enabled = not cfg().ThirdPerson.Enabled safeSet("TpOn", cfg().ThirdPerson.Enabled)
     elseif matchesBind(input, "KeyFly", "None") then
@@ -33685,10 +28673,6 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local cm = cfg().Combat
         cm.DesyncEnabled = not cm.DesyncEnabled
         safeSet("CmbDesyncOn", cm.DesyncEnabled)
-    elseif matchesBind(input, "KeyCmbStrafe", "None") then
-        local cm = cfg().Combat
-        cm.StrafeEnabled = not cm.StrafeEnabled
-        safeSet("CmbStrafeOn", cm.StrafeEnabled)
     elseif matchesBind(input, "KeyCmbMelee", "None") then
         local cm = cfg().Combat
         cm.MeleeBackTP = not cm.MeleeBackTP
@@ -33701,34 +28685,14 @@ Conns.inputBegin = UIS.InputBegan:Connect(function(input, gp)
         local cm = cfg().Combat
         cm.FakeLag = not cm.FakeLag
         safeSet("CmbFakeLag", cm.FakeLag)
-    elseif matchesBind(input, "KeyCmbLean", "None") then
-        local cm = cfg().Combat
-        cm.LeanEnabled = not cm.LeanEnabled
-        safeSet("CmbLeanOn", cm.LeanEnabled)
-    elseif matchesBind(input, "KeyCmbCrouch", "None") then
-        local cm = cfg().Combat
-        cm.CrouchEnabled = not cm.CrouchEnabled
-        safeSet("CmbCrouchOn", cm.CrouchEnabled)
     elseif cfg().Movement.ClickTPEnabled and (cfg().Movement.ClickTPMode == "По клавише" or cfg().Movement.ClickTPMode == "По клавише (T)") and matchesBind(input, "KeyClickTP", "None") then
         Movement.triggerClickTP()
-    elseif matchesBind(input, "KeyTimeSkip", "None") then
-        local g = cfg().Grind
-        g.TimeSkipEnabled = not g.TimeSkipEnabled
-        safeSet("GrindTimeSkipOn", g.TimeSkipEnabled)
     elseif matchesBind(input, "KeyAutoPickup", "None") then
         local g = cfg().Grind
         g.AutoPickupEnabled = not g.AutoPickupEnabled
         safeSet("GrindPickupOn", g.AutoPickupEnabled)
     elseif matchesBind(input, "KeyLookPickup", "None") then
         Grind.pickupLookOnce()
-    elseif matchesBind(input, "KeyAutoClick", "None") then
-        local g = cfg().Grind
-        g.AutoClickEnabled = not g.AutoClickEnabled
-        safeSet("GrindAutoClickOn", g.AutoClickEnabled)
-    elseif matchesBind(input, "KeyAutoFarm", "None") then
-        local g = cfg().Grind
-        g.AutoFarmEnabled = not g.AutoFarmEnabled
-        safeSet("GrindFarmOn", g.AutoFarmEnabled)
     elseif matchesBind(input, "KeyObjPick", "None") then
         local ob = cfg().Objects
         ob.PickMode = not ob.PickMode
@@ -33743,26 +28707,6 @@ end)
 
 Conns.inputChanged = UIS.InputChanged:Connect(function(input, gp)
     if isUnloaded then return end
-    if input.UserInputType == Enum.UserInputType.MouseMovement and hudState.drag and cfg().Overlay.DragHUD then
-        local cam = workspace.CurrentCamera
-        local vp = cam and cam.ViewportSize or v2(1920, 1080)
-        local mp = UIS:GetMouseLocation()
-        local nx, ny = mp.X - hudState.offX, mp.Y - hudState.offY
-        if hudState.drag == "radar" then
-            local half = (cfg().Radar.Size or 148) * 0.5
-            cfg().Radar.PosX = clamp(nx + half, half + 6, vp.X - half - 6)
-            cfg().Radar.PosY = clamp(ny + half, half + 6, vp.Y - half - 6)
-        elseif hudState.drag == "th" then
-            cfg().Overlay.TargetHUDX = clamp(nx, 6, max(6, vp.X - 270))
-            cfg().Overlay.TargetHUDY = clamp(ny, 6, max(6, vp.Y - 90))
-        elseif hudState.drag == "kb" then
-            local r = hudState.rects.kb
-            local kh = r and r.h or 60
-            cfg().Overlay.KeybindsX = clamp(nx, 6, max(6, vp.X - 216))
-            cfg().Overlay.KeybindsY = clamp(ny, 6, max(6, vp.Y - kh - 6))
-        end
-        return
-    end
     if not gp and input.UserInputType == Enum.UserInputType.MouseWheel then
         local T = cfg().ThirdPerson
         if T.Enabled and T.ScrollZoom then
@@ -33812,8 +28756,6 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("self chams", Fx.updateSelfChams)
     run("local effects", Fx.updateLocalEffects, dt)
     run("proximity alert", Aware.updateProximityAlert)
-    run("keybinds hud", HUD.updateKeybindsHUD)
-    run("radar", RadarFX.update)
     run("esp", ESPMain.update, dt)
     run("looking alert", Aware.updateLookingAlert)
     run("footstep rings", Aware.updateFootstepRings)
@@ -33821,12 +28763,9 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("vehicles esp", VehSys.update)
     run("grind", Grind.update)
     run("tags", TagsFX.update)
-    run("vignette", HUD.updateVignette, dt)
-    run("speed lines", HUD.updateSpeedLines, dt)
     run("crosshair", HUD.updateCrosshair, dt)
     run("hitmarker", HUD.updateHitmarker)
     run("speedometer", HUD.updateSpeedometer)
-    run("target hud", HUD.updateTargetHUD, dt)
     run("watermark", HUD.updateWatermark)
 
     if Window and Window._visible and Tabs then
@@ -33840,7 +28779,8 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
             end
             if Tabs.RagePvP and Tabs.RagePvP.SetActiveDot then
                 local c = p.Combat
-                Tabs.RagePvP:SetActiveDot(p.Aimbot.SilentAim or c.HitboxEnabled or c.DesyncEnabled or c.AutoVoidOnHit or c.AutoVoidLowHP or c.StrafeEnabled or c.MeleeBackTP or c.TargetGlue or c.LookAtTarget or c.AutoClosest or c.SpinEnabled or c.JitterYaw or c.LeanEnabled or c.CrouchEnabled)
+                local hasPitch = (c.DesyncPitch == "Вниз (Down)" or c.DesyncPitch == "Вверх (Up)")
+                Tabs.RagePvP:SetActiveDot(p.Aimbot.SilentAim or c.HitboxEnabled or c.DesyncEnabled or c.MeleeBackTP or c.TargetGlue or c.LookAtTarget or c.AutoClosest or c.SpinEnabled or hasPitch)
             end
             if Tabs.Weapon and Tabs.Weapon.SetActiveDot then
                 local w, c = p.Weapon, p.Combat
@@ -33854,21 +28794,21 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
             end
             if Tabs.Farm and Tabs.Farm.SetActiveDot then
                 local gr = p.Grind
-                Tabs.Farm:SetActiveDot(gr and (gr.TimeSkipEnabled or gr.AutoPickupEnabled or gr.PickupShowESP or gr.PromptAuraEnabled or gr.ClickAuraEnabled or gr.AutoClickEnabled or gr.AutoRebirth or gr.AutoCollectorPads or gr.AutoFarmEnabled))
+                Tabs.Farm:SetActiveDot(gr and (gr.AutoPickupEnabled or gr.PickupShowESP))
             end
             if Tabs.ESP and Tabs.ESP.SetActiveDot then
-                Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or p.Objects.PickMode or (p.Vehicles and p.Vehicles.Enabled) or p.Radar.Enabled or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
+                Tabs.ESP:SetActiveDot(p.ESP.Enabled or p.Objects.Enabled or p.Objects.PickMode or (p.Vehicles and p.Vehicles.Enabled) or p.LookingAlert.Enabled or p.FootstepRings.Enabled or p.Proximity.Enabled)
             end
             if Tabs.SelfFX and Tabs.SelfFX.SetActiveDot then
-                Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.Afterimage.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled or p.PlayerAura.Enabled or p.Satellites.Enabled or p.JumpRings.Enabled or p.AnimeWings.Enabled)
+                Tabs.SelfFX:SetActiveDot(p.SelfChams.Enabled or p.ParticleTrail.Enabled or p.ChinaHat.Enabled)
             end
             if Tabs.Overlay and Tabs.Overlay.SetActiveDot then
-                Tabs.Overlay:SetActiveDot(p.Overlay.Watermark or p.Overlay.Keybinds or p.Overlay.TargetHUD or p.Overlay.Speedometer or p.Overlay.SpeedLines or p.Crosshair.Enabled or p.Hitmarker.Enabled or p.Vignette.LowHP or p.Vignette.KillFlash)
+                Tabs.Overlay:SetActiveDot(p.Overlay.Watermark or p.Overlay.Speedometer or p.Crosshair.Enabled or p.Hitmarker.Enabled)
             end
             if Tabs.World and Tabs.World.SetActiveDot then
                 local w, o = p.World, p.Optimization
                 local optOn = o and (o.FPSBoostLevel ~= "Выкл (Off)")
-                Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.Shaders or w.AmbientEnabled or w.Grading or w.BloomEnabled or optOn)
+                Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.AmbientEnabled or w.Grading or w.BloomEnabled or optOn)
             end
         end
     end

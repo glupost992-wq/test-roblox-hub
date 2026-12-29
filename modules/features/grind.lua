@@ -1548,23 +1548,12 @@ local Grind = (function()
     local function update()
         local G = cfg().Grind
         if not G then return end
-        local tsOn = G.TimeSkipEnabled == true
         local pkOn = G.AutoPickupEnabled == true
         local espOn = G.PickupShowESP == true
-        local auraOn = G.PromptAuraEnabled == true
-        local clickAuraOn = G.ClickAuraEnabled == true
-        local clickOn = G.AutoClickEnabled == true
-        local rebOn = G.AutoRebirth == true
-        local padsOn = G.AutoCollectorPads == true
-        local farmOn = G.AutoFarmEnabled == true
         local scope = G.PickupScope or "Все подходящие (Радиус)"
         local lookBind = Options and Options.KeyLookPickup and Options.KeyLookPickup.Value
         local wantLookPreview = (scope ~= "Все подходящие (Радиус)") or (type(lookBind) == "string" and lookBind ~= "" and lookBind ~= "None")
 
-        if not tsOn then
-            if not (auraOn and G.PromptAuraHoldZero) and next(origHold) ~= nil then restorePrompts() end
-            if next(origTimerVals) ~= nil then restoreTimers() end
-        end
         if not pkOn and returnPending then
             returnPending = false
             savedReturnCF = nil
@@ -1574,78 +1563,15 @@ local Grind = (function()
         end
         if not (pkOn or espOn or wantLookPreview) then
             hideLookVisuals()
+            return
         end
-        if not farmOn then activeFarmNode = nil end
-        if not (tsOn or pkOn or espOn or wantLookPreview or auraOn or clickAuraOn or clickOn or rebOn or padsOn or farmOn) then return end
 
         local now = clock()
-        ensurePool(
-            tsOn and G.SkipClientTimers,
-            pkOn or espOn or wantLookPreview,
-            (tsOn and (G.InstantPrompts or G.AutoOpenPrompts)) or auraOn,
-            clickAuraOn,
-            farmOn,
-            padsOn
-        )
+        ensurePool(false, true, false, false, false, false)
 
         local myCh = LP and LP.Character
         local hum = myCh and myCh:FindFirstChildOfClass("Humanoid")
         local hrp = myCh and getRootPart(myCh)
-
-        if tsOn then
-            if G.InstantPrompts then
-                for p in pairs(promptSet) do
-                    if not (p and p.Parent) then
-                        promptSet[p] = nil
-                    elseif p.HoldDuration > 0 then
-                        if origHold[p] == nil then origHold[p] = p.HoldDuration end
-                        pcall(function() p.HoldDuration = 0 end)
-                    end
-                end
-            elseif not (auraOn and G.PromptAuraHoldZero) and next(origHold) ~= nil then
-                restorePrompts()
-            end
-            if G.SkipClientTimers and (now - lastTimerTick) >= 1.1 then
-                lastTimerTick = now
-                skipTimersOnce()
-            end
-            if G.SkipAnimations and (now - lastAnimTick) >= 0.25 then
-                lastAnimTick = now
-                speedUpAnims()
-            end
-            if G.AutoOpenPrompts and hrp and (now - lastSkipPromptTick) >= 0.35 then
-                lastSkipPromptTick = now
-                runPromptAura(now, G, hrp, true)
-            end
-        end
-
-        if auraOn and hrp and (now - lastAuraPromptTick) >= 0.26 then
-            lastAuraPromptTick = now
-            runPromptAura(now, G, hrp, false)
-        end
-
-        if clickAuraOn and hrp and (now - lastClickAuraTick) >= 0.28 then
-            lastClickAuraTick = now
-            runClickAura(now, G, hrp)
-        end
-
-        if padsOn and hrp and (now - lastPadTick) >= 0.75 then
-            lastPadTick = now
-            runCollectorPads(now, hrp)
-        end
-
-        if ((tsOn and G.AutoClickSkip) or rebOn) and (now - lastGuiTick) >= 0.45 then
-            lastGuiTick = now
-            processGuiButtons(now, tsOn and G.AutoClickSkip, rebOn)
-        end
-
-        if clickOn and myCh and hum and hum.Health > 0 then
-            stepAutoClicker(now, G, myCh, hum)
-        end
-
-        if farmOn and myCh and hum and hum.Health > 0 and hrp then
-            stepAutoFarm(now, G, myCh, hum, hrp)
-        end
 
         if (pkOn or espOn or wantLookPreview) and hrp and hum and hum.Health > 0 then
             local list = collectCandidates(hrp, G)
@@ -1679,7 +1605,7 @@ local Grind = (function()
             if not it then
                 if returnPending and G.ReturnAfterTP and savedReturnCF then
                     hrp.AssemblyLinearVelocity = ZERO_VEC
-                    hrp.CFrame = (G.ReturnToFarmSpot and farmSpotCF) or savedReturnCF
+                    hrp.CFrame = savedReturnCF
                 end
                 returnPending = false
                 savedReturnCF = nil
@@ -1761,7 +1687,7 @@ local Grind = (function()
         lastCustomScan = 0
         tclear(badItems)
         tclear(remoteTried)
-        ensurePool(true, true, true, true, true, true)
+        ensurePool(false, true, false, false, false, false)
     end
 
     local function destroy()
