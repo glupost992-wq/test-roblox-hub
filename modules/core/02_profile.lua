@@ -187,6 +187,7 @@ local Profile = {
         DynTargetMode = "Прицел (FOV)",
         DynMaxDist = 800,
         DynTeamCheck = true,
+        DynTargetAnimals = true,
         DynCursorThrow = false,
         DynFastThrow = false,
         DynInfinite = false,

@@ -472,6 +472,7 @@ local Profile = {
         DynTargetMode = "Прицел (FOV)",
         DynMaxDist = 800,
         DynTeamCheck = true,
+        DynTargetAnimals = true,
         DynCursorThrow = false,
         DynFastThrow = false,
         DynInfinite = false,
@@ -19996,14 +19997,18 @@ local Westbound = (function()
     local wsDynConn = nil
     local wsDynRemConn = nil
     local hbDynConn = nil
+    local wsAnimalConn = nil
     local trackedDynamites = {}
     local myThrownDynamites = setmetatable({}, { __mode = "k" })
+    local animalPool = setmetatable({}, { __mode = "k" })
+    local animalPoolSeeded = false
     local dynHighlights = {}
     local dynQuickBusy = false
     local dynLastAnimAt = 0
     local origDynStock = setmetatable({}, { __mode = "k" })
     local dynServerBlockedNotified = false
     local DEFAULT_STICK_OFFSET = cfNew(0, 0.1, -0.42) * cfAng(0.25, 0, 0)
+    local ANIMAL_STICK_OFFSET = cfNew(0, 0.15, 0)
 
     local scanRunning = false
     local lastGcScanAt = -10
@@ -20016,33 +20021,6 @@ local Westbound = (function()
     local lastDebClearAt = setmetatable({}, { __mode = "k" })
 
     local function noopShake() end
-
-    local function getUseAmmoEvent()
-        if useAmmoEventCache and useAmmoEventCache.Parent then return useAmmoEventCache end
-        local now = clock()
-        if (now - useAmmoTriedAt) < 2.0 then return nil end
-        useAmmoTriedAt = now
-        local gsFolder = getGS()
-        if rsCache then
-            local ev = rsCache:FindFirstChild("useAmmoEvent", true)
-            if ev and ev:IsA("RemoteEvent") then
-                useAmmoEventCache = ev
-                return ev
-            end
-        end
-        local glm = gsFolder and gsFolder:FindFirstChild("GunLocalModule")
-        local gvMod = glm and glm:FindFirstChild("GunVariables")
-        local reqFn = getReqFn()
-        if gvMod and gvMod:IsA("ModuleScript") and reqFn then
-            local ok, gv = pcall(reqFn, gvMod)
-            local ev = ok and type(gv) == "table" and type(gv.Events) == "table" and gv.Events.useAmmoEvent
-            if typeof(ev) == "Instance" and ev:IsA("RemoteEvent") then
-                useAmmoEventCache = ev
-                return ev
-            end
-        end
-        return nil
-    end
 
     local function getApi()
         if apiCache then return apiCache end
@@ -20099,6 +20077,33 @@ local Westbound = (function()
         local gsFolder = rsCache:FindFirstChild("GunScripts")
         if not gsFolder then return nil end
         return gsFolder
+    end
+
+    local function getUseAmmoEvent()
+        if useAmmoEventCache and useAmmoEventCache.Parent then return useAmmoEventCache end
+        local now = clock()
+        if (now - useAmmoTriedAt) < 2.0 then return nil end
+        useAmmoTriedAt = now
+        local gsFolder = getGS()
+        if rsCache then
+            local ev = rsCache:FindFirstChild("useAmmoEvent", true)
+            if ev and ev:IsA("RemoteEvent") then
+                useAmmoEventCache = ev
+                return ev
+            end
+        end
+        local glm = gsFolder and gsFolder:FindFirstChild("GunLocalModule")
+        local gvMod = glm and glm:FindFirstChild("GunVariables")
+        local reqFn = getReqFn()
+        if gvMod and gvMod:IsA("ModuleScript") and reqFn then
+            local ok, gv = pcall(reqFn, gvMod)
+            local ev = ok and type(gv) == "table" and type(gv.Events) == "table" and gv.Events.useAmmoEvent
+            if typeof(ev) == "Instance" and ev:IsA("RemoteEvent") then
+                useAmmoEventCache = ev
+                return ev
+            end
+        end
+        return nil
     end
 
     local function isSupported()
@@ -20358,8 +20363,131 @@ local Westbound = (function()
         if wsDynConn then safeDestroy(wsDynConn); wsDynConn = nil end
         if wsDynRemConn then safeDestroy(wsDynRemConn); wsDynRemConn = nil end
         if hbDynConn then safeDestroy(hbDynConn); hbDynConn = nil end
+        if wsAnimalConn then safeDestroy(wsAnimalConn); wsAnimalConn = nil end
+        animalPoolSeeded = false
+        table.clear(animalPool)
         table.clear(trackedDynamites)
         clearDynHighlights()
+    end
+
+    local ANIMAL_FOLDER_NAMES = {
+        animals = true, wildlife = true, mobs = true, creatures = true,
+        monsters = true, npcs = true, enemies = true, bandits = true,
+        hunting = true, bears = true, bison = true, deer = true, wolves = true,
+    }
+    local BAD_ANIMAL_PARENTS = {
+        ignore = true, debris = true, effects = true, lobby = true, shop = true,
+        viewmodels = true, viewmodel = true, props = true, furniture = true, ui = true,
+        camera = true, lighting = true, templates = true, storage = true, statues = true,
+        tools = true, items = true, weapons = true, guns = true, loot = true, drops = true,
+        horses = true, horse = true, wagons = true, trains = true, ragdolls = true,
+        dead = true, deadbody = true, deadbodies = true, corpses = true, corpse = true,
+        accessories = true, inventory = true, backpack = true,
+    }
+
+    local function isInAnimalFolder(m)
+        local p = m and m.Parent
+        for _ = 1, 3 do
+            if not p or p == workspace then break end
+            if ANIMAL_FOLDER_NAMES[string.lower(p.Name)] then return true end
+            p = p.Parent
+        end
+        return false
+    end
+
+    local function hasBadAnimalAncestor(m, myChar)
+        if not m or typeof(m) ~= "Instance" or not m.Parent or not m:IsA("Model") then return true end
+        if m == myChar or (myChar and m:IsDescendantOf(myChar)) then return true end
+        if Players:GetPlayerFromCharacter(m) then return true end
+        local cam = workspace.CurrentCamera
+        if cam and (m == cam or m:IsDescendantOf(cam)) then return true end
+        local p = m.Parent
+        for _ = 1, 5 do
+            if not p or p == workspace then break end
+            if p:IsA("Tool") or p:IsA("HopperBin") or p:IsA("Accessory") or p:IsA("Camera")
+                or p:IsA("Backpack") or p:IsA("ReplicatedStorage") then
+                return true
+            end
+            if p:IsA("Model") and (p:FindFirstChildOfClass("Humanoid") or Players:GetPlayerFromCharacter(p)) then
+                return true
+            end
+            if BAD_ANIMAL_PARENTS[string.lower(p.Name)] then return true end
+            p = p.Parent
+        end
+        if m:FindFirstChildWhichIsA("Seat", true) or m:FindFirstChildWhichIsA("VehicleSeat", true) then
+            return true
+        end
+        local ov = m:FindFirstChild("Player")
+        if ov and ov:IsA("ObjectValue") and ov.Value and ov.Value:IsA("Player") then
+            return true
+        end
+        return false
+    end
+
+    local function tryTrackAnimalInst(inst, myChar)
+        if not inst or not inst.Parent then return end
+        local m = nil
+        if inst:IsA("Model") then
+            if isInAnimalFolder(inst)
+                or inst:FindFirstChildOfClass("Humanoid")
+                or type(inst:GetAttribute("Health")) == "number"
+                or type(inst:GetAttribute("HP")) == "number" then
+                m = inst
+            end
+        elseif inst:IsA("Humanoid") then
+            m = inst:FindFirstAncestorOfClass("Model")
+        elseif (inst:IsA("NumberValue") or inst:IsA("IntValue"))
+            and (inst.Name == "Health" or inst.Name == "HP" or inst.Name == "CurrentHealth" or inst.Name == "CurHP") then
+            m = inst.Parent and (inst.Parent:IsA("Model") and inst.Parent or inst.Parent:FindFirstAncestorOfClass("Model")) or nil
+        end
+        if m and not animalPool[m] and not hasBadAnimalAncestor(m, myChar) then
+            animalPool[m] = true
+        end
+    end
+
+    local function ensureAnimalPool(myChar)
+        if not wsAnimalConn then
+            wsAnimalConn = workspace.DescendantAdded:Connect(function(inst)
+                if isUnloaded or not hasAnyDynModEnabled(cfg().Westbound) then return end
+                local lpChar = LP and (getChar(LP) or LP.Character)
+                tryTrackAnimalInst(inst, lpChar)
+            end)
+        end
+        if not animalPoolSeeded then
+            animalPoolSeeded = true
+            for _, inst in ipairs(workspace:GetDescendants()) do
+                tryTrackAnimalInst(inst, myChar)
+            end
+        end
+    end
+
+    local function isAnimalModelAlive(m)
+        if not (m and m.Parent) then return false end
+        local hum = m:FindFirstChildOfClass("Humanoid") or m:FindFirstChildWhichIsA("Humanoid", true)
+        local _, _, alive, knownHp = Module.getHealth(m, hum)
+        if knownHp then return alive end
+        if isInAnimalFolder(m) then
+            return (m:GetAttribute("Dead") ~= true) and (m:FindFirstChild("Dead") == nil)
+        end
+        return false
+    end
+
+    local function findTargetBodyPart(ch)
+        if not (ch and ch.Parent) then return nil end
+        local p = ch:FindFirstChild("UpperTorso")
+            or ch:FindFirstChild("Torso")
+            or ch:FindFirstChild("HumanoidRootPart")
+            or ch:FindFirstChild("Chest")
+            or ch:FindFirstChild("Body")
+            or ch:FindFirstChild("Head")
+            or (ch:IsA("Model") and ch.PrimaryPart)
+        if isPartValid(p) then return p end
+        for _, desc in ipairs(ch:GetDescendants()) do
+            if desc:IsA("BasePart") and desc.Transparency < 1 then
+                return desc
+            end
+        end
+        return ch:FindFirstChildWhichIsA("BasePart", true)
     end
 
     local function findDynamiteTarget(cam, myChar, W)
@@ -20368,18 +20496,21 @@ local Westbound = (function()
         local maxDist = clamp(W.DynMaxDist or 800, 40, 2000)
         local mode = W.DynTargetMode or "Прицел (FOV)"
         local teamCheck = (W.DynTeamCheck ~= false)
+        local targetAnimals = (W.DynTargetAnimals ~= false)
 
         if mode == "Цель Aimbot/PvP" then
             local cand = (Combat and Combat.getTarget and Combat.getTarget()) or (Aimbot and Aimbot.getTarget and Aimbot.getTarget())
             if cand and cand ~= LP then
-                local ch = getChar(cand) or cand.Character
-                if ch and ch.Parent then
-                    local hum = ch:FindFirstChildOfClass("Humanoid")
+                local isPlr = typeof(cand) == "Instance" and cand:IsA("Player")
+                local ch = isPlr and (getChar(cand) or cand.Character) or (typeof(cand) == "Instance" and cand:IsA("Model") and cand or nil)
+                if ch and ch.Parent and ch ~= myChar then
+                    local hum = ch:FindFirstChildOfClass("Humanoid") or ch:FindFirstChildWhichIsA("Humanoid", true)
                     local _, _, alive = Module.getHealth(ch, hum)
-                    if alive and not (teamCheck and ((Module.isEntryTeammate and Module.isEntryTeammate(cand, ch)) or (Module.isWhitelisted and Module.isWhitelisted(cand, ch)))) then
-                        local part = ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or getRootPart(ch) or Module.findHead(ch)
+                    local blocked = isPlr and teamCheck and ((Module.isEntryTeammate and Module.isEntryTeammate(cand, ch)) or (Module.isWhitelisted and Module.isWhitelisted(cand, ch)))
+                    if alive and not blocked then
+                        local part = findTargetBodyPart(ch)
                         if isPartValid(part) and (partPos(part) - myPos).Magnitude <= maxDist then
-                            return part
+                            return part, not isPlr
                         end
                     end
                 end
@@ -20395,7 +20526,29 @@ local Westbound = (function()
 
         local bestPart = nil
         local bestScore = math.huge
+        local bestIsAnimal = false
         local use3D = (mode == "Ближайший (3D)")
+
+        local function scorePart(part, isAnimal)
+            local pos = partPos(part)
+            local dist = (pos - myPos).Magnitude
+            if dist > maxDist then return end
+            if use3D or not cam then
+                if dist < bestScore then
+                    bestScore = dist
+                    bestPart = part
+                    bestIsAnimal = isAnimal
+                end
+            else
+                local sp, onScr = cam:WorldToViewportPoint(pos)
+                local fovDist = onScr and sqrt((sp.X - centerX)^2 + (sp.Y - centerY)^2) or (10000 + dist)
+                if fovDist < bestScore then
+                    bestScore = fovDist
+                    bestPart = part
+                    bestIsAnimal = isAnimal
+                end
+            end
+        end
 
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr ~= LP then
@@ -20404,31 +20557,30 @@ local Westbound = (function()
                     local hum = ch:FindFirstChildOfClass("Humanoid")
                     local _, _, alive = Module.getHealth(ch, hum)
                     if alive and not (teamCheck and ((Module.isEntryTeammate and Module.isEntryTeammate(plr, ch)) or (Module.isWhitelisted and Module.isWhitelisted(plr, ch)))) then
-                        local part = ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or getRootPart(ch) or Module.findHead(ch)
+                        local part = findTargetBodyPart(ch)
                         if isPartValid(part) then
-                            local pos = partPos(part)
-                            local dist = (pos - myPos).Magnitude
-                            if dist <= maxDist then
-                                if use3D or not cam then
-                                    if dist < bestScore then
-                                        bestScore = dist
-                                        bestPart = part
-                                    end
-                                else
-                                    local sp, onScr = cam:WorldToViewportPoint(pos)
-                                    local fovDist = onScr and sqrt((sp.X - centerX)^2 + (sp.Y - centerY)^2) or (10000 + dist)
-                                    if fovDist < bestScore then
-                                        bestScore = fovDist
-                                        bestPart = part
-                                    end
-                                end
-                            end
+                            scorePart(part, false)
                         end
                     end
                 end
             end
         end
-        return bestPart
+
+        if targetAnimals then
+            ensureAnimalPool(myChar)
+            for m in pairs(animalPool) do
+                if typeof(m) ~= "Instance" or not m.Parent or not m:IsDescendantOf(workspace) or hasBadAnimalAncestor(m, myChar) then
+                    animalPool[m] = nil
+                elseif isAnimalModelAlive(m) then
+                    local part = findTargetBodyPart(m)
+                    if isPartValid(part) then
+                        scorePart(part, true)
+                    end
+                end
+            end
+        end
+
+        return bestPart, bestIsAnimal
     end
 
     local function getCursorHitPos(cam, myChar, ignorePart)
@@ -20504,12 +20656,17 @@ local Westbound = (function()
 
     local function isTargetPartAlive(part)
         if not isPartValid(part) then return false end
-        local ch = part.Parent
+        local ch = part:FindFirstAncestorOfClass("Model") or part.Parent
         if not (ch and ch.Parent) then return false end
-        local hum = ch:FindFirstChildOfClass("Humanoid")
+        local hum = ch:FindFirstChildOfClass("Humanoid") or ch:FindFirstChildWhichIsA("Humanoid", true)
         if hum then
             local _, _, alive = Module.getHealth(ch, hum)
             return alive
+        end
+        local _, _, alive, knownHp = Module.getHealth(ch, nil)
+        if knownHp then return alive end
+        if isInAnimalFolder(ch) then
+            return (ch:GetAttribute("Dead") ~= true) and (ch:FindFirstChild("Dead") == nil)
         end
         return true
     end
@@ -20527,7 +20684,9 @@ local Westbound = (function()
                         info.prepped = true
                     end
                     if not isTargetPartAlive(info.stuckTarget) then
-                        info.stuckTarget = findDynamiteTarget(cam, char, W)
+                        local newTgt, isAnimal = findDynamiteTarget(cam, char, W)
+                        info.stuckTarget = newTgt
+                        info.stickOffset = isAnimal and ANIMAL_STICK_OFFSET or DEFAULT_STICK_OFFSET
                     end
                     local tgt = info.stuckTarget
                     if tgt then
@@ -20688,19 +20847,23 @@ local Westbound = (function()
 
                     if part and part:IsA("BasePart") then
                         myThrownDynamites[part] = true
-                        local tgt = (cW.DynMagnet ~= false) and findDynamiteTarget(cam, char, cW) or nil
+                        local tgt, isAnimal = nil, false
+                        if cW.DynMagnet ~= false then
+                            tgt, isAnimal = findDynamiteTarget(cam, char, cW)
+                        end
+                        local off = isAnimal and ANIMAL_STICK_OFFSET or DEFAULT_STICK_OFFSET
                         trackedDynamites[part] = {
                             spawnedAt = clock(),
                             cursorPos = nil,
                             stuckTarget = tgt,
-                            stickOffset = DEFAULT_STICK_OFFSET,
+                            stickOffset = off,
                             prepped = false,
                         }
                         pcall(function() func:InvokeServer("Light") end)
 
                         local dropCF = nil
                         if tgt then
-                            dropCF = tgt.CFrame * DEFAULT_STICK_OFFSET
+                            dropCF = tgt.CFrame * off
                         else
                             local dropPos = getCursorHitPos(cam, char, part)
                             if dropPos then
@@ -20873,6 +21036,10 @@ local Westbound = (function()
             origObjMeta[obj] = {
                 shakeCam = rawget(obj, "shakeCam"),
                 hasCustom = (rawget(obj, "shakeCam") ~= nil),
+                reloadGun = rawget(obj, "reloadGun"),
+                hasReloadGun = (rawget(obj, "reloadGun") ~= nil),
+                cycleZoom = rawget(obj, "cycleZoom"),
+                hasCycleZoom = (rawget(obj, "cycleZoom") ~= nil),
             }
         end
         local meta = origObjMeta[obj]
@@ -20880,6 +21047,36 @@ local Westbound = (function()
             rawset(obj, "shakeCam", noopShake)
         else
             rawset(obj, "shakeCam", meta.hasCustom and meta.shakeCam or nil)
+        end
+        if W.InfClip then
+            local mt = getmetatable(obj)
+            local baseReload = meta.hasReloadGun and meta.reloadGun or (type(mt) == "table" and rawget(mt, "reloadGun"))
+            if type(baseReload) == "function" then
+                rawset(obj, "reloadGun", function(self, ...)
+                    local av = rawget(self, "AmmoVal")
+                    local res = (typeof(av) == "Instance" and av:IsA("ValueBase") and type(av.Value) == "number") and av.Value or 0
+                    if cfg().Westbound.InfClip and res > 0 and rawget(self, "reloadManual") ~= true then
+                        rawset(self, "reloading", false)
+                        rawset(self, "cancelReloading", true)
+                        return
+                    end
+                    return baseReload(self, ...)
+                end)
+            end
+            local baseZoom = meta.hasCycleZoom and meta.cycleZoom or (type(mt) == "table" and rawget(mt, "cycleZoom"))
+            if type(baseZoom) == "function" then
+                rawset(obj, "cycleZoom", function(self, zoomOn, ...)
+                    if not zoomOn and cfg().Westbound.InfClip and rawget(self, "reloading") == true and rawget(self, "reloadManual") ~= true then
+                        local av = rawget(self, "AmmoVal")
+                        local res = (typeof(av) == "Instance" and av:IsA("ValueBase") and type(av.Value) == "number") and av.Value or 0
+                        if res > 0 then return end
+                    end
+                    return baseZoom(self, zoomOn, ...)
+                end)
+            end
+        else
+            rawset(obj, "reloadGun", meta.hasReloadGun and meta.reloadGun or nil)
+            rawset(obj, "cycleZoom", meta.hasCycleZoom and meta.cycleZoom or nil)
         end
         if not W.InfClip and type(gs) == "table" then
             local snap = origStats[gs]
@@ -20999,6 +21196,8 @@ local Westbound = (function()
                 local meta = origObjMeta[obj]
                 if meta then
                     rawset(obj, "shakeCam", meta.hasCustom and meta.shakeCam or nil)
+                    rawset(obj, "reloadGun", meta.hasReloadGun and meta.reloadGun or nil)
+                    rawset(obj, "cycleZoom", meta.hasCycleZoom and meta.cycleZoom or nil)
                 end
                 local gs = rawget(obj, "GunStats")
                 local snap = gs and origStats[gs]
@@ -21087,51 +21286,92 @@ local Westbound = (function()
 
             local st = infClipState[obj]
             if not st then
-                st = { sentAt = 0, lastShots = curShots }
+                st = {
+                    sentAt = 0,
+                    lastShots = type(curShots) == "number" and curShots or origMax,
+                    lastServerClip = serverClip,
+                    pending = 0,
+                    emptyNotified = false,
+                }
                 infClipState[obj] = st
             end
 
-            if type(curShots) == "number" and curShots < origMax and reserve > 0 and useAmmoEv then
-                if (now - st.sentAt) >= 0.04 and (serverClip == nil or serverClip < origMax or curShots < (st.lastShots or origMax)) then
-                    local need = min(origMax - curShots, reserve)
-                    if need > 0 then
+            if serverClip ~= nil and st.lastServerClip ~= nil and serverClip > st.lastServerClip then
+                st.pending = max(0, (st.pending or 0) - (serverClip - st.lastServerClip))
+            end
+            st.lastServerClip = serverClip
+
+            if (now - st.sentAt) >= 0.28 or (type(curShots) == "number" and curShots >= origMax) then
+                st.pending = 0
+            end
+
+            if type(curShots) == "number" and curShots < origMax then
+                if reserve > 0 and useAmmoEv then
+                    st.emptyNotified = false
+                    local shotsDelta = (type(st.lastShots) == "number" and curShots < st.lastShots) and (st.lastShots - curShots) or 0
+                    local missing = max(0, origMax - curShots - (st.pending or 0))
+                    local toSend = 0
+                    if shotsDelta > 0 then
+                        toSend = min(shotsDelta, origMax - curShots, reserve)
+                    elseif missing > 0 and (now - st.sentAt) >= 0.28 then
+                        toSend = min(missing, reserve)
+                    end
+
+                    if toSend > 0 then
                         if type(gs) == "table" and rawget(gs, "FullReload") then
-                            pcall(function() useAmmoEv:FireServer(ammoVal, need) end)
+                            pcall(function() useAmmoEv:FireServer(ammoVal, toSend) end)
                         else
-                            for _ = 1, need do
+                            for _ = 1, toSend do
                                 pcall(function() useAmmoEv:FireServer(ammoVal) end)
                             end
                         end
+                        st.pending = (st.pending or 0) + toSend
                         st.sentAt = now
                     end
-                end
 
-                local syncedShots = nil
-                local elapsed = now - st.sentAt
-                if serverClip ~= nil then
-                    if serverClip > curShots and elapsed >= 0.06 then
-                        syncedShots = min(origMax, serverClip)
+                    local syncedShots = nil
+                    local elapsed = now - st.sentAt
+                    if serverClip ~= nil then
+                        if serverClip > curShots and elapsed >= 0.06 then
+                            syncedShots = min(origMax, serverClip)
+                        end
+                    elseif elapsed >= 0.09 then
+                        syncedShots = min(origMax, curShots + min(origMax - curShots, reserve))
                     end
-                elseif elapsed >= 0.08 then
-                    syncedShots = min(origMax, curShots + min(origMax - curShots, reserve))
-                end
 
-                if syncedShots and syncedShots > curShots then
-                    rawset(obj, "Shots", syncedShots)
-                    curShots = syncedShots
-                    local curLbl = rawget(obj, "CurrentAmmo")
-                    if typeof(curLbl) == "Instance" and curLbl:IsA("TextLabel") then
-                        pcall(function() curLbl.Text = tostring(syncedShots) end)
+                    if syncedShots and syncedShots > curShots then
+                        rawset(obj, "Shots", syncedShots)
+                        curShots = syncedShots
+                        local curLbl = rawget(obj, "CurrentAmmo")
+                        if typeof(curLbl) == "Instance" and curLbl:IsA("TextLabel") then
+                            pcall(function() curLbl.Text = tostring(syncedShots) end)
+                        end
+                        local totLbl = rawget(obj, "TotalAmmo")
+                        rawset(obj, "TotalAmmoClient", reserve)
+                        if typeof(totLbl) == "Instance" and totLbl:IsA("TextLabel") then
+                            pcall(function() totLbl.Text = tostring(reserve) end)
+                        end
                     end
-                end
-
-                if rawget(obj, "reloading") == true and (curShots > 0 or (now - st.sentAt) < 0.5) then
-                    rawset(obj, "reloading", false)
-                    rawset(obj, "cancelReloading", true)
-                    rawset(obj, "reloadManual", false)
+                elseif reserve <= 0 and curShots == 0 and not st.emptyNotified then
+                    st.emptyNotified = true
+                    pcall(function()
+                        Library:Notify({
+                            Title = "Westbound",
+                            Description = "Запас патронов в инвентаре пуст (0) — сервер не может дозарядить магазин",
+                            Time = 3,
+                        })
+                    end)
                 end
             end
-            st.lastShots = curShots
+
+            if reserve > 0 and rawget(obj, "reloading") == true and (type(curShots) == "number" and (curShots > 0 or (now - st.sentAt) < 0.6)) then
+                rawset(obj, "reloading", false)
+                rawset(obj, "cancelReloading", true)
+                rawset(obj, "reloadManual", false)
+            end
+            if type(curShots) == "number" then
+                st.lastShots = curShots
+            end
         end
 
         if W.NoShotCooldown and W.RapidFire then
@@ -29127,7 +29367,7 @@ do
     CUR_GROUP = "Динамит (BIG Dynamite)"
     local wbd = Tabs.Westbound:AddLeftGroupbox("Динамит (BIG Dynamite)")
     addToggle(wbd, "WbDynMagnet", "Липучий магнит динамита (Sticky Bomb)", { "Westbound", "DynMagnet" },
-        "Намертво приклеивает брошенный тобой DynamitePart к груди выбранной жертвы (отключает RopeConstraint и удерживает на каждом кадре и шаге физики вплоть до взрыва).",
+        "Намертво приклеивает брошенный тобой DynamitePart к груди/телу выбранной цели — игрока или животного (отключает RopeConstraint и удерживает до взрыва).",
         function(v)
             if not v then Westbound.reset() end
         end)
@@ -29136,9 +29376,11 @@ do
             { "Прицел (FOV)", "Ближайший (3D)", "Цель Aimbot/PvP" },
             "Кого преследует брошенный динамит: ближайшего к прицелу, ближайшего по дистанции или захваченную цель Аимбота/PvP.")
         addSlider(d, "WbDynMaxDist", "Дальность наведения (стады)", { "Westbound", "DynMaxDist" }, 50, 1500, 0,
-            "Максимальная дистанция захвата врага для наведения динамита.")
+            "Максимальная дистанция захвата цели для наведения динамита.")
         addToggle(d, "WbDynTeamCheck", "Не наводить на своих / Whitelist", { "Westbound", "DynTeamCheck" },
             "Игнорирует союзников по команде и игроков из списка друзей Whitelist.")
+        addToggle(d, "WbDynTargetAnimals", "Липнуть к животным и NPC", { "Westbound", "DynTargetAnimals" },
+            "Также приклеивает динамит к диким животным (медведи, бизоны, волки, олени и др.) и вражеским NPC.")
     end)
     addToggle(wbd, "WbDynCursorThrow", "Дальний бросок в прицел (Без лимита 45м)", { "Westbound", "DynCursorThrow" },
         "Отправляет брошенный динамит точно в точку под прицелом (до 1200 стадов), убирая стандартное ограничение в 45 стадов.")
@@ -30317,6 +30559,7 @@ do
     if not wb.DynTargetMode or wb.DynTargetMode == "" then wb.DynTargetMode = "Прицел (FOV)" end
     if type(wb.DynMaxDist) ~= "number" or wb.DynMaxDist < 40 then wb.DynMaxDist = 800 end
     if wb.DynTeamCheck == nil then wb.DynTeamCheck = true end
+    if wb.DynTargetAnimals == nil then wb.DynTargetAnimals = true end
     if wb.DynCursorThrow == nil then wb.DynCursorThrow = false end
     if wb.DynFastThrow == nil then wb.DynFastThrow = false end
     if wb.DynInfinite == nil then wb.DynInfinite = false end

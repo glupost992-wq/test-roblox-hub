@@ -47,7 +47,7 @@ do
     CUR_GROUP = "Динамит (BIG Dynamite)"
     local wbd = Tabs.Westbound:AddLeftGroupbox("Динамит (BIG Dynamite)")
     addToggle(wbd, "WbDynMagnet", "Липучий магнит динамита (Sticky Bomb)", { "Westbound", "DynMagnet" },
-        "Намертво приклеивает брошенный тобой DynamitePart к груди выбранной жертвы (отключает RopeConstraint и удерживает на каждом кадре и шаге физики вплоть до взрыва).",
+        "Намертво приклеивает брошенный тобой DynamitePart к груди/телу выбранной цели — игрока или животного (отключает RopeConstraint и удерживает до взрыва).",
         function(v)
             if not v then Westbound.reset() end
         end)
@@ -56,9 +56,11 @@ do
             { "Прицел (FOV)", "Ближайший (3D)", "Цель Aimbot/PvP" },
             "Кого преследует брошенный динамит: ближайшего к прицелу, ближайшего по дистанции или захваченную цель Аимбота/PvP.")
         addSlider(d, "WbDynMaxDist", "Дальность наведения (стады)", { "Westbound", "DynMaxDist" }, 50, 1500, 0,
-            "Максимальная дистанция захвата врага для наведения динамита.")
+            "Максимальная дистанция захвата цели для наведения динамита.")
         addToggle(d, "WbDynTeamCheck", "Не наводить на своих / Whitelist", { "Westbound", "DynTeamCheck" },
             "Игнорирует союзников по команде и игроков из списка друзей Whitelist.")
+        addToggle(d, "WbDynTargetAnimals", "Липнуть к животным и NPC", { "Westbound", "DynTargetAnimals" },
+            "Также приклеивает динамит к диким животным (медведи, бизоны, волки, олени и др.) и вражеским NPC.")
     end)
     addToggle(wbd, "WbDynCursorThrow", "Дальний бросок в прицел (Без лимита 45м)", { "Westbound", "DynCursorThrow" },
         "Отправляет брошенный динамит точно в точку под прицелом (до 1200 стадов), убирая стандартное ограничение в 45 стадов.")

@@ -883,6 +883,7 @@ do
     if not wb.DynTargetMode or wb.DynTargetMode == "" then wb.DynTargetMode = "Прицел (FOV)" end
     if type(wb.DynMaxDist) ~= "number" or wb.DynMaxDist < 40 then wb.DynMaxDist = 800 end
     if wb.DynTeamCheck == nil then wb.DynTeamCheck = true end
+    if wb.DynTargetAnimals == nil then wb.DynTargetAnimals = true end
     if wb.DynCursorThrow == nil then wb.DynCursorThrow = false end
     if wb.DynFastThrow == nil then wb.DynFastThrow = false end
     if wb.DynInfinite == nil then wb.DynInfinite = false end
