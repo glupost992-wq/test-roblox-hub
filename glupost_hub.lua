@@ -10917,6 +10917,7 @@ local Aimbot = (function()
     local function isUnsafeWeaponKey(lowerKey)
         local hasRecSpr = lowerKey:find("recoil", 1, true) or lowerKey:find("spread", 1, true)
             or lowerKey:find("kick", 1, true) or lowerKey:find("punch", 1, true)
+            or lowerKey:find("shake", 1, true)
             or lowerKey:find("bloom", 1, true) or lowerKey:find("inaccuracy", 1, true)
             or lowerKey:find("deviation", 1, true) or lowerKey:find("dispersion", 1, true)
             or lowerKey:find("cone", 1, true) or lowerKey:find("sway", 1, true)
@@ -11025,7 +11026,7 @@ local Aimbot = (function()
         end
         if type(mt) == "table" then
             local idx = rawget(mt, "__index")
-            if type(idx) == "table" and idx ~= tbl then
+            if (type(idx) == "table" and idx ~= tbl) or type(idx) == "function" then
                 return idx
             end
         end
@@ -11042,13 +11043,16 @@ local Aimbot = (function()
                 or lowerKey == "isauto" or lowerKey == "is_auto" or lowerKey == "isautomatic"
                 or lowerKey == "autofire" or lowerKey == "auto_fire" or lowerKey == "canauto"
                 or lowerKey == "automaticfire" or lowerKey == "isautofire" or lowerKey == "fullyautomatic"
-                or lowerKey == "fully_automatic" or lowerKey == "allowauto"
-                or lowerKey == "holdtofire" or lowerKey == "holdfire" then
+                or lowerKey == "fully_automatic" or lowerKey == "allowauto" or lowerKey == "allowfullauto"
+                or lowerKey == "automaticmode" or lowerKey == "isautomaticfire" or lowerKey == "fullautomatic"
+                or lowerKey == "enableauto" or lowerKey == "autoswing"
+                or lowerKey == "holdtofire" or lowerKey == "holdfire" or lowerKey == "holdshoot" then
                 return "auto", "rapid"
             elseif lowerKey == "semi" or lowerKey == "semiauto" or lowerKey == "semi_auto"
                 or lowerKey == "issemi" or lowerKey == "is_semi"
                 or lowerKey == "singlefire" or lowerKey == "single_fire"
-                or lowerKey == "singleshot" or lowerKey == "tapfire" or lowerKey == "manualfire" then
+                or lowerKey == "singleshot" or lowerKey == "tapfire" or lowerKey == "manualfire"
+                or lowerKey == "isburst" or lowerKey == "burstfire" then
                 return "semi", "rapid"
             elseif lowerKey == "infiniteammo" or lowerKey == "infammo" or lowerKey == "unlimitedammo"
                 or lowerKey == "infinite_ammo" or lowerKey == "inf_ammo" or lowerKey == "unlimited_ammo" then
@@ -11076,15 +11080,21 @@ local Aimbot = (function()
         end
         if t == "string" then
             if lowerKey == "firemode" or lowerKey == "shootmode" or lowerKey == "firingmode"
-                or lowerKey == "selectfire" or lowerKey == "gunmode"
+                or lowerKey == "selectfire" or lowerKey == "gunmode" or lowerKey == "weaponmode"
+                or lowerKey == "currentmode" or lowerKey == "selectedmode" or lowerKey == "defaultmode"
+                or lowerKey == "activefiremode" or lowerKey == "gunfiremode" or lowerKey == "selectfiremode"
                 or lowerKey == "firetype" or lowerKey == "shoottype" or lowerKey == "firingtype"
                 or lowerKey == "triggertype" or lowerKey == "fire_mode" or lowerKey == "shoot_mode"
                 or (inWeaponTable and lowerKey == "mode") then
                 local lv = string.lower(val)
-                if lv == "semi" or lv == "single" or lv == "manual" or lv == "semi-auto" or lv == "semiauto"
-                    or lv == "semi auto" or lv == "bolt" or lv == "pump" or lv == "boltaction"
-                    or lv == "bolt-action" or lv == "pumpaction" or lv == "pump-action"
-                    or lv == "tap" or lv == "click" then
+                if not lv:find("auto", 1, true) and (
+                    lv == "semi" or lv == "single" or lv == "manual" or lv == "bolt" or lv == "pump"
+                    or lv == "tap" or lv == "click" or lv == "burst"
+                    or lv:find("semi", 1, true) or lv:find("single", 1, true) or lv:find("burst", 1, true)
+                    or lv:find("bolt", 1, true) or lv:find("pump", 1, true)
+                ) then
+                    return "strmode", "rapid"
+                elseif lv == "semi-auto" or lv == "semiauto" or lv == "semi auto" then
                     return "strmode", "rapid"
                 end
             end
@@ -11108,7 +11118,7 @@ local Aimbot = (function()
                 or lowerKey == "reload_mult" or lowerKey == "reloadmult"
                 or lowerKey == "reloadmultiplier" or lowerKey == "reloadanimspeed")
             if val > 0 and val < 1000 then
-                if exactRel or (inWeaponTable and (lowerKey == "insertdelay" or lowerKey == "inserttime")) then
+                if exactRel or (inWeaponTable and (lowerKey == "reload" or lowerKey == "insertdelay" or lowerKey == "inserttime")) then
                     local isSpd = (lowerKey:find("speed", 1, true) ~= nil)
                         or (lowerKey:find("rate", 1, true) ~= nil)
                         or (lowerKey:find("mult", 1, true) ~= nil)
@@ -11124,7 +11134,7 @@ local Aimbot = (function()
                     or lowerKey == "aimspeed" or lowerKey == "aim_speed" or lowerKey == "aimintime" or lowerKey == "aimouttime"
                     or lowerKey == "aimdowntime" or lowerKey == "scopetime" or lowerKey == "scope_time"
                     or lowerKey == "scopespeed" or lowerKey == "zoomtime" or lowerKey == "zoom_time" or lowerKey == "zoomspeed")
-                if exactEquip then
+                if exactEquip or (inWeaponTable and val < 30 and (lowerKey == "equip" or lowerKey == "draw" or lowerKey == "deploy")) then
                     local isSpd = (lowerKey:find("speed", 1, true) ~= nil)
                         or (lowerKey:find("rate", 1, true) ~= nil)
                     return (isSpd and "equip_rate" or "zero_num"), "noequip"
@@ -11166,7 +11176,7 @@ local Aimbot = (function()
                 or lowerKey == "arrowdrop" or lowerKey == "gravityeffect")
             if val > 0 and val < 5000 and (
                 exactDrop
-                or (subMode == "weapon" and (lowerKey == "drop" or lowerKey == "dropfactor" or lowerKey == "dropamount" or lowerKey == "verticaldrop"))
+                or (inWeaponTable and (lowerKey == "drop" or lowerKey == "gravity" or lowerKey == "dropfactor" or lowerKey == "dropamount" or lowerKey == "verticaldrop"))
             ) then
                 return "zero_num", "bdrop"
             end
@@ -11304,6 +11314,8 @@ local Aimbot = (function()
                     return "one_num", "spread"
                 elseif val >= 50 and val < 100 then
                     return "hundred_num", "spread"
+                elseif val > 0 and (val < 0.5 or (inWeaponTable and val <= 35)) then
+                    return "zero_num", "spread"
                 end
             end
             local isSprKey = lowerKey:find("spread", 1, true) or lowerKey:find("bloom", 1, true)
@@ -11362,6 +11374,9 @@ local Aimbot = (function()
             return "rate", "rapid"
         end
         if lowerKey:find("firerate", 1, true) or lowerKey:find("fire_rate", 1, true) or lowerKey:find("rateoffire", 1, true) or lowerKey:find("rate_of_fire", 1, true) then
+            if lowerKey:find("ms", 1, true) or lowerKey:find("milli", 1, true) then
+                return "delay", "rapid"
+            end
             return ((val >= 4.5) and "rate" or "delay"), "rapid"
         end
         if subMode == "weapon" and lowerKey == "rate" then
@@ -11450,17 +11465,19 @@ local Aimbot = (function()
         local hasMod = false
         local hasWeapon = false
         local hasStrongGunKey = false
+        local hasShopNoise = false
         local sigCount = 0
         local inspected = 0
         for k, v in next, tbl do
             inspected = inspected + 1
-            if inspected > 64 then break end
+            if inspected > 96 then break end
             if type(k) == "string" then
                 local lk = string.lower(k)
-                if lk == "price" or lk == "cost" or lk == "shop" or lk == "buy" or lk == "purchase"
-                    or lk == "tween" or lk == "easingstyle" or lk == "easingdirection"
+                if lk == "tween" or lk == "easingstyle" or lk == "easingdirection"
                     or lk == "vehicle" or lk == "maxseats" or lk == "quest" or lk == "rarity" then
                     return false
+                elseif lk == "price" or lk == "cost" or lk == "shop" or lk == "buy" or lk == "purchase" then
+                    hasShopNoise = true
                 end
                 local matchedThisKey = false
                 local mk, mc = classifyWeaponKey(lk, v, "none")
@@ -11528,11 +11545,11 @@ local Aimbot = (function()
                                     sigCount = sigCount + 1
                                 end
                             end
-                            if hasMod and hasWeapon and (sigCount >= 3 or (hasStrongGunKey and sigCount >= 2)) then return true end
+                            if hasMod and hasWeapon and (not hasShopNoise or hasStrongGunKey) and (sigCount >= 3 or (hasStrongGunKey and sigCount >= 2)) then return true end
                         end
                     end
                 end
-                if hasMod and hasWeapon and (sigCount >= 3 or (hasStrongGunKey and sigCount >= 2)) then return true end
+                if hasMod and hasWeapon and (not hasShopNoise or hasStrongGunKey) and (sigCount >= 3 or (hasStrongGunKey and sigCount >= 2)) then return true end
             end
         end
         return false
@@ -11565,7 +11582,7 @@ local Aimbot = (function()
     end
 
     local function scanRapidTable(entry, tbl, depth, visited, subMode, noGlobalMax)
-        if type(tbl) ~= "table" or depth > 5 or visited[tbl] then return end
+        if type(tbl) ~= "table" or depth > 7 or visited[tbl] then return end
         if not tryUnlockTable(tbl) then return end
         visited[tbl] = true
         if subMode == "recoil" and isSpringObj(tbl) then
@@ -11606,7 +11623,7 @@ local Aimbot = (function()
                             keyMap[k] = { orig = v, kind = kind, cat = cat }
                         end
                     end
-                elseif type(v) == "table" and depth < 5 then
+                elseif type(v) == "table" and depth < 7 then
                     if (lk:find("spring", 1, true) and (lk:find("recoil", 1, true) or lk:find("kick", 1, true)
                         or lk:find("punch", 1, true) or lk:find("shake", 1, true) or lk:find("cam", 1, true) or lk:find("gun", 1, true) or lk:find("view", 1, true)))
                         or ((subMode == "recoil" or subMode == "weapon") and isSpringObj(v) and (lk:find("recoil", 1, true) or lk:find("kick", 1, true) or lk:find("punch", 1, true) or lk:find("shake", 1, true) or subMode == "recoil")) then
@@ -11636,18 +11653,30 @@ local Aimbot = (function()
                     if not keyMap then keyMap = {} end
                     local zk = (vt == "Vector2" and "zero_v2") or (vt == "Vector3" and "zero_v3") or (vt == "CFrame" and "zero_cf") or "zero_nr"
                     if not keyMap[k] then keyMap[k] = { orig = v, kind = zk, cat = subMode } end
-                elseif type(v) == "table" and depth < 5 then
+                elseif type(v) == "table" and depth < 7 then
                     scanRapidTable(entry, v, depth + 1, visited, subMode, noGlobalMax)
                 end
-            elseif type(v) == "table" and depth < 4 and (subMode == "weapon" or subMode == "recoil" or subMode == "recoil_spring" or subMode == "spread" or subMode == "ammo") then
+            elseif type(v) == "table" and depth < 6 and (subMode == "weapon" or subMode == "recoil" or subMode == "recoil_spring" or subMode == "spread" or subMode == "ammo") then
                 scanRapidTable(entry, v, depth + 1, visited, subMode, noGlobalMax)
             end
         end
         if keyMap then entry.modules[tbl] = keyMap end
-        if depth < 5 then
+        if depth < 7 then
             local metaIdx = getTblMetaIndex(tbl)
-            if metaIdx and not visited[metaIdx] then
+            if type(metaIdx) == "table" and not visited[metaIdx] then
                 scanRapidTable(entry, metaIdx, depth + 1, visited, subMode, noGlobalMax)
+            elseif type(metaIdx) == "function" then
+                local api = getRapidApi()
+                if api.getupvalues then
+                    local okU, ups = pcall(api.getupvalues, metaIdx)
+                    if okU and type(ups) == "table" then
+                        for _, uv in pairs(ups) do
+                            if type(uv) == "table" and not visited[uv] then
+                                scanRapidTable(entry, uv, depth + 1, visited, subMode, noGlobalMax)
+                            end
+                        end
+                    end
+                end
             end
         end
     end
@@ -11984,8 +12013,25 @@ local function applyRapidEntry(tool, entry, mult, rapidOn, recoilOn, recoilKeep,
                     end
                     if diff then
                         local okW = pcall(setTblKeySafe, tbl, k, tgt)
-                        if (not okW) and tryUnlockTable(tbl) then
-                            okW = pcall(setTblKeySafe, tbl, k, tgt)
+                        if okW then
+                            local afterV = rawget(tbl, k)
+                            if afterV == nil then
+                                local okG, pv = pcall(getTblKeySafe, tbl, k)
+                                if okG then afterV = pv end
+                            end
+                            local stuck = (type(tgt) == "number")
+                                and (type(afterV) == "number" and abs(afterV - tgt) <= 0.001)
+                                or (afterV == tgt)
+                            if not stuck and tryUnlockTable(tbl) then
+                                pcall(rawset, tbl, k, tgt)
+                            end
+                        else
+                            if tryUnlockTable(tbl) then
+                                okW = pcall(setTblKeySafe, tbl, k, tgt)
+                            end
+                            if not okW then
+                                okW = pcall(rawset, tbl, k, tgt)
+                            end
                         end
                         if not okW then
                             entry.roFail[tbl] = true
@@ -12201,15 +12247,7 @@ end
     end
 
     local function isWeaponControllerName(sn)
-        if sn:find("chat", 1, true) or sn:find("bubble", 1, true) or sn:find("emote", 1, true)
-            or sn == "controlmodule" or sn == "cameramodule" or sn == "playerscriptsloader"
-            or sn == "rbxcharacter" or sn:find("admin", 1, true) or sn:find("shop", 1, true)
-            or sn:find("store", 1, true) or sn:find("badge", 1, true) or sn:find("music", 1, true)
-            or sn:find("sound", 1, true) or sn:find("leader", 1, true) or sn:find("quest", 1, true)
-            or sn:find("gui", 1, true) or sn == "ui" or sn:find("hud", 1, true) then
-            return false
-        end
-        return sn:find("gun", 1, true) or sn:find("weapon", 1, true) or sn:find("shoot", 1, true)
+        local isWepWord = sn:find("gun", 1, true) or sn:find("weapon", 1, true) or sn:find("shoot", 1, true)
             or sn:find("fire", 1, true) or sn:find("combat", 1, true) or sn:find("fps", 1, true)
             or sn:find("viewmodel", 1, true) or sn == "acs" or sn:find("acs_", 1, true)
             or sn:find("melee", 1, true) or sn:find("sword", 1, true) or sn:find("knife", 1, true)
@@ -12220,23 +12258,36 @@ end
             or sn:find("armory", 1, true) or sn:find("arsenal", 1, true) or sn:find("blaster", 1, true)
             or sn:find("bow", 1, true) or sn:find("carbon", 1, true) or sn:find("fegun", 1, true)
             or sn:find("loadout", 1, true) or sn:find("rivals", 1, true)
-            or sn:find("tool", 1, true) or sn:find("equip", 1, true) or sn:find("armory", 1, true)
+            or sn:find("tool", 1, true) or sn:find("equip", 1, true)
+        if isWepWord then return true end
+        if sn:find("chat", 1, true) or sn:find("bubble", 1, true) or sn:find("emote", 1, true)
+            or sn == "controlmodule" or sn == "cameramodule" or sn == "playerscriptsloader"
+            or sn == "rbxcharacter" or sn:find("admin", 1, true) or sn:find("shop", 1, true)
+            or sn:find("store", 1, true) or sn:find("badge", 1, true) or sn:find("music", 1, true)
+            or sn:find("sound", 1, true) or sn:find("leader", 1, true) or sn:find("quest", 1, true)
+            or sn:find("gui", 1, true) or sn == "ui" or sn:find("hud", 1, true) then
+            return false
+        end
+        return sn:find("client", 1, true) or sn:find("handler", 1, true) or sn:find("controller", 1, true)
+            or sn:find("framework", 1, true) or sn:find("inventory", 1, true) or sn:find("hotbar", 1, true)
+            or sn:find("item", 1, true) or sn:find("raycast", 1, true) or sn:find("fastcast", 1, true)
+            or sn:find("gear", 1, true) or sn:find("system", 1, true)
     end
 
     local function findSubByNameSet(tbl, nameSet, depth, seen)
-        if type(tbl) ~= "table" or depth > 2 or seen[tbl] then return nil end
+        if type(tbl) ~= "table" or depth > 3 or seen[tbl] then return nil end
         seen[tbl] = true
         for k, v in next, tbl do
             if type(k) == "string" and type(v) == "table" and matchesNameSet(nameSet, k) then
                 return v
             end
         end
-        if depth < 2 then
+        if depth < 3 then
             local checked = 0
             for _, v in next, tbl do
                 if type(v) == "table" and not seen[v] then
                     checked = checked + 1
-                    if checked > 64 then break end
+                    if checked > 192 then break end
                     local found = findSubByNameSet(v, nameSet, depth + 1, seen)
                     if found then return found end
                 end
@@ -12376,6 +12427,29 @@ end
                 return false
             end
 
+            local function scanTargetTable(tbl, onlyMatchedSub)
+                if type(tbl) ~= "table" then return end
+                local byTool = rawget(tbl, tool)
+                if type(byTool) == "table" then
+                    scanRapidTable(entry, byTool, 1, visitedTbl, "weapon", false)
+                    return
+                end
+                if rawget(tbl, "Tool") == tool or rawget(tbl, "Weapon") == tool or rawget(tbl, "Gun") == tool or rawget(tbl, "Item") == tool then
+                    scanRapidTable(entry, tbl, 1, visitedTbl, "weapon", false)
+                    return
+                end
+                if next(nameSet) ~= nil then
+                    local sub = findSubByNameSet(tbl, nameSet, 0, {})
+                    if type(sub) == "table" then
+                        scanRapidTable(entry, sub, 1, visitedTbl, "weapon", false)
+                        return
+                    end
+                end
+                if (not onlyMatchedSub) or hasWeaponSignature(tbl, nameSet) then
+                    scanRapidTable(entry, tbl, 1, visitedTbl, "weapon", onlyMatchedSub == true)
+                end
+            end
+
             if not skipLocalPass then
                 local rs = game:GetService("ReplicatedStorage")
                 if rs and not aborted() then
@@ -12396,14 +12470,18 @@ end
                             or dn:find("ballistic", 1, true) or dn:find("acs", 1, true) or dn:find("carbon", 1, true)
                             or dn:find("fegun", 1, true) or dn:find("weaponry", 1, true) or dn:find("ammo", 1, true)
                             or dn:find("tooldata", 1, true) or dn:find("toolstat", 1, true) or dn:find("itemstat", 1, true)
+                            or dn:find("itemdata", 1, true) or dn:find("config", 1, true) or dn:find("setting", 1, true)
+                            or dn:find("combat", 1, true) or dn:find("shoot", 1, true) or dn:find("gear", 1, true)
+                            or dn:find("stat", 1, true) or dn:find("item", 1, true) or dn:find("tool", 1, true)
                             or pn:find("weapon", 1, true) or pn:find("gun", 1, true) or pn:find("armory", 1, true)
                             or pn:find("firearm", 1, true) or pn:find("ballistic", 1, true) or pn:find("tools", 1, true)
+                            or pn:find("items", 1, true) or pn:find("configs", 1, true) or pn:find("combat", 1, true)
                         if matchesNameSet(nameSet, desc.Name) then
                             if desc:IsA("ModuleScript") and reqFn then
                                 toolScripts[desc] = true
                                 local okM, tbl = pcall(reqFn, desc)
                                 if okM and type(tbl) == "table" then
-                                    scanRapidTable(entry, tbl, 1, visitedTbl, "weapon", false)
+                                    scanTargetTable(tbl, false)
                                 end
                             elseif desc:IsA("Folder") or desc:IsA("Configuration") or desc:IsA("Model") or desc:IsA("Tool") then
                                 scanRapidContainer(entry, desc, visitedInst, visitedTbl, reqFn)
@@ -12412,13 +12490,7 @@ end
                             toolScripts[desc] = true
                             local okM, tbl = pcall(reqFn, desc)
                             if okM and type(tbl) == "table" then
-                                local seenSub = {}
-                                local sub = findSubByNameSet(tbl, nameSet, 0, seenSub)
-                                if type(sub) == "table" then
-                                    scanRapidTable(entry, sub, 1, visitedTbl, "weapon", false)
-                                elseif hasWeaponSignature(tbl, nameSet) then
-                                    scanRapidTable(entry, tbl, 1, visitedTbl, "weapon", true)
-                                end
+                                scanTargetTable(tbl, true)
                             end
                         end
                     end
@@ -12436,7 +12508,7 @@ end
                                 if api.getsenv then
                                     local okE, env = pcall(api.getsenv, desc)
                                     if okE and type(env) == "table" then
-                                        scanRapidTable(entry, env, 1, visitedTbl, "weapon", false)
+                                        scanTargetTable(env, filterByName)
                                     end
                                 end
                             end
@@ -12446,13 +12518,7 @@ end
                                 if reqFn then
                                     local okM, tbl = pcall(reqFn, desc)
                                     if okM and type(tbl) == "table" then
-                                        local seenSub = {}
-                                        local sub = findSubByNameSet(tbl, nameSet, 0, seenSub)
-                                        if type(sub) == "table" then
-                                            scanRapidTable(entry, sub, 1, visitedTbl, "weapon", false)
-                                        elseif (not filterByName) or hasWeaponSignature(tbl, nameSet) then
-                                            scanRapidTable(entry, tbl, 1, visitedTbl, "weapon", filterByName)
-                                        end
+                                        scanTargetTable(tbl, filterByName)
                                     end
                                 end
                             end
@@ -12497,7 +12563,7 @@ end
                             if okU and type(ups) == "table" then
                                 for _, uv in pairs(ups) do
                                     if type(uv) == "table" then
-                                        scanRapidTable(entry, uv, 1, visitedTbl, "weapon", false)
+                                        scanTargetTable(uv, false)
                                     elseif type(uv) == "function" and (not isLua or isLua(uv)) and depthUp < 3 then
                                         scanFnUps(uv, depthUp + 1)
                                     end
@@ -12525,7 +12591,7 @@ end
             end
 
             local needGcStill = false
-            if wantCats and not entry.gcDone then
+            if wantCats and ((not entry.gcDone) or (not entry.gcDone2 and skipLocalPass)) then
                 for _, isWanted in pairs(wantCats) do
                     if isWanted then
                         needGcStill = true
@@ -12574,7 +12640,11 @@ end
                         end
                     end
                 end
-                entry.gcDone = true
+                if entry.gcDone then
+                    entry.gcDone2 = true
+                else
+                    entry.gcDone = true
+                end
             end
 
             entry.deepDone = true
@@ -12619,7 +12689,7 @@ end
                     if bpTool:IsA("Tool") then
                         local bpEntry = rapidPatched[bpTool]
                         if not bpEntry then
-                            bpEntry = { values = {}, attrs = {}, modules = {}, cats = {}, roFail = {}, ammoMaxTbl = {}, ammoMaxVal = nil, ammoCurMax = nil, hasAmmo = false, lastAmmoRetry = now, nativeAuto = false, deepDone = false, gcDone = false, camScanned = false, deepRunning = false, deepTries = 0, lastDeepAt = 0, vmSig = nil }
+                            bpEntry = { values = {}, attrs = {}, modules = {}, cats = {}, roFail = {}, ammoMaxTbl = {}, ammoMaxVal = nil, ammoCurMax = nil, hasAmmo = false, lastAmmoRetry = now, nativeAuto = false, deepDone = false, gcDone = false, gcDone2 = false, camScanned = false, deepRunning = false, deepTries = 0, lastDeepAt = 0, vmSig = nil }
                             scanRapidContainer(bpEntry, bpTool, {}, {}, reqFnBp)
                             rapidPatched[bpTool] = bpEntry
                             applyRapidEntry(bpTool, bpEntry, mult, rapidOn, recoilOn, recoilKeep, spreadOn, spreadKeep, infAmmoOn, noReloadOn, fastReloadOn, reloadMult, instantReload, noEquipOn, rangeOn, rangeMult, bspeedOn, bspeedMult, bdropOn)
@@ -12691,7 +12761,16 @@ end
             bspeed = bspeedOn or false,
             bdrop = bdropOn or false,
         }
-        local needGc = (entry ~= nil) and deepOn and (not entry.gcDone)
+        local needGc = (entry ~= nil) and deepOn and (
+            (not entry.gcDone)
+            or ((not entry.gcDone2) and (now - (rapidPerf.equipAt or 0)) >= 1.25 and (
+                (wantCats.rapid and not entry.cats.rapid)
+                or (wantCats.recoil and not entry.cats.recoil)
+                or (wantCats.spread and not entry.cats.spread)
+                or (wantCats.ammo and not entry.cats.ammo)
+                or (wantCats.noreload and not entry.cats.noreload)
+            ))
+        )
         local retryContainers = (entry ~= nil and (not entry.deepRunning) and infAmmoOn and (not entry.hasAmmo) and (now - (entry.lastAmmoRetry or 0)) >= 3.0)
         local emptyDeepRetry = (entry ~= nil and (not entry.deepRunning) and deepOn and entry.deepDone and (entry.deepTries or 1) < 2
             and next(entry.values) == nil and next(entry.attrs) == nil and next(entry.modules) == nil
@@ -12699,10 +12778,10 @@ end
         if not entry or retryContainers or emptyDeepRetry or ((deepOn and (not entry.deepDone or needGc)) and not entry.deepRunning and (now - rapidLastGcAt) >= 0.65) then
             local isNew = (entry == nil)
             if isNew then
-                entry = { values = {}, attrs = {}, modules = {}, cats = {}, roFail = {}, ammoMaxTbl = {}, ammoMaxVal = nil, ammoCurMax = nil, hasAmmo = false, lastAmmoRetry = now, nativeAuto = false, deepDone = false, gcDone = false, camScanned = false, deepRunning = false, deepTries = 0, lastDeepAt = 0, vmSig = vmSig }
+                entry = { values = {}, attrs = {}, modules = {}, cats = {}, roFail = {}, ammoMaxTbl = {}, ammoMaxVal = nil, ammoCurMax = nil, hasAmmo = false, lastAmmoRetry = now, nativeAuto = false, deepDone = false, gcDone = false, gcDone2 = false, camScanned = false, deepRunning = false, deepTries = 0, lastDeepAt = 0, vmSig = vmSig }
             else
                 if retryContainers then entry.lastAmmoRetry = now end
-                if emptyDeepRetry then entry.deepDone = false; entry.gcDone = false end
+                if emptyDeepRetry then entry.deepDone = false; entry.gcDone = false; entry.gcDone2 = false end
                 entry.vmSig = vmSig
             end
             local reqFn = getRequireFn()
