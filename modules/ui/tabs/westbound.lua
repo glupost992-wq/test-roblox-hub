@@ -44,6 +44,41 @@ do
             if not v then Westbound.reset() end
         end)
 
+    CUR_GROUP = "Динамит (BIG Dynamite)"
+    local wbd = Tabs.Westbound:AddLeftGroupbox("Динамит (BIG Dynamite)")
+    addToggle(wbd, "WbDynMagnet", "Магнит динамита к врагу (Homing Bomb)", { "Westbound", "DynMagnet" },
+        "Удерживает брошенный тобой DynamitePart прямо на теле выбранного врага вплоть до взрыва (работает даже по бегущим и на лошадях).")
+    withDep(wbd, "WbDynMagnet", true, function(d)
+        addDropdown(d, "WbDynTargetMode", "Приоритет цели динамита", { "Westbound", "DynTargetMode" },
+            { "Прицел (FOV)", "Ближайший (3D)", "Цель Aimbot/PvP" },
+            "Кого преследует брошенный динамит: ближайшего к прицелу, ближайшего по дистанции или захваченную цель Аимбота/PvP.")
+        addSlider(d, "WbDynMaxDist", "Дальность наведения (стады)", { "Westbound", "DynMaxDist" }, 50, 1500, 0,
+            "Максимальная дистанция захвата врага для наведения динамита.")
+        addToggle(d, "WbDynTeamCheck", "Не наводить на своих / Whitelist", { "Westbound", "DynTeamCheck" },
+            "Игнорирует союзников по команде и игроков из списка друзей Whitelist.")
+    end)
+    addToggle(wbd, "WbDynCursorThrow", "Дальний бросок в прицел (Без лимита 45м)", { "Westbound", "DynCursorThrow" },
+        "Отправляет брошенный динамит точно в точку под прицелом (до 1200 стадов), убирая стандартное ограничение в 45 стадов.")
+    addToggle(wbd, "WbDynFastThrow", "Быстрый поджиг и бросок в руках", { "Westbound", "DynFastThrow" },
+        "Ускоряет анимации доставания, поджигания и броска BIG Dynamite в 5 раз.")
+    addToggle(wbd, "WbDynESP", "Подсветка динамита (Свой / Чужой)", { "Westbound", "DynESP" },
+        "Подсвечивает сквозь стены все летящие шашки в мире: зелёным — твой динамит, красным — чужой.")
+    wbd:AddLabel("Быстрый бросок динамита"):AddKeyPicker("KeyWbDynThrow", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Быстрый бросок динамита",
+    })
+    regSearch("Быстрый бросок динамита (KeyWbDynThrow)", "Мгновенно достаёт, поджигает и бросает динамит на врага или в прицел по кнопке")
+    addSlider(wbd, "WbDynBurstCount", "Залп за нажатие (шашек)", { "Westbound", "DynBurstCount" }, 1, 5, 0,
+        "Сколько шашек BIG Dynamite отправить за одно нажатие быстрого броска (при наличии в инвентаре).")
+    addToggle(wbd, "WbDynRestoreWeapon", "Возвращать оружие после броска", { "Westbound", "DynRestoreWeapon" },
+        "После быстрого броска автоматически возвращает предыдущий ствол обратно в руки.")
+    wbd:AddButton({
+        Text = "Кинуть динамит сейчас (Quick Bomb)",
+        Tooltip = "Мгновенно поджигает и запускает BIG Dynamite на цель магнита или в точку прицела.",
+        Func = function()
+            Westbound.throwDynamiteQuick()
+        end,
+    })
+
     CUR_GROUP = "Точность и Отдача"
     local wbr = Tabs.Westbound:AddRightGroupbox("Точность и Отдача")
     addToggle(wbr, "WbNoRecoil", "Убрать отдачу камеры (No Recoil)", { "Westbound", "NoRecoil" },
@@ -87,7 +122,7 @@ do
     local wbm = Tabs.Westbound:AddRightGroupbox("Управление Westbound")
     wbm:AddButton({
         Text = "Пресет: Westbound PvP (Оптимальный)",
-        Tooltip = "Включает Rapid x3, Full Auto, снятие лимита FanFire, мгновенную перезарядку, 100% No Recoil / No Spread, No Equip Delay и No ForceZoom.",
+        Tooltip = "Включает Rapid x3, Full Auto, снятие лимита FanFire, мгновенную перезарядку, 100% No Recoil / No Spread, No Equip Delay, No ForceZoom и Магнит/Подсветку динамита.",
         Func = function()
             local W = cfg().Westbound
             W.RapidFire = true
@@ -103,6 +138,10 @@ do
             W.NoEquipDelay = true
             W.NoForceZoom = true
             W.NoScopeOverlay = true
+            W.DynMagnet = true
+            W.DynCursorThrow = true
+            W.DynFastThrow = true
+            W.DynESP = true
             syncUI()
             Library:Notify({ Title = "Westbound", Description = "Оптимальный PvP-пресет Westbound включён", Time = 2.5 })
         end,
@@ -120,7 +159,7 @@ do
     })
     wbm:AddButton({
         Text = "Сбросить все моды Westbound",
-        Tooltip = "Выключает все переключатели Westbound и откатывает GunStats и контроллеры оружия к оригинальным значениям.",
+        Tooltip = "Выключает все переключатели Westbound (оружие и динамит) и откатывает значения к оригиналу.",
         Func = function()
             local W = cfg().Westbound
             W.RapidFire = false
@@ -134,6 +173,10 @@ do
             W.NoEquipDelay = false
             W.NoForceZoom = false
             W.NoScopeOverlay = false
+            W.DynMagnet = false
+            W.DynCursorThrow = false
+            W.DynFastThrow = false
+            W.DynESP = false
             Westbound.reset()
             syncUI()
             if wbStatusLbl and wbStatusLbl.SetText then
@@ -143,15 +186,18 @@ do
         end,
     })
 
-    if wbStatusLbl and wbStatusLbl.SetText then
-        pcall(function() wbStatusLbl:SetText(Westbound.getStatusText()) end)
+    local function refreshWbStatus()
+        if not (wbStatusLbl and wbStatusLbl.SetText) then return end
+        local okSt, stTxt = pcall(Westbound.getStatusText)
+        pcall(function()
+            wbStatusLbl:SetText(okSt and stTxt or ("Статус: ошибка проверки (" .. tostring(stTxt) .. ")"))
+        end)
     end
+    refreshWbStatus()
     task.spawn(function()
         while not isUnloaded do
             if Window and Window._visible and Tabs.Westbound and Tabs.Westbound.page and Tabs.Westbound.page.Visible then
-                if wbStatusLbl and wbStatusLbl.SetText then
-                    pcall(function() wbStatusLbl:SetText(Westbound.getStatusText()) end)
-                end
+                refreshWbStatus()
             end
             task.wait(0.6)
         end

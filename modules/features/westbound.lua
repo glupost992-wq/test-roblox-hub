@@ -22,6 +22,14 @@ local Westbound = (function()
     local patchedObjKey = setmetatable({}, { __mode = "k" })
     local scopedGuis = setmetatable({}, { __mode = "k" })
 
+    local wsDynConn = nil
+    local wsDynRemConn = nil
+    local trackedDynamites = {}
+    local myThrownDynamites = setmetatable({}, { __mode = "k" })
+    local dynHighlights = {}
+    local dynQuickBusy = false
+    local dynLastAnimAt = 0
+
     local scanRunning = false
     local lastGcScanAt = -10
     local scanGen = 0
@@ -40,6 +48,9 @@ local Westbound = (function()
             setreadonly = setreadonly or (g and g.setreadonly),
             makewriteable = make_writeable or (g and g.make_writeable),
             getrenv = getrenv or (g and g.getrenv),
+            getconnections = getconnections or (g and g.getconnections),
+            getupvalues = getupvalues or (debug and debug.getupvalues) or (g and g.getupvalues),
+            setupvalue = setupvalue or (debug and debug.setupvalue) or (g and g.setupvalue),
         }
         return apiCache
     end
@@ -100,7 +111,7 @@ local Westbound = (function()
         return false
     end
 
-    local function hasAnyModEnabled(W)
+    local function hasAnyGunModEnabled(W)
         if type(W) ~= "table" then return false end
         return W.RapidFire == true
             or W.FullAuto == true
@@ -115,13 +126,467 @@ local Westbound = (function()
             or W.NoScopeOverlay == true
     end
 
+    local function hasAnyDynModEnabled(W)
+        if type(W) ~= "table" then return false end
+        return W.DynMagnet == true
+            or W.DynCursorThrow == true
+            or W.DynFastThrow == true
+            or W.DynESP == true
+    end
+
     local function isModActive()
         if not isSupported() then return false end
-        return hasAnyModEnabled(cfg().Westbound)
+        return hasAnyGunModEnabled(cfg().Westbound)
+    end
+
+    local function isDynActive()
+        if not isSupported() then return false end
+        return hasAnyDynModEnabled(cfg().Westbound)
     end
 
     local function isWestboundGunTool(inst)
         return typeof(inst) == "Instance" and inst:IsA("Tool") and inst:FindFirstChild("FullyLoaded") ~= nil
+    end
+
+    local function isDynamiteTool(inst)
+        if typeof(inst) ~= "Instance" or not inst:IsA("Tool") then return false end
+        if not string.find(string.lower(inst.Name), "dynamite", 1, true) then return false end
+        local fn = inst:FindFirstChild("Func")
+        return fn ~= nil and fn:IsA("RemoteFunction")
+    end
+
+    local function findDynamiteTool(char)
+        if char then
+            for _, ch in ipairs(char:GetChildren()) do
+                if isDynamiteTool(ch) then return ch end
+            end
+        end
+        local bp = LP and LP:FindFirstChildOfClass("Backpack")
+        if bp then
+            for _, ch in ipairs(bp:GetChildren()) do
+                if isDynamiteTool(ch) then return ch end
+            end
+        end
+        return nil
+    end
+
+    local function getDynamiteStock()
+        local cons = LP and LP:FindFirstChild("Consumables")
+        if not cons then return nil end
+        local val = cons:FindFirstChild("BIG Dynamite") or cons:FindFirstChild("Dynamite")
+        if val and val:IsA("ValueBase") and type(val.Value) == "number" then
+            return val.Value
+        end
+        return nil
+    end
+
+    local function isMyDynamitePart(part, hrp)
+        if typeof(part) ~= "Instance" or part.Name ~= "DynamitePart" or not part:IsA("BasePart") then
+            return false
+        end
+        if myThrownDynamites[part] then return true end
+        local rootAtt = hrp and hrp:FindFirstChild("RootRigAttachment")
+        if rootAtt then
+            for _, ch in ipairs(part:GetChildren()) do
+                if ch:IsA("RopeConstraint") and ch.Attachment1 == rootAtt then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function setDynHighlight(part, isMine, enabled)
+        local hl = dynHighlights[part]
+        if not enabled or not (typeof(part) == "Instance" and part.Parent) then
+            if hl then
+                safeDestroy(hl)
+                dynHighlights[part] = nil
+            end
+            return
+        end
+        if not (hl and hl.Parent == part) then
+            if hl then safeDestroy(hl) end
+            hl = Instance.new("Highlight")
+            hl.Name = "_GlupostDynHL"
+            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hl.FillTransparency = 0.45
+            hl.OutlineTransparency = 0
+            hl.Adornee = part
+            hl.Parent = part
+            dynHighlights[part] = hl
+        end
+        if isMine then
+            hl.FillColor = rgb(75, 240, 175)
+            hl.OutlineColor = rgb(195, 255, 230)
+        else
+            hl.FillColor = rgb(255, 65, 85)
+            hl.OutlineColor = rgb(255, 215, 110)
+        end
+    end
+
+    local function clearDynHighlights()
+        for part, hl in pairs(dynHighlights) do
+            safeDestroy(hl)
+            dynHighlights[part] = nil
+        end
+    end
+
+    local function registerWorkspaceDynamite(part, W, char)
+        if typeof(part) ~= "Instance" or part.Name ~= "DynamitePart" or not part:IsA("BasePart") then return end
+        local hrp = getRootPart(char)
+        local mine = isMyDynamitePart(part, hrp)
+        if mine and not trackedDynamites[part] then
+            trackedDynamites[part] = { spawnedAt = clock(), cursorPos = nil }
+        end
+        if W and W.DynESP then
+            setDynHighlight(part, mine, true)
+        end
+    end
+
+    local function ensureWorkspaceDynListeners(W, char)
+        if wsDynConn then return end
+        wsDynConn = workspace.ChildAdded:Connect(function(ch)
+            if isUnloaded or not hasAnyDynModEnabled(cfg().Westbound) then return end
+            if ch.Name == "DynamitePart" then
+                local lpChar = LP and (getChar(LP) or LP.Character)
+                registerWorkspaceDynamite(ch, cfg().Westbound, lpChar)
+            end
+        end)
+        wsDynRemConn = workspace.ChildRemoved:Connect(function(ch)
+            trackedDynamites[ch] = nil
+            if dynHighlights[ch] then
+                safeDestroy(dynHighlights[ch])
+                dynHighlights[ch] = nil
+            end
+        end)
+        for _, ch in ipairs(workspace:GetChildren()) do
+            if ch.Name == "DynamitePart" then
+                registerWorkspaceDynamite(ch, W, char)
+            end
+        end
+    end
+
+    local function disconnectWorkspaceDynListeners()
+        if wsDynConn then safeDestroy(wsDynConn); wsDynConn = nil end
+        if wsDynRemConn then safeDestroy(wsDynRemConn); wsDynRemConn = nil end
+        table.clear(trackedDynamites)
+        clearDynHighlights()
+    end
+
+    local function findDynamiteTarget(cam, myChar, W)
+        local myRoot = getRootPart(myChar)
+        local myPos = myRoot and partPos(myRoot) or (cam and cam.CFrame.Position) or v3()
+        local maxDist = clamp(W.DynMaxDist or 800, 40, 2000)
+        local mode = W.DynTargetMode or "Прицел (FOV)"
+        local teamCheck = (W.DynTeamCheck ~= false)
+
+        if mode == "Цель Aimbot/PvP" then
+            local cand = (Combat and Combat.getTarget and Combat.getTarget()) or (Aimbot and Aimbot.getTarget and Aimbot.getTarget())
+            if cand and cand ~= LP then
+                local ch = getChar(cand) or cand.Character
+                if ch and ch.Parent then
+                    local hum = ch:FindFirstChildOfClass("Humanoid")
+                    local _, _, alive = Module.getHealth(ch, hum)
+                    if alive and not (teamCheck and ((Module.isEntryTeammate and Module.isEntryTeammate(cand, ch)) or (Module.isWhitelisted and Module.isWhitelisted(cand, ch)))) then
+                        local part = ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or getRootPart(ch) or Module.findHead(ch)
+                        if isPartValid(part) and (partPos(part) - myPos).Magnitude <= maxDist then
+                            return part
+                        end
+                    end
+                end
+            end
+        end
+
+        local vp = cam and cam.ViewportSize or v2(1280, 720)
+        local centerX, centerY = vp.X * 0.5, vp.Y * 0.5
+        if UIS.MouseBehavior == Enum.MouseBehavior.Default then
+            local ml = UIS:GetMouseLocation()
+            centerX, centerY = ml.X, ml.Y
+        end
+
+        local bestPart = nil
+        local bestScore = math.huge
+        local use3D = (mode == "Ближайший (3D)")
+
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP then
+                local ch = getChar(plr) or plr.Character
+                if ch and ch.Parent then
+                    local hum = ch:FindFirstChildOfClass("Humanoid")
+                    local _, _, alive = Module.getHealth(ch, hum)
+                    if alive and not (teamCheck and ((Module.isEntryTeammate and Module.isEntryTeammate(plr, ch)) or (Module.isWhitelisted and Module.isWhitelisted(plr, ch)))) then
+                        local part = ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or getRootPart(ch) or Module.findHead(ch)
+                        if isPartValid(part) then
+                            local pos = partPos(part)
+                            local dist = (pos - myPos).Magnitude
+                            if dist <= maxDist then
+                                if use3D or not cam then
+                                    if dist < bestScore then
+                                        bestScore = dist
+                                        bestPart = part
+                                    end
+                                else
+                                    local sp, onScr = cam:WorldToViewportPoint(pos)
+                                    local fovDist = onScr and sqrt((sp.X - centerX)^2 + (sp.Y - centerY)^2) or (10000 + dist)
+                                    if fovDist < bestScore then
+                                        bestScore = fovDist
+                                        bestPart = part
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return bestPart
+    end
+
+    local function getCursorHitPos(cam, myChar, ignorePart)
+        if not cam then return nil end
+        local rx, ry
+        if UIS.MouseBehavior == Enum.MouseBehavior.Default then
+            local ml = UIS:GetMouseLocation()
+            rx, ry = ml.X, ml.Y
+        else
+            local vp = cam.ViewportSize
+            rx, ry = vp.X * 0.5, vp.Y * 0.5
+        end
+        local ray = cam:ViewportPointToRay(rx, ry)
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        rp.IgnoreWater = true
+        local excl = {}
+        if myChar then excl[#excl + 1] = myChar end
+        if ignorePart then excl[#excl + 1] = ignorePart end
+        rp.FilterDescendantsInstances = excl
+        local res = workspace:Raycast(ray.Origin, ray.Direction * 1200, rp)
+        if res then
+            return res.Position + res.Normal * 0.45
+        end
+        return ray.Origin + ray.Direction * 250
+    end
+
+    local function clearNativeDynRef(dynTool, targetPart)
+        local api = getApi()
+        if not (api.getconnections and api.getupvalues and api.setupvalue) then return false end
+        local cleared = false
+        pcall(function()
+            for _, conn in ipairs(api.getconnections(dynTool.Unequipped)) do
+                local fn = conn.Function
+                if type(fn) == "function" then
+                    local okU, ups = pcall(api.getupvalues, fn)
+                    if okU and type(ups) == "table" then
+                        for idx, val in pairs(ups) do
+                            if val == targetPart then
+                                pcall(api.setupvalue, fn, idx, nil)
+                                cleared = true
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+        return cleared
+    end
+
+    local function boostDynamiteAnims(char)
+        local now = clock()
+        if (now - dynLastAnimAt) < 0.08 then return end
+        dynLastAnimAt = now
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        local animObj = hum:FindFirstChildOfClass("Animator") or hum
+        local okT, tracks = pcall(function() return animObj:GetPlayingAnimationTracks() end)
+        if not (okT and type(tracks) == "table") then return end
+        for i = 1, #tracks do
+            local tr = tracks[i]
+            local anim = tr and tr.Animation
+            if anim then
+                local ln = string.lower(anim.Name or "")
+                if ln:find("light", 1, true) or ln:find("throw", 1, true) or ln:find("equip", 1, true) then
+                    if tr.Speed < 4.5 then
+                        pcall(function() tr:AdjustSpeed(5.0) end)
+                    end
+                end
+            end
+        end
+    end
+
+    local function stepDynamiteSystem(W, char, cam)
+        if not hasAnyDynModEnabled(W) then
+            if wsDynConn then disconnectWorkspaceDynListeners() end
+            return
+        end
+        ensureWorkspaceDynListeners(W, char)
+
+        local eqTool = char and char:FindFirstChildOfClass("Tool") or nil
+        if W.DynFastThrow and eqTool and isDynamiteTool(eqTool) then
+            boostDynamiteAnims(char)
+        end
+
+        if W.DynESP then
+            local hrp = getRootPart(char)
+            for _, ch in ipairs(workspace:GetChildren()) do
+                if ch.Name == "DynamitePart" and ch:IsA("BasePart") then
+                    if not dynHighlights[ch] then
+                        setDynHighlight(ch, isMyDynamitePart(ch, hrp), true)
+                    end
+                end
+            end
+        elseif next(dynHighlights) ~= nil then
+            clearDynHighlights()
+        end
+
+        if not (W.DynMagnet or W.DynCursorThrow) then return end
+
+        local targetPart = W.DynMagnet and findDynamiteTarget(cam, char, W) or nil
+        local tgtPos, tgtVel
+        if targetPart then
+            local rawVel = v3(0, 0, 0)
+            pcall(function() rawVel = targetPart.AssemblyLinearVelocity end)
+            tgtVel = rawVel
+            tgtPos = partPos(targetPart) + v3(0, 0.25, 0) + rawVel * 0.04
+        end
+
+        for part, info in pairs(trackedDynamites) do
+            if typeof(part) ~= "Instance" or not part.Parent or part.Parent ~= workspace then
+                trackedDynamites[part] = nil
+            else
+                if tgtPos then
+                    pcall(function()
+                        part.CanCollide = false
+                        part.CFrame = cfNew(tgtPos)
+                        part.AssemblyLinearVelocity = tgtVel
+                        part.AssemblyAngularVelocity = v3(0, 0, 0)
+                    end)
+                elseif W.DynCursorThrow then
+                    if not info.cursorPos then
+                        info.cursorPos = getCursorHitPos(cam, char, part)
+                        if info.cursorPos then
+                            pcall(function()
+                                part.CFrame = cfNew(info.cursorPos + v3(0, 0.2, 0))
+                                part.AssemblyLinearVelocity = v3(0, -1, 0)
+                                part.AssemblyAngularVelocity = v3(0, 0, 0)
+                            end)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function throwDynamiteQuick()
+        if not isSupported() then
+            pcall(function() Library:Notify({ Title = "Westbound", Description = "Сервер не является Westbound", Time = 2 }) end)
+            return false
+        end
+        if dynQuickBusy then return false end
+        local char = LP and (getChar(LP) or LP.Character) or nil
+        local hum = char and char:FindFirstChildOfClass("Humanoid") or nil
+        local hrp = getRootPart(char)
+        if not (char and hum and hrp) or hum.Health <= 0 then return false end
+
+        local dynTool = findDynamiteTool(char)
+        if not dynTool then
+            pcall(function() Library:Notify({ Title = "Динамит", Description = "BIG Dynamite не найден в рюкзаке или руках", Time = 2 }) end)
+            return false
+        end
+        local stock = getDynamiteStock()
+        if stock ~= nil and stock <= 0 then
+            pcall(function() Library:Notify({ Title = "Динамит", Description = "Динамит закончился (0 шт.)", Time = 2 }) end)
+            return false
+        end
+
+        dynQuickBusy = true
+        task.spawn(function()
+            local W = cfg().Westbound
+            local cam = workspace.CurrentCamera
+            local prevTool = nil
+            local hadEquip = (dynTool.Parent == char)
+            if not hadEquip then
+                prevTool = char:FindFirstChildOfClass("Tool")
+                pcall(function() hum:EquipTool(dynTool) end)
+                local t0 = clock()
+                while dynTool.Parent ~= char and (clock() - t0) < 0.45 do
+                    task.wait()
+                end
+                task.wait(0.24)
+            end
+
+            if dynTool.Parent == char then
+                ensureWorkspaceDynListeners(W, char)
+                local func = dynTool:FindFirstChild("Func")
+                local burst = clamp(math.floor((W.DynBurstCount or 1) + 0.5), 1, 5)
+                local curStock = getDynamiteStock()
+                if curStock ~= nil then
+                    burst = min(burst, curStock)
+                end
+
+                local clearedAll = true
+                for i = 1, burst do
+                    if dynTool.Parent ~= char then break end
+                    local part = (i == 1) and char:FindFirstChild("DynamitePart") or nil
+                    if not part then
+                        pcall(function() func:InvokeServer("CreateDynamite") end)
+                        local w0 = clock()
+                        while (clock() - w0) < 0.45 do
+                            part = char:FindFirstChild("DynamitePart")
+                            if part then break end
+                            task.wait()
+                        end
+                    end
+
+                    if part and part:IsA("BasePart") then
+                        myThrownDynamites[part] = true
+                        trackedDynamites[part] = { spawnedAt = clock(), cursorPos = nil }
+                        pcall(function() func:InvokeServer("Light") end)
+
+                        local tgt = (W.DynMagnet ~= false) and findDynamiteTarget(cam, char, W) or nil
+                        local dropPos = nil
+                        if tgt then
+                            local tv = v3(0, 0, 0)
+                            pcall(function() tv = tgt.AssemblyLinearVelocity end)
+                            dropPos = partPos(tgt) + v3(0, 0.25, 0) + tv * 0.04
+                        else
+                            dropPos = getCursorHitPos(cam, char, part)
+                            if dropPos then trackedDynamites[part].cursorPos = dropPos end
+                        end
+
+                        pcall(function()
+                            local weld = part:FindFirstChild("DynamiteWeld")
+                            if weld then weld.Enabled = false end
+                            part.CanCollide = false
+                            part.Parent = workspace
+                            if dropPos then
+                                part.CFrame = cfNew(dropPos)
+                                part.AssemblyLinearVelocity = v3(0, 0, 0)
+                                part.AssemblyAngularVelocity = v3(0, 0, 0)
+                            end
+                        end)
+                        pcall(function() func:InvokeServer("Throw") end)
+                        if not clearNativeDynRef(dynTool, part) then
+                            clearedAll = false
+                        end
+                    end
+                    if i < burst then task.wait(0.06) end
+                end
+
+                if W.DynRestoreWeapon ~= false and prevTool and prevTool.Parent == LP:FindFirstChildOfClass("Backpack") then
+                    if not clearedAll then
+                        task.wait(2.25)
+                    else
+                        task.wait(0.05)
+                    end
+                    if hum and hum.Health > 0 and prevTool.Parent then
+                        pcall(function() hum:EquipTool(prevTool) end)
+                    end
+                end
+            end
+            dynQuickBusy = false
+        end)
+        return true
     end
 
     local function snapshotStats(gs)
@@ -357,7 +822,7 @@ local Westbound = (function()
         end)
     end
 
-    local function restoreAll()
+    local function restoreGunsOnly()
         scanGen += 1
         scanRunning = false
         for gs, snap in pairs(origStats) do
@@ -394,6 +859,12 @@ local Westbound = (function()
         table.clear(scopedGuis)
         table.clear(patchedStatKey)
         lastStateKey = nil
+    end
+
+    local function restoreAll()
+        restoreGunsOnly()
+        disconnectWorkspaceDynListeners()
+        dynQuickBusy = false
     end
 
     local function patchAllKnown(W, stateKey)
@@ -468,14 +939,18 @@ local Westbound = (function()
     local function update(dt)
         local W = cfg().Westbound
         if not isSupported() then return end
-        if not hasAnyModEnabled(W) then
+
+        local char = (LP and (getChar(LP) or LP.Character)) or nil
+        local cam = workspace.CurrentCamera
+        stepDynamiteSystem(W, char, cam)
+
+        if not hasAnyGunModEnabled(W) then
             if lastStateKey ~= nil then
-                restoreAll()
+                restoreGunsOnly()
             end
             return
         end
 
-        local char = (LP and (getChar(LP) or LP.Character)) or nil
         local stateKey = buildStateKey(W)
         local now = clock()
 
@@ -485,14 +960,16 @@ local Westbound = (function()
             patchAllKnown(W, stateKey)
         end
 
-        if (not scanRunning) and (now - lastGcScanAt) >= 2.5 then
+        local eqTool = char and char:FindFirstChildOfClass("Tool") or nil
+        local eqUnmapped = (eqTool ~= nil and isWestboundGunTool(eqTool) and gunObjs[eqTool] == nil)
+        local gcCooldown = eqUnmapped and 1.5 or 5.0
+        if (not scanRunning) and (now - lastGcScanAt) >= gcCooldown then
             local _, unmapped = collectNeededTools(char)
             if unmapped > 0 then
                 startAsyncGcScan(char)
             end
         end
 
-        local eqTool = char and char:FindFirstChildOfClass("Tool") or nil
         if eqTool and isWestboundGunTool(eqTool) then
             local obj = gunObjs[eqTool]
             if obj then
@@ -514,7 +991,7 @@ local Westbound = (function()
         lastGcScanAt = -10
         local char = (LP and (getChar(LP) or LP.Character)) or nil
         startAsyncGcScan(char)
-        if hasAnyModEnabled(cfg().Westbound) then
+        if hasAnyGunModEnabled(cfg().Westbound) then
             patchAllKnown(cfg().Westbound, buildStateKey(cfg().Westbound))
         end
         local cnt = 0
@@ -530,6 +1007,8 @@ local Westbound = (function()
         for tl, obj in pairs(gunObjs) do
             if typeof(tl) == "Instance" and tl.Parent and obj then hooked += 1 end
         end
+        local dynStock = getDynamiteStock()
+        local dynStr = dynStock ~= nil and (" | Динамит: " .. tostring(dynStock) .. " шт.") or ""
         local char = (LP and (getChar(LP) or LP.Character)) or nil
         local eq = char and char:FindFirstChildOfClass("Tool") or nil
         if eq and isWestboundGunTool(eq) then
@@ -540,20 +1019,23 @@ local Westbound = (function()
                 local rs = rawget(gs, "ReloadSpeed")
                 local sh = rawget(obj, "Shots")
                 local mx = rawget(gs, "MaxShots")
-                return string.format("Игра: Westbound | Ствол: %s | Патроны: %s/%s | Задержка: %.2fs | Перезарядка: %.2fs | Найдено стволов: %d",
+                return string.format("Игра: Westbound | Ствол: %s | Патроны: %s/%s | Задержка: %.2fs | Перезарядка: %.2fs | Стволов: %d%s",
                     eq.Name, tostring(sh or "?"), tostring(mx or "?"),
                     type(pt) == "number" and pt or 0,
                     type(rs) == "number" and rs or 0,
-                    hooked)
+                    hooked, dynStr)
             end
-            return string.format("Игра: Westbound | Ствол: %s (идёт привязка...) | Найдено стволов: %d", eq.Name, hooked)
+            local bindHint = hasAnyGunModEnabled(cfg().Westbound) and "привязка..." or "включите любой мод оружия"
+            return string.format("Игра: Westbound | Ствол: %s (%s) | Стволов: %d%s", eq.Name, bindHint, hooked, dynStr)
         end
-        return string.format("Игра: Westbound обнаружен | Возьмите оружие в руки или используйте моды | Привязано стволов: %d", hooked)
+        return string.format("Игра: Westbound обнаружен | Стволов привязано: %d%s", hooked, dynStr)
     end
 
     return {
         isSupported = isSupported,
         isModActive = isModActive,
+        isDynActive = isDynActive,
+        throwDynamiteQuick = throwDynamiteQuick,
         update = update,
         rescan = rescan,
         reset = restoreAll,
