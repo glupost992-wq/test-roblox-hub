@@ -35,8 +35,39 @@ local Westbound = (function()
     local scanGen = 0
     local lastStateKey = nil
     local lastFullScanAt = 0
+    local useAmmoEventCache = nil
+    local useAmmoTriedAt = -10
+    local infClipState = setmetatable({}, { __mode = "k" })
+    local lastDebClearAt = setmetatable({}, { __mode = "k" })
 
     local function noopShake() end
+
+    local function getUseAmmoEvent()
+        if useAmmoEventCache and useAmmoEventCache.Parent then return useAmmoEventCache end
+        local now = clock()
+        if (now - useAmmoTriedAt) < 2.0 then return nil end
+        useAmmoTriedAt = now
+        local gsFolder = getGS()
+        if rsCache then
+            local ev = rsCache:FindFirstChild("useAmmoEvent", true)
+            if ev and ev:IsA("RemoteEvent") then
+                useAmmoEventCache = ev
+                return ev
+            end
+        end
+        local glm = gsFolder and gsFolder:FindFirstChild("GunLocalModule")
+        local gvMod = glm and glm:FindFirstChild("GunVariables")
+        local reqFn = getReqFn()
+        if gvMod and gvMod:IsA("ModuleScript") and reqFn then
+            local ok, gv = pcall(reqFn, gvMod)
+            local ev = ok and type(gv) == "table" and type(gv.Events) == "table" and gv.Events.useAmmoEvent
+            if typeof(ev) == "Instance" and ev:IsA("RemoteEvent") then
+                useAmmoEventCache = ev
+                return ev
+            end
+        end
+        return nil
+    end
 
     local function getApi()
         if apiCache then return apiCache end
@@ -694,7 +725,7 @@ local Westbound = (function()
         end
 
         if snap.MaxShots ~= NIL and type(snap.MaxShots) == "number" then
-            rawset(gs, "MaxShots", W.InfClip and max(snap.MaxShots, 6) or snap.MaxShots)
+            rawset(gs, "MaxShots", snap.MaxShots)
         end
 
         patchedStatKey[gs] = stateKey
@@ -909,29 +940,74 @@ local Westbound = (function()
             end
         end
 
-        if W.NoShotCooldown and W.RapidFire then
-            if rawget(obj, "shotDebounce") == true then
-                rawset(obj, "shotDebounce", false)
-            end
-        end
+        local now = clock()
+        local curShots = rawget(obj, "Shots")
 
         if W.InfClip then
             local snap = type(gs) == "table" and origStats[gs]
             local origMax = (snap and snap.MaxShots ~= NIL and type(snap.MaxShots) == "number") and snap.MaxShots
-                or (type(gs) == "table" and type(rawget(gs, "MaxShots")) == "number" and rawget(gs, "MaxShots")) or 6
-            local wantShots = max(origMax, 6)
-            local curShots = rawget(obj, "Shots")
-            if type(curShots) == "number" and curShots < 5 then
-                rawset(obj, "Shots", wantShots)
-                local curLbl = rawget(obj, "CurrentAmmo")
-                if typeof(curLbl) == "Instance" and curLbl:IsA("TextLabel") then
-                    pcall(function() curLbl.Text = tostring(wantShots) end)
+                or (type(gs) == "table" and type(rawget(gs, "MaxShots")) == "number" and rawget(gs, "MaxShots")) or 1
+            local ammoVal = rawget(obj, "AmmoVal")
+            local reserve = (typeof(ammoVal) == "Instance" and ammoVal:IsA("ValueBase") and type(ammoVal.Value) == "number") and ammoVal.Value or 0
+            local clipObj = (typeof(ammoVal) == "Instance") and ammoVal:FindFirstChild("Clip") or nil
+            local serverClip = (clipObj and clipObj:IsA("ValueBase") and type(clipObj.Value) == "number") and clipObj.Value or nil
+            local useAmmoEv = getUseAmmoEvent()
+
+            local st = infClipState[obj]
+            if not st then
+                st = { sentAt = 0, lastShots = curShots }
+                infClipState[obj] = st
+            end
+
+            if type(curShots) == "number" and curShots < origMax and reserve > 0 and useAmmoEv then
+                if (now - st.sentAt) >= 0.04 and (serverClip == nil or serverClip < origMax or curShots < (st.lastShots or origMax)) then
+                    local need = min(origMax - curShots, reserve)
+                    if need > 0 then
+                        if type(gs) == "table" and rawget(gs, "FullReload") then
+                            pcall(function() useAmmoEv:FireServer(ammoVal, need) end)
+                        else
+                            for _ = 1, need do
+                                pcall(function() useAmmoEv:FireServer(ammoVal) end)
+                            end
+                        end
+                        st.sentAt = now
+                    end
+                end
+
+                local syncedShots = nil
+                local elapsed = now - st.sentAt
+                if serverClip ~= nil then
+                    if serverClip > curShots and elapsed >= 0.06 then
+                        syncedShots = min(origMax, serverClip)
+                    end
+                elseif elapsed >= 0.08 then
+                    syncedShots = min(origMax, curShots + min(origMax - curShots, reserve))
+                end
+
+                if syncedShots and syncedShots > curShots then
+                    rawset(obj, "Shots", syncedShots)
+                    curShots = syncedShots
+                    local curLbl = rawget(obj, "CurrentAmmo")
+                    if typeof(curLbl) == "Instance" and curLbl:IsA("TextLabel") then
+                        pcall(function() curLbl.Text = tostring(syncedShots) end)
+                    end
+                end
+
+                if rawget(obj, "reloading") == true and (curShots > 0 or (now - st.sentAt) < 0.5) then
+                    rawset(obj, "reloading", false)
+                    rawset(obj, "cancelReloading", true)
+                    rawset(obj, "reloadManual", false)
                 end
             end
-            if rawget(obj, "reloading") == true then
-                rawset(obj, "reloading", false)
-                rawset(obj, "cancelReloading", true)
-                rawset(obj, "reloadManual", false)
+            st.lastShots = curShots
+        end
+
+        if W.NoShotCooldown and W.RapidFire then
+            if rawget(obj, "shotDebounce") == true and type(curShots) == "number" and curShots > 0 then
+                if (now - (lastDebClearAt[obj] or 0)) >= 0.045 then
+                    lastDebClearAt[obj] = now
+                    rawset(obj, "shotDebounce", false)
+                end
             end
         end
     end

@@ -204,6 +204,10 @@ local Aimbot = (function()
             or lowerKey:find("hud", 1, true)
             or lowerKey:find("icon", 1, true) or lowerKey:find("image", 1, true)
             or lowerKey:find("mesh", 1, true) or lowerKey:find("anim", 1, true)
+            or lowerKey == "bulletcount" or lowerKey == "roundcount" or lowerKey == "shellcount"
+            or lowerKey == "shotid" or lowerKey == "shotsfired" or lowerKey:find("pellet", 1, true)
+            or lowerKey:find("token", 1, true) or lowerKey:find("nonce", 1, true)
+            or lowerKey:find("checksum", 1, true) or lowerKey:find("verify", 1, true)
     end
 
     local function isAmmoBlockedKey(lk)
@@ -221,6 +225,10 @@ local Aimbot = (function()
             or lk:find("pierce", 1, true) or lk:find("penetration", 1, true) or lk:find("ricochet", 1, true)
             or lk:find("pershot", 1, true) or lk:find("perfire", 1, true) or lk:find("perburst", 1, true)
             or lk:find("perclick", 1, true) or lk:find("bulletsper", 1, true) or lk:find("roundsper", 1, true)
+            or lk:find("ammoper", 1, true) or lk:find("ammo_per", 1, true) or lk:find("ammouse", 1, true)
+            or lk:find("ammoloss", 1, true) or lk:find("ammoweight", 1, true)
+            or lk:find("bulletcount", 1, true) or lk:find("roundcount", 1, true) or lk:find("shellcount", 1, true)
+            or lk == "shotid" or lk == "shotsfired" or lk == "shotcount"
             or lk:find("usage", 1, true) or lk:find("consume", 1, true) or lk:find("drain", 1, true)
             or lk:find("deduct", 1, true) or lk:find("caliber", 1, true) or lk:find("ammotype", 1, true)
             or lk:find("shelltype", 1, true) or lk:find("speed", 1, true) or lk:find("velocity", 1, true)
@@ -499,7 +507,6 @@ local Aimbot = (function()
                         or lowerKey == "charges" or lowerKey == "bolts" or lowerKey == "arrows"
                         or lowerKey == "curbullets" or lowerKey == "currentbullets"
                         or lowerKey == "currounds" or lowerKey == "currentrounds"
-                        or lowerKey == "bulletcount" or lowerKey == "roundcount" or lowerKey == "shellcount"
                     ))
                     or (subMode == "ammo" and (lowerKey == "current" or lowerKey == "cur" or lowerKey == "value"
                         or lowerKey == "amount" or lowerKey == "count" or lowerKey == "left" or lowerKey == "remaining"))
@@ -1932,7 +1939,7 @@ end
     end
 
     local function applyRapidToChar(char, A, W, now)
-        if Westbound and Westbound.isModActive and Westbound.isModActive() then
+        if Westbound and ((Westbound.isModActive and Westbound.isModActive()) or (Westbound.isSupported and Westbound.isSupported())) then
             if next(rapidPatched) ~= nil then
                 restoreRapidTools()
             end
@@ -5092,7 +5099,8 @@ end
 
         local aimActive = aimEnabled and (not blocked) and isAimKeyActive(A)
         local silentActive = silentEnabled and (not blocked) and isSilentKeyActive(A)
-        local spreadRayOn = noSpreadEnabled and (W and W.NoSpreadRays ~= false) and (not blocked)
+        local isWb = (Westbound and Westbound.isSupported and Westbound.isSupported()) == true
+        local spreadRayOn = (not isWb) and noSpreadEnabled and (W and W.NoSpreadRays ~= false) and (not blocked)
         silentState.spreadRays = spreadRayOn
 
         if silentEnabled and not blocked then
