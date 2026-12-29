@@ -29,7 +29,7 @@ do
             Wb.InfClip, Wb.FastReload, Wb.InstantReload = false, false, false
             Wb.NoRecoil, Wb.NoSpread, Wb.NoEquipDelay = false, false, false
             Wb.NoForceZoom, Wb.NoScopeOverlay = false, false
-            Wb.DynMagnet, Wb.DynCursorThrow, Wb.DynFastThrow, Wb.DynESP = false, false, false, false
+            Wb.DynMagnet, Wb.DynInfinite, Wb.DynCursorThrow, Wb.DynFastThrow, Wb.DynESP = false, false, false, false, false
         end
         if root.Protection then
             local Pr = root.Protection
@@ -885,6 +885,7 @@ do
     if wb.DynTeamCheck == nil then wb.DynTeamCheck = true end
     if wb.DynCursorThrow == nil then wb.DynCursorThrow = false end
     if wb.DynFastThrow == nil then wb.DynFastThrow = false end
+    if wb.DynInfinite == nil then wb.DynInfinite = false end
     if type(wb.DynBurstCount) ~= "number" or wb.DynBurstCount < 1 then wb.DynBurstCount = 1 end
     if wb.DynRestoreWeapon == nil then wb.DynRestoreWeapon = true end
     if wb.DynESP == nil then wb.DynESP = false end

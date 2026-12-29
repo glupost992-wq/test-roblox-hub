@@ -46,8 +46,11 @@ do
 
     CUR_GROUP = "Динамит (BIG Dynamite)"
     local wbd = Tabs.Westbound:AddLeftGroupbox("Динамит (BIG Dynamite)")
-    addToggle(wbd, "WbDynMagnet", "Магнит динамита к врагу (Homing Bomb)", { "Westbound", "DynMagnet" },
-        "Удерживает брошенный тобой DynamitePart прямо на теле выбранного врага вплоть до взрыва (работает даже по бегущим и на лошадях).")
+    addToggle(wbd, "WbDynMagnet", "Липучий магнит динамита (Sticky Bomb)", { "Westbound", "DynMagnet" },
+        "Намертво приклеивает брошенный тобой DynamitePart к груди выбранной жертвы (отключает RopeConstraint и удерживает на каждом кадре и шаге физики вплоть до взрыва).",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
     withDep(wbd, "WbDynMagnet", true, function(d)
         addDropdown(d, "WbDynTargetMode", "Приоритет цели динамита", { "Westbound", "DynTargetMode" },
             { "Прицел (FOV)", "Ближайший (3D)", "Цель Aimbot/PvP" },
@@ -59,6 +62,11 @@ do
     end)
     addToggle(wbd, "WbDynCursorThrow", "Дальний бросок в прицел (Без лимита 45м)", { "Westbound", "DynCursorThrow" },
         "Отправляет брошенный динамит точно в точку под прицелом (до 1200 стадов), убирая стандартное ограничение в 45 стадов.")
+    addToggle(wbd, "WbDynInfinite", "Бесконечный динамит (Inf Dynamite)", { "Westbound", "DynInfinite" },
+        "Удерживает запас BIG Dynamite >= 99 на клиенте и снимает блокировку броска при 0 (работает, если сервер не проверяет реальный остаток при спавне).",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
     addToggle(wbd, "WbDynFastThrow", "Быстрый поджиг и бросок в руках", { "Westbound", "DynFastThrow" },
         "Ускоряет анимации доставания, поджигания и броска BIG Dynamite в 5 раз.")
     addToggle(wbd, "WbDynESP", "Подсветка динамита (Свой / Чужой)", { "Westbound", "DynESP" },
@@ -174,6 +182,7 @@ do
             W.NoForceZoom = false
             W.NoScopeOverlay = false
             W.DynMagnet = false
+            W.DynInfinite = false
             W.DynCursorThrow = false
             W.DynFastThrow = false
             W.DynESP = false

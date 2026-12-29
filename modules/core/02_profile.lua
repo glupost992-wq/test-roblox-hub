@@ -189,6 +189,7 @@ local Profile = {
         DynTeamCheck = true,
         DynCursorThrow = false,
         DynFastThrow = false,
+        DynInfinite = false,
         DynBurstCount = 1,
         DynRestoreWeapon = true,
         DynESP = false,
