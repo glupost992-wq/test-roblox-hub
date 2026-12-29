@@ -3293,7 +3293,9 @@ local Aimbot = (function()
         end
 
         local predShown = false
-        if A.ShowPredictDot and rawPos and (A.PredictMode ~= "Выкл (Off)" or (A.BulletSpeed or 0) > 10) then
+        local canShowPred = A.ShowPredictDot and rawPos and (A.PredictMode ~= "Выкл (Off)" or (A.BulletSpeed or 0) > 10)
+            and ((not isSilentTgt) or (A.SilentPredict == true))
+        if canShowPred then
             local tr = isSilentTgt and silentPredTrack or aimPredTrack
             local predPos = computePredictedPos(drawTgt, cam.CFrame.Position, A, rawPos, tr)
             if predPos and (predPos - rawPos).Magnitude > 0.16 then
@@ -3380,8 +3382,10 @@ local Aimbot = (function()
                 return silentState.cachePredPos, t, silentState.targetChar, silentState.cacheBasePos
             end
             local basePos = silentState.aimLocalOffset and t.CFrame:PointToWorldSpace(silentState.aimLocalOffset) or t.Position
-            local predPos = computePredictedPos(t, orig, A, basePos, silentPredTrack)
-            if silentState.aimLocalOffset and predPos and (predPos - basePos).Magnitude > 0.05
+            local predPos = (A.SilentPredict == true)
+                and computePredictedPos(t, orig, A, basePos, silentPredTrack)
+                or basePos
+            if (A.SilentPredict == true) and silentState.aimLocalOffset and predPos and (predPos - basePos).Magnitude > 0.05
                 and A.SilentWallCheck ~= false and A.SilentWallbang ~= true and A.SilentMagicBullet ~= true then
                 local tChar = silentState.targetChar
                 if tChar and not isSegmentVisibleToChar(orig, predPos, tChar, cfg().ESP.SmartVisCheck) then
@@ -4777,7 +4781,7 @@ local Aimbot = (function()
                 else
                     resetPredTracker(aimPredTrack)
                 end
-                if isPartValid(prevSil) then
+                if (A.SilentPredict == true) and isPartValid(prevSil) then
                     updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A, prevSilChar)
                 else
                     resetPredTracker(silentPredTrack)
@@ -4822,7 +4826,11 @@ local Aimbot = (function()
                         end
                     end
                 end
-                updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A, silentState.targetChar)
+                if A.SilentPredict == true then
+                    updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A, silentState.targetChar)
+                else
+                    resetPredTracker(silentPredTrack)
+                end
                 if A.SilentAutoFire and (not isPhysM1) and (not visState.autoHeldM1) and (nowFrame - lastSilentFire) >= effSilentRate then
                     local eqWep = findEquippedWeaponKey(myChar)
                     if fireAutoInput(eqWep, silentBurst, effSilentRate, nowFrame, cam) then
@@ -4847,7 +4855,7 @@ local Aimbot = (function()
             silentState.targetChar = nil
             silentState.aimLocalOffset = nil
             if not (A.AutoFire and aimActive) and not (trigFired or (triggerEnabled and visState.autoHeldM1)) then releaseAutoM1(cam) end
-            if wantPreview and silentEnabled then
+            if wantPreview and silentEnabled and (A.SilentPredict == true) then
                 local prevSil, _, prevSilChar = pickSilentTarget(cam, A)
                 if isPartValid(prevSil) then updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A, prevSilChar)
                 else resetPredTracker(silentPredTrack) end

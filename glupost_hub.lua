@@ -347,6 +347,7 @@ local Profile = {
         SilentMagicIgnoreFOV = false,
         SilentMagicTightWalls = true,
         SilentLongRangeSnap = true,
+        SilentPredict = false,
         SilentMethod = "Авто (Все)",
         SilentHitChance = 100,
         SilentAlways = true,
@@ -14034,7 +14035,9 @@ local Aimbot = (function()
         end
 
         local predShown = false
-        if A.ShowPredictDot and rawPos and (A.PredictMode ~= "Выкл (Off)" or (A.BulletSpeed or 0) > 10) then
+        local canShowPred = A.ShowPredictDot and rawPos and (A.PredictMode ~= "Выкл (Off)" or (A.BulletSpeed or 0) > 10)
+            and ((not isSilentTgt) or (A.SilentPredict == true))
+        if canShowPred then
             local tr = isSilentTgt and silentPredTrack or aimPredTrack
             local predPos = computePredictedPos(drawTgt, cam.CFrame.Position, A, rawPos, tr)
             if predPos and (predPos - rawPos).Magnitude > 0.16 then
@@ -14121,8 +14124,10 @@ local Aimbot = (function()
                 return silentState.cachePredPos, t, silentState.targetChar, silentState.cacheBasePos
             end
             local basePos = silentState.aimLocalOffset and t.CFrame:PointToWorldSpace(silentState.aimLocalOffset) or t.Position
-            local predPos = computePredictedPos(t, orig, A, basePos, silentPredTrack)
-            if silentState.aimLocalOffset and predPos and (predPos - basePos).Magnitude > 0.05
+            local predPos = (A.SilentPredict == true)
+                and computePredictedPos(t, orig, A, basePos, silentPredTrack)
+                or basePos
+            if (A.SilentPredict == true) and silentState.aimLocalOffset and predPos and (predPos - basePos).Magnitude > 0.05
                 and A.SilentWallCheck ~= false and A.SilentWallbang ~= true and A.SilentMagicBullet ~= true then
                 local tChar = silentState.targetChar
                 if tChar and not isSegmentVisibleToChar(orig, predPos, tChar, cfg().ESP.SmartVisCheck) then
@@ -15518,7 +15523,7 @@ local Aimbot = (function()
                 else
                     resetPredTracker(aimPredTrack)
                 end
-                if isPartValid(prevSil) then
+                if (A.SilentPredict == true) and isPartValid(prevSil) then
                     updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A, prevSilChar)
                 else
                     resetPredTracker(silentPredTrack)
@@ -15563,7 +15568,11 @@ local Aimbot = (function()
                         end
                     end
                 end
-                updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A, silentState.targetChar)
+                if A.SilentPredict == true then
+                    updatePredTrack(silentPredTrack, newSilent, partPos(newSilent), nowFrame, A, silentState.targetChar)
+                else
+                    resetPredTracker(silentPredTrack)
+                end
                 if A.SilentAutoFire and (not isPhysM1) and (not visState.autoHeldM1) and (nowFrame - lastSilentFire) >= effSilentRate then
                     local eqWep = findEquippedWeaponKey(myChar)
                     if fireAutoInput(eqWep, silentBurst, effSilentRate, nowFrame, cam) then
@@ -15588,7 +15597,7 @@ local Aimbot = (function()
             silentState.targetChar = nil
             silentState.aimLocalOffset = nil
             if not (A.AutoFire and aimActive) and not (trigFired or (triggerEnabled and visState.autoHeldM1)) then releaseAutoM1(cam) end
-            if wantPreview and silentEnabled then
+            if wantPreview and silentEnabled and (A.SilentPredict == true) then
                 local prevSil, _, prevSilChar = pickSilentTarget(cam, A)
                 if isPartValid(prevSil) then updatePredTrack(silentPredTrack, prevSil, partPos(prevSil), nowFrame, A, prevSilChar)
                 else resetPredTracker(silentPredTrack) end
@@ -25802,6 +25811,8 @@ do
         end)
         addToggle(sa, "AimSilentLongSnap", "Дальний довод (Anti-Miss)", { "Aimbot", "SilentLongRangeSnap" },
             "Автоматически удлиняет луч до 25000 стадов и при промахе предикта на большой дистанции точно доводит хитскан в хитбокс.")
+        addToggle(sa, "AimSilentPredict", "Предикт для Silent Aim", { "Aimbot", "SilentPredict" },
+            "Выключено по умолчанию: хитскан-лучи Silent Aim бьют ровно в хитбокс без смещения. Включайте только для игр с баллистикой/снарядами (использует настройки из «Предикт и Баллистика»).")
         addDropdown(sa, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
             { "Авто (Все)", "Только Raycast", "Только Camera Ray", "Только Mouse (Hit/Target)" },
             "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под игру.")
@@ -27980,7 +27991,7 @@ do
                         SilentAim = true, SilentKeyMode = "Всегда (Always)", SilentFOV = 360,
                         SilentWallCheck = false, SilentWallbang = true, SilentMagicBullet = true,
                         SilentMagicMode = "Агрессивный (360° Карта)", SilentMagicIgnoreFOV = true,
-                        SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentHitChance = 100,
+                        SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentPredict = false, SilentHitChance = 100,
                         SilentRapidFire = true, SilentRapidMult = 4.0, SilentAutoFire = true,
                         TriggerEnabled = true, TriggerKeyMode = "Всегда (Always)", TriggerDelayMs = 0, TriggerWallCheck = false,
                     },
@@ -28000,7 +28011,7 @@ do
                         SilentAim = true, SilentKeyMode = "Всегда (Always)", SilentFOV = 240,
                         SilentWallCheck = false, SilentWallbang = true, SilentMagicBullet = true,
                         SilentMagicMode = "Умный (Сквозь стены)", SilentMagicIgnoreFOV = false,
-                        SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentHitChance = 100,
+                        SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentPredict = false, SilentHitChance = 100,
                         TriggerEnabled = true, TriggerKeyMode = "Всегда (Always)", TriggerDelayMs = 15, TriggerWallCheck = true,
                     },
                     Weapon = { NoRecoil = true, RecoilReducePct = 100, NoSpread = true, SpreadReducePct = 100, InfAmmo = true, FastReload = true, NoEquipDelay = true },
@@ -28270,6 +28281,7 @@ do
     if p.Aimbot.SilentMagicIgnoreFOV == nil then p.Aimbot.SilentMagicIgnoreFOV = false end
     if p.Aimbot.SilentMagicTightWalls == nil then p.Aimbot.SilentMagicTightWalls = true end
     if p.Aimbot.SilentLongRangeSnap == nil then p.Aimbot.SilentLongRangeSnap = true end
+    if p.Aimbot.SilentPredict == nil then p.Aimbot.SilentPredict = false end
     if not p.Aimbot.SilentMethod or p.Aimbot.SilentMethod == "" then p.Aimbot.SilentMethod = "Авто (Все)" end
     if not p.Aimbot.SilentPriority or p.Aimbot.SilentPriority == "" then p.Aimbot.SilentPriority = "Прицел (FOV)" end
     if p.Aimbot.SilentFollowCursor == nil then p.Aimbot.SilentFollowCursor = true end

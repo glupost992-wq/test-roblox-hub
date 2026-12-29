@@ -62,6 +62,7 @@ local Profile = {
         SilentMagicIgnoreFOV = false,
         SilentMagicTightWalls = true,
         SilentLongRangeSnap = true,
+        SilentPredict = false,
         SilentMethod = "Авто (Все)",
         SilentHitChance = 100,
         SilentAlways = true,

@@ -497,7 +497,7 @@ do
                         SilentAim = true, SilentKeyMode = "Всегда (Always)", SilentFOV = 360,
                         SilentWallCheck = false, SilentWallbang = true, SilentMagicBullet = true,
                         SilentMagicMode = "Агрессивный (360° Карта)", SilentMagicIgnoreFOV = true,
-                        SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentHitChance = 100,
+                        SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentPredict = false, SilentHitChance = 100,
                         SilentRapidFire = true, SilentRapidMult = 4.0, SilentAutoFire = true,
                         TriggerEnabled = true, TriggerKeyMode = "Всегда (Always)", TriggerDelayMs = 0, TriggerWallCheck = false,
                     },
@@ -517,7 +517,7 @@ do
                         SilentAim = true, SilentKeyMode = "Всегда (Always)", SilentFOV = 240,
                         SilentWallCheck = false, SilentWallbang = true, SilentMagicBullet = true,
                         SilentMagicMode = "Умный (Сквозь стены)", SilentMagicIgnoreFOV = false,
-                        SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentHitChance = 100,
+                        SilentMagicMultiPart = true, SilentLongRangeSnap = true, SilentPredict = false, SilentHitChance = 100,
                         TriggerEnabled = true, TriggerKeyMode = "Всегда (Always)", TriggerDelayMs = 15, TriggerWallCheck = true,
                     },
                     Weapon = { NoRecoil = true, RecoilReducePct = 100, NoSpread = true, SpreadReducePct = 100, InfAmmo = true, FastReload = true, NoEquipDelay = true },
@@ -787,6 +787,7 @@ do
     if p.Aimbot.SilentMagicIgnoreFOV == nil then p.Aimbot.SilentMagicIgnoreFOV = false end
     if p.Aimbot.SilentMagicTightWalls == nil then p.Aimbot.SilentMagicTightWalls = true end
     if p.Aimbot.SilentLongRangeSnap == nil then p.Aimbot.SilentLongRangeSnap = true end
+    if p.Aimbot.SilentPredict == nil then p.Aimbot.SilentPredict = false end
     if not p.Aimbot.SilentMethod or p.Aimbot.SilentMethod == "" then p.Aimbot.SilentMethod = "Авто (Все)" end
     if not p.Aimbot.SilentPriority or p.Aimbot.SilentPriority == "" then p.Aimbot.SilentPriority = "Прицел (FOV)" end
     if p.Aimbot.SilentFollowCursor == nil then p.Aimbot.SilentFollowCursor = true end

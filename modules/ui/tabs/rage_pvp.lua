@@ -55,6 +55,8 @@ do
         end)
         addToggle(sa, "AimSilentLongSnap", "Дальний довод (Anti-Miss)", { "Aimbot", "SilentLongRangeSnap" },
             "Автоматически удлиняет луч до 25000 стадов и при промахе предикта на большой дистанции точно доводит хитскан в хитбокс.")
+        addToggle(sa, "AimSilentPredict", "Предикт для Silent Aim", { "Aimbot", "SilentPredict" },
+            "Выключено по умолчанию: хитскан-лучи Silent Aim бьют ровно в хитбокс без смещения. Включайте только для игр с баллистикой/снарядами (использует настройки из «Предикт и Баллистика»).")
         addDropdown(sa, "AimSilentMethod", "Метод перехвата", { "Aimbot", "SilentMethod" },
             { "Авто (Все)", "Только Raycast", "Только Camera Ray", "Только Mouse (Hit/Target)" },
             "Авто — перехватывает Raycast, FindPartOnRay, Camera Ray и Mouse.Hit/Target одновременно; можно выбрать конкретный способ под игру.")
