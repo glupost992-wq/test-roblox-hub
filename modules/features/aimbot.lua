@@ -310,7 +310,7 @@ local Aimbot = (function()
                 or lowerKey == "issemi" or lowerKey == "is_semi"
                 or lowerKey == "singlefire" or lowerKey == "single_fire"
                 or lowerKey == "singleshot" or lowerKey == "tapfire" or lowerKey == "manualfire"
-                or lowerKey == "isburst" or lowerKey == "burstfire" then
+                or lowerKey == "isburst" or lowerKey == "burstfire" or lowerKey == "fanfire" then
                 return "semi", "rapid"
             elseif lowerKey == "infiniteammo" or lowerKey == "infammo" or lowerKey == "unlimitedammo"
                 or lowerKey == "infinite_ammo" or lowerKey == "inf_ammo" or lowerKey == "unlimited_ammo" then
@@ -326,7 +326,8 @@ local Aimbot = (function()
                     or lowerKey == "shooting" or lowerKey == "isshooting" or lowerKey == "isfiring"
                     or lowerKey == "oncooldown" or lowerKey == "coolingdown"
                     or lowerKey == "attacking" or lowerKey == "swinging" or lowerKey == "cooldown"
-                    or lowerKey == "firedelay" or lowerKey == "busy" then
+                    or lowerKey == "firedelay" or lowerKey == "busy"
+                    or ((lowerKey:find("debounce", 1, true) or lowerKey:find("cooldown", 1, true)) and (not lowerKey:find("reload", 1, true))) then
                     return "deb_false", "deb"
                 elseif lowerKey == "canfire" or lowerKey == "canshoot" or lowerKey == "canattack"
                     or lowerKey == "canswing" or lowerKey == "canuse" or lowerKey == "isready"
@@ -380,6 +381,9 @@ local Aimbot = (function()
                     local isSpd = (lowerKey:find("speed", 1, true) ~= nil)
                         or (lowerKey:find("rate", 1, true) ~= nil)
                         or (lowerKey:find("mult", 1, true) ~= nil)
+                    if (lowerKey == "reloadspeed" or lowerKey == "reload_speed") and val < 1 then
+                        isSpd = false
+                    end
                     return (isSpd and "reload_rate" or "zero_num"), "noreload"
                 end
                 local exactEquip = (lowerKey == "equiptime" or lowerKey == "equip_time" or lowerKey == "equipdelay"
@@ -490,7 +494,8 @@ local Aimbot = (function()
                     or lowerKey == "clip" or lowerKey == "mag" or lowerKey == "magazine"
                     or (inWeaponTable and (
                         ((lowerKey == "bullets" or lowerKey == "shells") and val > 1)
-                        or lowerKey == "rounds"
+                        or lowerKey == "rounds" or lowerKey == "shots"
+                        or lowerKey == "curshots" or lowerKey == "currentshots"
                         or lowerKey == "charges" or lowerKey == "bolts" or lowerKey == "arrows"
                         or lowerKey == "curbullets" or lowerKey == "currentbullets"
                         or lowerKey == "currounds" or lowerKey == "currentrounds"
@@ -516,6 +521,10 @@ local Aimbot = (function()
         local isZeroVec = (vt == "Vector2" or vt == "Vector3" or vt == "NumberRange" or (inWeaponTable and vt == "CFrame"))
 
         -- 1. Recoil keys (allow positive, negative horizontal/min bounds, and 0-resting springs)
+        if isNum and val < 100000 and (lowerKey == "camshakeresist" or lowerKey == "recoilresist"
+            or lowerKey:find("shakeresist", 1, true) or lowerKey:find("recoilresist", 1, true)) then
+            return "big_num", "recoil"
+        end
         if not isRecoilRecoveryKey(lowerKey) and (isSignedNum or isZeroVec or (subMode == "recoil_spring" and t == "number" and val == val)) then
             local isRecKey = lowerKey:find("recoil", 1, true) or lowerKey:find("kick", 1, true)
                 or lowerKey:find("camerapunch", 1, true) or lowerKey:find("viewpunch", 1, true)
@@ -566,13 +575,19 @@ local Aimbot = (function()
 
         -- 2. Spread keys
         if not isRecoilRecoveryKey(lowerKey) and not lowerKey:find("range", 1, true) and not lowerKey:find("reload", 1, true) then
+            if isNum and (lowerKey == "hipfireaccuracy" or lowerKey == "zoomaccuracy"
+                or lowerKey == "adsaccuracy" or lowerKey == "scopedaccuracy") then
+                if val <= 200 then
+                    return "zero_num", "spread"
+                end
+            end
             if isNum and (lowerKey == "accuracy" or lowerKey == "gunaccuracy" or lowerKey == "weaponaccuracy"
                 or lowerKey == "baseaccuracy" or lowerKey == "hipaccuracy" or lowerKey == "aimaccuracy") then
                 if val >= 0.5 and val < 1 then
                     return "one_num", "spread"
                 elseif val >= 50 and val < 100 then
                     return "hundred_num", "spread"
-                elseif val > 0 and (val < 0.5 or (inWeaponTable and val <= 35)) then
+                elseif val > 0 and (val < 0.5 or (inWeaponTable and val <= 45)) then
                     return "zero_num", "spread"
                 end
             end
@@ -677,6 +692,7 @@ local Aimbot = (function()
             or lowerKey:find("firegap", 1, true) or lowerKey:find("shotgap", 1, true)
             or lowerKey:find("waittime", 1, true) or lowerKey:find("wait_time", 1, true)
             or lowerKey:find("delaytime", 1, true) or lowerKey:find("delay_time", 1, true)
+            or lowerKey == "preptime" or lowerKey == "prep_time" or lowerKey:find("preptime", 1, true)
             or (inWeaponTable and (lowerKey == "cd" or lowerKey == "cd_time" or lowerKey == "delay" or lowerKey == "interval" or lowerKey == "wait")) then
             return "delay", "rapid"
         end
@@ -1108,6 +1124,10 @@ local function computeScaledWeaponVal(orig, kind, keepFrac, isInt)
     if kind == "zero_num" then
         local tgt = orig * keepFrac
         return isInt and floor(tgt + 0.5) or tgt
+    elseif kind == "big_num" then
+        local frac = max(0.0001, keepFrac)
+        local tgt = min(999999, orig / frac)
+        return isInt and floor(tgt + 0.5) or tgt
     elseif kind == "one_num" then
         return orig + (1 - orig) * (1 - keepFrac)
     elseif kind == "hundred_num" then
@@ -1177,7 +1197,7 @@ local function computeTargetFieldVal(info, curVal, rapidOn, mult, recoilOn, reco
         if info.kind == "deb_false" then
             return wantNoRel and false or info.orig
         elseif info.kind == "zero_num" then
-            if wantNoRel then return isInt and 0 or 0.02 end
+            if wantNoRel then return 0 end
             local tgt = max(0.04, info.orig / max(1.1, reloadMult))
             return isInt and floor(tgt + 0.5) or tgt
         elseif info.kind == "reload_rate" then
@@ -1912,6 +1932,12 @@ end
     end
 
     local function applyRapidToChar(char, A, W, now)
+        if Westbound and Westbound.isModActive and Westbound.isModActive() then
+            if next(rapidPatched) ~= nil then
+                restoreRapidTools()
+            end
+            return
+        end
         local rapidOn = (A.SilentRapidFire == true)
         local mult = clamp(A.SilentRapidMult or 3.0, 1.1, 15.0)
         local recoilOn = (W and W.NoRecoil == true and W.NoRecoilTables ~= false) or false

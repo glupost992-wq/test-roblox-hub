@@ -23,6 +23,13 @@ do
             Wp.FastReload, Wp.InstantReload, Wp.NoEquipDelay = false, false, false
             Wp.RangeBoost, Wp.BulletSpeedBoost, Wp.NoBulletDrop = false, false, false
         end
+        if root.Westbound then
+            local Wb = root.Westbound
+            Wb.RapidFire, Wb.FullAuto, Wb.NoShotCooldown = false, false, false
+            Wb.InfClip, Wb.FastReload, Wb.InstantReload = false, false, false
+            Wb.NoRecoil, Wb.NoSpread, Wb.NoEquipDelay = false, false, false
+            Wb.NoForceZoom, Wb.NoScopeOverlay = false, false
+        end
         if root.Protection then
             local Pr = root.Protection
             Pr.AntiFling, Pr.AntiRagdoll, Pr.AntiSit, Pr.AntiAFK = false, false, false, false
@@ -61,6 +68,7 @@ do
         Fx.clearLocalEffects()
         ThirdPerson.restore()
         Aimbot.cleanup()
+        if Westbound and Westbound.cleanup then Westbound.cleanup() end
         Movement.cleanup()
         Combat.cleanup()
         WorldMod.restore()
@@ -852,6 +860,24 @@ do
     if p.Weapon.BulletSpeedBoost == nil then p.Weapon.BulletSpeedBoost = false end
     if type(p.Weapon.BulletSpeedMult) ~= "number" then p.Weapon.BulletSpeedMult = 3.0 end
     if p.Weapon.NoBulletDrop == nil then p.Weapon.NoBulletDrop = false end
+    if type(p.Westbound) ~= "table" then p.Westbound = {} end
+    local wb = p.Westbound
+    if wb.RapidFire == nil then wb.RapidFire = false end
+    if type(wb.FireMult) ~= "number" or wb.FireMult < 1.1 then wb.FireMult = 3.0 end
+    if wb.FullAuto == nil then wb.FullAuto = false end
+    if wb.BypassFanCap == nil then wb.BypassFanCap = true end
+    if wb.NoShotCooldown == nil then wb.NoShotCooldown = false end
+    if wb.InfClip == nil then wb.InfClip = false end
+    if wb.FastReload == nil then wb.FastReload = false end
+    if type(wb.ReloadMult) ~= "number" or wb.ReloadMult < 1.1 then wb.ReloadMult = 3.0 end
+    if wb.InstantReload == nil then wb.InstantReload = false end
+    if wb.NoRecoil == nil then wb.NoRecoil = false end
+    if type(wb.RecoilPct) ~= "number" then wb.RecoilPct = 100 end
+    if wb.NoSpread == nil then wb.NoSpread = false end
+    if type(wb.SpreadPct) ~= "number" then wb.SpreadPct = 100 end
+    if wb.NoEquipDelay == nil then wb.NoEquipDelay = false end
+    if wb.NoForceZoom == nil then wb.NoForceZoom = false end
+    if wb.NoScopeOverlay == nil then wb.NoScopeOverlay = false end
     if type(p.Crosshair) ~= "table" then p.Crosshair = {} end
     if p.Crosshair.TargetReact == nil then p.Crosshair.TargetReact = false end
     if typeof(p.Crosshair.TargetReactColor) ~= "Color3" then p.Crosshair.TargetReactColor = rgb(242, 66, 94) end

@@ -3767,8 +3767,8 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 6 or order == 7 or order == 10 then
-                local secTxt = (order == 1 and "БОЙ И ФАРМ") or (order == 6 and "ВХ И УГРОЗЫ") or (order == 7 and "ВИЗУАЛ И МИР") or "СИСТЕМА"
+            if order == 1 or order == 6 or order == 7 or order == 10 or order == 12 then
+                local secTxt = (order == 1 and "БОЙ И ФАРМ") or (order == 6 and "ВХ И УГРОЗЫ") or (order == 7 and "ВИЗУАЛ И МИР") or (order == 10 and "СИСТЕМА") or "ИГРЫ"
                 regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 16),
                     BackgroundTransparency = 1,

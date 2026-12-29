@@ -451,6 +451,24 @@ local Profile = {
         BulletSpeedMult = 3.0,
         NoBulletDrop = false,
     },
+    Westbound = {
+        RapidFire = false,
+        FireMult = 3.0,
+        FullAuto = false,
+        BypassFanCap = true,
+        NoShotCooldown = false,
+        InfClip = false,
+        FastReload = false,
+        ReloadMult = 3.0,
+        InstantReload = false,
+        NoRecoil = false,
+        RecoilPct = 100,
+        NoSpread = false,
+        SpreadPct = 100,
+        NoEquipDelay = false,
+        NoForceZoom = false,
+        NoScopeOverlay = false,
+    },
     Radar = {
         Enabled = false, Size = 148, Range = 300, Position = "BottomLeft",
         PosX = -1, PosY = -1,
@@ -11052,7 +11070,7 @@ local Aimbot = (function()
                 or lowerKey == "issemi" or lowerKey == "is_semi"
                 or lowerKey == "singlefire" or lowerKey == "single_fire"
                 or lowerKey == "singleshot" or lowerKey == "tapfire" or lowerKey == "manualfire"
-                or lowerKey == "isburst" or lowerKey == "burstfire" then
+                or lowerKey == "isburst" or lowerKey == "burstfire" or lowerKey == "fanfire" then
                 return "semi", "rapid"
             elseif lowerKey == "infiniteammo" or lowerKey == "infammo" or lowerKey == "unlimitedammo"
                 or lowerKey == "infinite_ammo" or lowerKey == "inf_ammo" or lowerKey == "unlimited_ammo" then
@@ -11068,7 +11086,8 @@ local Aimbot = (function()
                     or lowerKey == "shooting" or lowerKey == "isshooting" or lowerKey == "isfiring"
                     or lowerKey == "oncooldown" or lowerKey == "coolingdown"
                     or lowerKey == "attacking" or lowerKey == "swinging" or lowerKey == "cooldown"
-                    or lowerKey == "firedelay" or lowerKey == "busy" then
+                    or lowerKey == "firedelay" or lowerKey == "busy"
+                    or ((lowerKey:find("debounce", 1, true) or lowerKey:find("cooldown", 1, true)) and (not lowerKey:find("reload", 1, true))) then
                     return "deb_false", "deb"
                 elseif lowerKey == "canfire" or lowerKey == "canshoot" or lowerKey == "canattack"
                     or lowerKey == "canswing" or lowerKey == "canuse" or lowerKey == "isready"
@@ -11122,6 +11141,9 @@ local Aimbot = (function()
                     local isSpd = (lowerKey:find("speed", 1, true) ~= nil)
                         or (lowerKey:find("rate", 1, true) ~= nil)
                         or (lowerKey:find("mult", 1, true) ~= nil)
+                    if (lowerKey == "reloadspeed" or lowerKey == "reload_speed") and val < 1 then
+                        isSpd = false
+                    end
                     return (isSpd and "reload_rate" or "zero_num"), "noreload"
                 end
                 local exactEquip = (lowerKey == "equiptime" or lowerKey == "equip_time" or lowerKey == "equipdelay"
@@ -11232,7 +11254,8 @@ local Aimbot = (function()
                     or lowerKey == "clip" or lowerKey == "mag" or lowerKey == "magazine"
                     or (inWeaponTable and (
                         ((lowerKey == "bullets" or lowerKey == "shells") and val > 1)
-                        or lowerKey == "rounds"
+                        or lowerKey == "rounds" or lowerKey == "shots"
+                        or lowerKey == "curshots" or lowerKey == "currentshots"
                         or lowerKey == "charges" or lowerKey == "bolts" or lowerKey == "arrows"
                         or lowerKey == "curbullets" or lowerKey == "currentbullets"
                         or lowerKey == "currounds" or lowerKey == "currentrounds"
@@ -11258,6 +11281,10 @@ local Aimbot = (function()
         local isZeroVec = (vt == "Vector2" or vt == "Vector3" or vt == "NumberRange" or (inWeaponTable and vt == "CFrame"))
 
         -- 1. Recoil keys (allow positive, negative horizontal/min bounds, and 0-resting springs)
+        if isNum and val < 100000 and (lowerKey == "camshakeresist" or lowerKey == "recoilresist"
+            or lowerKey:find("shakeresist", 1, true) or lowerKey:find("recoilresist", 1, true)) then
+            return "big_num", "recoil"
+        end
         if not isRecoilRecoveryKey(lowerKey) and (isSignedNum or isZeroVec or (subMode == "recoil_spring" and t == "number" and val == val)) then
             local isRecKey = lowerKey:find("recoil", 1, true) or lowerKey:find("kick", 1, true)
                 or lowerKey:find("camerapunch", 1, true) or lowerKey:find("viewpunch", 1, true)
@@ -11308,13 +11335,19 @@ local Aimbot = (function()
 
         -- 2. Spread keys
         if not isRecoilRecoveryKey(lowerKey) and not lowerKey:find("range", 1, true) and not lowerKey:find("reload", 1, true) then
+            if isNum and (lowerKey == "hipfireaccuracy" or lowerKey == "zoomaccuracy"
+                or lowerKey == "adsaccuracy" or lowerKey == "scopedaccuracy") then
+                if val <= 200 then
+                    return "zero_num", "spread"
+                end
+            end
             if isNum and (lowerKey == "accuracy" or lowerKey == "gunaccuracy" or lowerKey == "weaponaccuracy"
                 or lowerKey == "baseaccuracy" or lowerKey == "hipaccuracy" or lowerKey == "aimaccuracy") then
                 if val >= 0.5 and val < 1 then
                     return "one_num", "spread"
                 elseif val >= 50 and val < 100 then
                     return "hundred_num", "spread"
-                elseif val > 0 and (val < 0.5 or (inWeaponTable and val <= 35)) then
+                elseif val > 0 and (val < 0.5 or (inWeaponTable and val <= 45)) then
                     return "zero_num", "spread"
                 end
             end
@@ -11419,6 +11452,7 @@ local Aimbot = (function()
             or lowerKey:find("firegap", 1, true) or lowerKey:find("shotgap", 1, true)
             or lowerKey:find("waittime", 1, true) or lowerKey:find("wait_time", 1, true)
             or lowerKey:find("delaytime", 1, true) or lowerKey:find("delay_time", 1, true)
+            or lowerKey == "preptime" or lowerKey == "prep_time" or lowerKey:find("preptime", 1, true)
             or (inWeaponTable and (lowerKey == "cd" or lowerKey == "cd_time" or lowerKey == "delay" or lowerKey == "interval" or lowerKey == "wait")) then
             return "delay", "rapid"
         end
@@ -11850,6 +11884,10 @@ local function computeScaledWeaponVal(orig, kind, keepFrac, isInt)
     if kind == "zero_num" then
         local tgt = orig * keepFrac
         return isInt and floor(tgt + 0.5) or tgt
+    elseif kind == "big_num" then
+        local frac = max(0.0001, keepFrac)
+        local tgt = min(999999, orig / frac)
+        return isInt and floor(tgt + 0.5) or tgt
     elseif kind == "one_num" then
         return orig + (1 - orig) * (1 - keepFrac)
     elseif kind == "hundred_num" then
@@ -11919,7 +11957,7 @@ local function computeTargetFieldVal(info, curVal, rapidOn, mult, recoilOn, reco
         if info.kind == "deb_false" then
             return wantNoRel and false or info.orig
         elseif info.kind == "zero_num" then
-            if wantNoRel then return isInt and 0 or 0.02 end
+            if wantNoRel then return 0 end
             local tgt = max(0.04, info.orig / max(1.1, reloadMult))
             return isInt and floor(tgt + 0.5) or tgt
         elseif info.kind == "reload_rate" then
@@ -12654,6 +12692,12 @@ end
     end
 
     local function applyRapidToChar(char, A, W, now)
+        if Westbound and Westbound.isModActive and Westbound.isModActive() then
+            if next(rapidPatched) ~= nil then
+                restoreRapidTools()
+            end
+            return
+        end
         local rapidOn = (A.SilentRapidFire == true)
         local mult = clamp(A.SilentRapidMult or 3.0, 1.1, 15.0)
         local recoilOn = (W and W.NoRecoil == true and W.NoRecoilTables ~= false) or false
@@ -19907,6 +19951,569 @@ do
     end
 end
 
+local Westbound = (function()
+    local NIL = {}
+    local STAT_KEYS = {
+        "prepTime", "AutoFire", "FanFire",
+        "ReloadSpeed", "ReloadAnimationSpeed",
+        "HipFireAccuracy", "ZoomAccuracy", "Spread",
+        "camShakeResist", "EquipDelay", "equipTime",
+        "ForceZoom", "MaxShots",
+    }
+
+    local rsCache = nil
+    local supported = nil
+    local lastSupportCheck = -10
+    local globalGunStats = nil
+    local globalTried = false
+
+    local apiCache = nil
+    local origStats = {}
+    local patchedStatKey = {}
+    local gunObjs = setmetatable({}, { __mode = "k" })
+    local origObjMeta = setmetatable({}, { __mode = "k" })
+    local patchedObjKey = setmetatable({}, { __mode = "k" })
+    local scopedGuis = setmetatable({}, { __mode = "k" })
+
+    local scanRunning = false
+    local lastGcScanAt = -10
+    local scanGen = 0
+    local lastStateKey = nil
+    local lastFullScanAt = 0
+
+    local function noopShake() end
+
+    local function getApi()
+        if apiCache then return apiCache end
+        local g = getgenv_()
+        apiCache = {
+            getgc = getgc or (g and g.getgc),
+            getrawmetatable = getrawmetatable or (g and g.getrawmetatable),
+            isreadonly = isreadonly or (g and g.isreadonly),
+            setreadonly = setreadonly or (g and g.setreadonly),
+            makewriteable = make_writeable or (g and g.make_writeable),
+            getrenv = getrenv or (g and g.getrenv),
+        }
+        return apiCache
+    end
+
+    local function getReqFn()
+        local api = getApi()
+        if api.getrenv then
+            local okR, renv = pcall(api.getrenv)
+            if okR and type(renv) == "table" and type(renv.require) == "function" then
+                return renv.require
+            end
+        end
+        if type(require) == "function" then return require end
+        return nil
+    end
+
+    local function tryUnlock(tbl)
+        if type(tbl) ~= "table" then return false end
+        local api = getApi()
+        local frozen = (type(table.isfrozen) == "function" and table.isfrozen(tbl)) == true
+        local ro = (api.isreadonly and api.isreadonly(tbl)) == true
+        if not frozen and not ro then return true end
+        if rawequal(tbl, _G) then return false end
+        if api.setreadonly then
+            pcall(api.setreadonly, tbl, false)
+        elseif api.makewriteable then
+            pcall(api.makewriteable, tbl)
+        end
+        frozen = (type(table.isfrozen) == "function" and table.isfrozen(tbl)) == true
+        ro = (api.isreadonly and api.isreadonly(tbl)) == true
+        return (not frozen) and (not ro)
+    end
+
+    local function getGS()
+        if rsCache == nil then
+            local ok, rs = pcall(function() return game:GetService("ReplicatedStorage") end)
+            rsCache = ok and rs or false
+        end
+        if not rsCache then return nil end
+        local gsFolder = rsCache:FindFirstChild("GunScripts")
+        if not gsFolder then return nil end
+        return gsFolder
+    end
+
+    local function isSupported()
+        if supported == true then return true end
+        local now = clock()
+        if supported == false and (now - lastSupportCheck) < 2.5 then
+            return false
+        end
+        lastSupportCheck = now
+        local gsFolder = getGS()
+        if gsFolder and (gsFolder:FindFirstChild("GunStats") or gsFolder:FindFirstChild("GunLocalModule")) then
+            supported = true
+            return true
+        end
+        supported = false
+        return false
+    end
+
+    local function hasAnyModEnabled(W)
+        if type(W) ~= "table" then return false end
+        return W.RapidFire == true
+            or W.FullAuto == true
+            or W.NoShotCooldown == true
+            or W.InfClip == true
+            or W.FastReload == true
+            or W.InstantReload == true
+            or W.NoRecoil == true
+            or W.NoSpread == true
+            or W.NoEquipDelay == true
+            or W.NoForceZoom == true
+            or W.NoScopeOverlay == true
+    end
+
+    local function isModActive()
+        if not isSupported() then return false end
+        return hasAnyModEnabled(cfg().Westbound)
+    end
+
+    local function isWestboundGunTool(inst)
+        return typeof(inst) == "Instance" and inst:IsA("Tool") and inst:FindFirstChild("FullyLoaded") ~= nil
+    end
+
+    local function snapshotStats(gs)
+        if type(gs) ~= "table" or origStats[gs] then return origStats[gs] end
+        if not tryUnlock(gs) then return nil end
+        local snap = {}
+        for _, k in ipairs(STAT_KEYS) do
+            local v = rawget(gs, k)
+            snap[k] = (v == nil) and NIL or v
+        end
+        origStats[gs] = snap
+        return snap
+    end
+
+    local function buildStateKey(W)
+        return string.format("%s:%.2f:%s:%s:%s:%s:%s:%.2f:%s:%s:%.1f:%s:%.1f:%s:%s:%s",
+            W.RapidFire and "1" or "0", clamp(W.FireMult or 3.0, 1.1, 10.0),
+            W.FullAuto and "1" or "0", W.BypassFanCap ~= false and "1" or "0",
+            W.NoShotCooldown and "1" or "0", W.InfClip and "1" or "0",
+            W.FastReload and "1" or "0", clamp(W.ReloadMult or 3.0, 1.2, 12.0),
+            W.InstantReload and "1" or "0",
+            W.NoRecoil and "1" or "0", clamp(W.RecoilPct or 100, 10, 100),
+            W.NoSpread and "1" or "0", clamp(W.SpreadPct or 100, 10, 100),
+            W.NoEquipDelay and "1" or "0", W.NoForceZoom and "1" or "0",
+            W.NoScopeOverlay and "1" or "0")
+    end
+
+    local function patchStatTable(gs, W, stateKey)
+        if type(gs) ~= "table" then return end
+        if patchedStatKey[gs] == stateKey then return end
+        local snap = snapshotStats(gs)
+        if not snap or not tryUnlock(gs) then return end
+
+        local fireMult = clamp(W.FireMult or 3.0, 1.1, 10.0)
+        local relMult = clamp(W.ReloadMult or 3.0, 1.2, 12.0)
+        local recoilKeep = clamp(1 - (W.RecoilPct or 100) / 100, 0, 1)
+        local spreadKeep = clamp(1 - (W.SpreadPct or 100) / 100, 0, 1)
+
+        if snap.prepTime ~= NIL and type(snap.prepTime) == "number" then
+            rawset(gs, "prepTime", W.RapidFire and max(0.01, snap.prepTime / fireMult) or snap.prepTime)
+        end
+
+        if W.FullAuto then
+            rawset(gs, "AutoFire", true)
+        else
+            rawset(gs, "AutoFire", snap.AutoFire == NIL and nil or snap.AutoFire)
+        end
+
+        if snap.FanFire ~= NIL then
+            if (W.BypassFanCap ~= false) and (W.RapidFire or W.FullAuto) then
+                rawset(gs, "FanFire", false)
+            else
+                rawset(gs, "FanFire", snap.FanFire)
+            end
+        end
+
+        if snap.ReloadSpeed ~= NIL and type(snap.ReloadSpeed) == "number" then
+            if W.InstantReload then
+                rawset(gs, "ReloadSpeed", 0)
+            elseif W.FastReload then
+                rawset(gs, "ReloadSpeed", max(0.02, snap.ReloadSpeed / relMult))
+            else
+                rawset(gs, "ReloadSpeed", snap.ReloadSpeed)
+            end
+        end
+
+        if snap.ReloadAnimationSpeed ~= NIL and type(snap.ReloadAnimationSpeed) == "number" then
+            if W.InstantReload then
+                rawset(gs, "ReloadAnimationSpeed", max(snap.ReloadAnimationSpeed, 12))
+            elseif W.FastReload then
+                rawset(gs, "ReloadAnimationSpeed", min(30, snap.ReloadAnimationSpeed * relMult))
+            else
+                rawset(gs, "ReloadAnimationSpeed", snap.ReloadAnimationSpeed)
+            end
+        end
+
+        for _, accKey in ipairs({ "HipFireAccuracy", "ZoomAccuracy", "Spread" }) do
+            local sv = snap[accKey]
+            if sv ~= NIL and type(sv) == "number" then
+                rawset(gs, accKey, W.NoSpread and (sv * spreadKeep) or sv)
+            end
+        end
+
+        if snap.camShakeResist ~= NIL and type(snap.camShakeResist) == "number" then
+            if W.NoRecoil then
+                if recoilKeep <= 0.005 then
+                    rawset(gs, "camShakeResist", 999999)
+                else
+                    rawset(gs, "camShakeResist", snap.camShakeResist / recoilKeep)
+                end
+            else
+                rawset(gs, "camShakeResist", snap.camShakeResist)
+            end
+        end
+
+        for _, eqKey in ipairs({ "EquipDelay", "equipTime" }) do
+            local sv = snap[eqKey]
+            if sv ~= NIL and type(sv) == "number" then
+                rawset(gs, eqKey, W.NoEquipDelay and 0 or sv)
+            end
+        end
+
+        if snap.ForceZoom ~= NIL then
+            rawset(gs, "ForceZoom", W.NoForceZoom and false or snap.ForceZoom)
+        end
+
+        if snap.MaxShots ~= NIL and type(snap.MaxShots) == "number" then
+            rawset(gs, "MaxShots", W.InfClip and max(snap.MaxShots, 6) or snap.MaxShots)
+        end
+
+        patchedStatKey[gs] = stateKey
+    end
+
+    local function patchGunObj(obj, W, stateKey)
+        if type(obj) ~= "table" then return end
+        local gs = rawget(obj, "GunStats")
+        if type(gs) == "table" then
+            patchStatTable(gs, W, stateKey)
+        end
+        if patchedObjKey[obj] == stateKey then return end
+        if not origObjMeta[obj] then
+            origObjMeta[obj] = {
+                shakeCam = rawget(obj, "shakeCam"),
+                hasCustom = (rawget(obj, "shakeCam") ~= nil),
+            }
+        end
+        local meta = origObjMeta[obj]
+        if W.NoRecoil and (W.RecoilPct or 100) >= 100 then
+            rawset(obj, "shakeCam", noopShake)
+        else
+            rawset(obj, "shakeCam", meta.hasCustom and meta.shakeCam or nil)
+        end
+        if not W.InfClip and type(gs) == "table" then
+            local snap = origStats[gs]
+            local origMax = (snap and snap.MaxShots ~= NIL and type(snap.MaxShots) == "number") and snap.MaxShots or rawget(gs, "MaxShots")
+            local curShots = rawget(obj, "Shots")
+            if type(origMax) == "number" and type(curShots) == "number" and curShots > origMax then
+                rawset(obj, "Shots", origMax)
+                local curLbl = rawget(obj, "CurrentAmmo")
+                if typeof(curLbl) == "Instance" and curLbl:IsA("TextLabel") then
+                    pcall(function() curLbl.Text = tostring(origMax) end)
+                end
+            end
+        end
+        patchedObjKey[obj] = stateKey
+    end
+
+    local function ensureGlobalStats()
+        if globalGunStats then return globalGunStats end
+        if globalTried then return nil end
+        globalTried = true
+        local gsFolder = getGS()
+        local gsMod = gsFolder and gsFolder:FindFirstChild("GunStats")
+        local reqFn = getReqFn()
+        if gsMod and gsMod:IsA("ModuleScript") and reqFn then
+            local okM, tbl = pcall(reqFn, gsMod)
+            if okM and type(tbl) == "table" then
+                globalGunStats = tbl
+            end
+        end
+        return globalGunStats
+    end
+
+    local function collectNeededTools(char)
+        local needed = {}
+        local count = 0
+        if char then
+            for _, ch in ipairs(char:GetChildren()) do
+                if isWestboundGunTool(ch) and not gunObjs[ch] then
+                    needed[ch] = true
+                    count += 1
+                end
+            end
+        end
+        local bp = LP and LP:FindFirstChildOfClass("Backpack")
+        if bp then
+            for _, ch in ipairs(bp:GetChildren()) do
+                if isWestboundGunTool(ch) and not gunObjs[ch] then
+                    needed[ch] = true
+                    count += 1
+                end
+            end
+        end
+        return needed, count
+    end
+
+    local function startAsyncGcScan(char)
+        if scanRunning then return end
+        local api = getApi()
+        if not api.getgc then return end
+        local needed, remain = collectNeededTools(char)
+        if remain <= 0 then return end
+
+        scanRunning = true
+        lastGcScanAt = clock()
+        local myGen = scanGen
+
+        task.spawn(function()
+            local okG, objs = pcall(api.getgc, true)
+            if myGen ~= scanGen or isUnloaded then
+                scanRunning = false
+                return
+            end
+            if okG and type(objs) == "table" then
+                local sliceT = clock()
+                for i = 1, #objs do
+                    if (i % 900) == 0 and (clock() - sliceT) > 0.0025 then
+                        task.wait()
+                        sliceT = clock()
+                        if myGen ~= scanGen or isUnloaded then
+                            scanRunning = false
+                            return
+                        end
+                    end
+                    local obj = objs[i]
+                    if type(obj) == "table" then
+                        local tl = rawget(obj, "Tool")
+                        if typeof(tl) == "Instance" and tl:IsA("Tool") and rawget(obj, "GunStats") ~= nil then
+                            gunObjs[tl] = obj
+                            if needed[tl] then
+                                needed[tl] = nil
+                                remain -= 1
+                                if remain <= 0 then
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            scanRunning = false
+            lastStateKey = nil
+        end)
+    end
+
+    local function restoreAll()
+        scanGen += 1
+        scanRunning = false
+        for gs, snap in pairs(origStats) do
+            if type(gs) == "table" and tryUnlock(gs) then
+                for k, origVal in pairs(snap) do
+                    rawset(gs, k, (origVal == NIL) and nil or origVal)
+                end
+            end
+        end
+        for tool, obj in pairs(gunObjs) do
+            if type(obj) == "table" then
+                local meta = origObjMeta[obj]
+                if meta then
+                    rawset(obj, "shakeCam", meta.hasCustom and meta.shakeCam or nil)
+                end
+                local gs = rawget(obj, "GunStats")
+                local snap = gs and origStats[gs]
+                local origMax = (snap and snap.MaxShots ~= NIL and type(snap.MaxShots) == "number") and snap.MaxShots or (gs and rawget(gs, "MaxShots"))
+                local curShots = rawget(obj, "Shots")
+                if type(origMax) == "number" and type(curShots) == "number" and curShots > origMax then
+                    rawset(obj, "Shots", origMax)
+                    local curLbl = rawget(obj, "CurrentAmmo")
+                    if typeof(curLbl) == "Instance" and curLbl:IsA("TextLabel") then
+                        pcall(function() curLbl.Text = tostring(origMax) end)
+                    end
+                end
+            end
+        end
+        for sg, origEn in pairs(scopedGuis) do
+            if typeof(sg) == "Instance" and sg.Parent then
+                pcall(function() sg.Enabled = origEn end)
+            end
+        end
+        table.clear(scopedGuis)
+        table.clear(patchedStatKey)
+        lastStateKey = nil
+    end
+
+    local function patchAllKnown(W, stateKey)
+        local gsTbl = ensureGlobalStats()
+        if type(gsTbl) == "table" then
+            for _, v in next, gsTbl do
+                if type(v) == "table" and (rawget(v, "GunType") ~= nil or rawget(v, "prepTime") ~= nil) then
+                    patchStatTable(v, W, stateKey)
+                end
+            end
+        end
+        for tool, obj in pairs(gunObjs) do
+            if typeof(tool) == "Instance" and tool.Parent then
+                patchGunObj(obj, W, stateKey)
+            end
+        end
+    end
+
+    local function applyLiveToolState(obj, W)
+        if type(obj) ~= "table" then return end
+        local gs = rawget(obj, "GunStats")
+
+        if W.NoScopeOverlay and type(gs) == "table" then
+            local sg = rawget(gs, "ScopeGui")
+            if typeof(sg) == "Instance" and sg:IsA("LayerCollector") then
+                if scopedGuis[sg] == nil then
+                    scopedGuis[sg] = sg.Enabled
+                end
+                if sg.Enabled then
+                    pcall(function() sg.Enabled = false end)
+                end
+            end
+            local sc = rawget(gs, "Scope")
+            if typeof(sc) == "Instance" and sc:IsA("GuiObject") and sc.Visible then
+                pcall(function() sc.Visible = false end)
+            end
+        else
+            local sg = type(gs) == "table" and rawget(gs, "ScopeGui")
+            if typeof(sg) == "Instance" and scopedGuis[sg] ~= nil then
+                pcall(function() sg.Enabled = scopedGuis[sg] end)
+                scopedGuis[sg] = nil
+            end
+        end
+
+        if W.NoShotCooldown and W.RapidFire then
+            if rawget(obj, "shotDebounce") == true then
+                rawset(obj, "shotDebounce", false)
+            end
+        end
+
+        if W.InfClip then
+            local snap = type(gs) == "table" and origStats[gs]
+            local origMax = (snap and snap.MaxShots ~= NIL and type(snap.MaxShots) == "number") and snap.MaxShots
+                or (type(gs) == "table" and type(rawget(gs, "MaxShots")) == "number" and rawget(gs, "MaxShots")) or 6
+            local wantShots = max(origMax, 6)
+            local curShots = rawget(obj, "Shots")
+            if type(curShots) == "number" and curShots < 5 then
+                rawset(obj, "Shots", wantShots)
+                local curLbl = rawget(obj, "CurrentAmmo")
+                if typeof(curLbl) == "Instance" and curLbl:IsA("TextLabel") then
+                    pcall(function() curLbl.Text = tostring(wantShots) end)
+                end
+            end
+            if rawget(obj, "reloading") == true then
+                rawset(obj, "reloading", false)
+                rawset(obj, "cancelReloading", true)
+                rawset(obj, "reloadManual", false)
+            end
+        end
+    end
+
+    local function update(dt)
+        local W = cfg().Westbound
+        if not isSupported() then return end
+        if not hasAnyModEnabled(W) then
+            if lastStateKey ~= nil then
+                restoreAll()
+            end
+            return
+        end
+
+        local char = (LP and (getChar(LP) or LP.Character)) or nil
+        local stateKey = buildStateKey(W)
+        local now = clock()
+
+        if stateKey ~= lastStateKey or (now - lastFullScanAt) >= 1.0 then
+            lastStateKey = stateKey
+            lastFullScanAt = now
+            patchAllKnown(W, stateKey)
+        end
+
+        if (not scanRunning) and (now - lastGcScanAt) >= 2.5 then
+            local _, unmapped = collectNeededTools(char)
+            if unmapped > 0 then
+                startAsyncGcScan(char)
+            end
+        end
+
+        local eqTool = char and char:FindFirstChildOfClass("Tool") or nil
+        if eqTool and isWestboundGunTool(eqTool) then
+            local obj = gunObjs[eqTool]
+            if obj then
+                if patchedObjKey[obj] ~= stateKey then
+                    patchGunObj(obj, W, stateKey)
+                end
+                applyLiveToolState(obj, W)
+            end
+        end
+    end
+
+    local function rescan()
+        if not isSupported() then return 0 end
+        globalTried = false
+        globalGunStats = nil
+        table.clear(gunObjs)
+        table.clear(patchedStatKey)
+        lastStateKey = nil
+        lastGcScanAt = -10
+        local char = (LP and (getChar(LP) or LP.Character)) or nil
+        startAsyncGcScan(char)
+        if hasAnyModEnabled(cfg().Westbound) then
+            patchAllKnown(cfg().Westbound, buildStateKey(cfg().Westbound))
+        end
+        local cnt = 0
+        for _ in pairs(origStats) do cnt += 1 end
+        return cnt
+    end
+
+    local function getStatusText()
+        if not isSupported() then
+            return "Статус: Westbound не обнаружен на этом сервере (GunScripts отсутствует). Модуль в режиме ожидания."
+        end
+        local hooked = 0
+        for tl, obj in pairs(gunObjs) do
+            if typeof(tl) == "Instance" and tl.Parent and obj then hooked += 1 end
+        end
+        local char = (LP and (getChar(LP) or LP.Character)) or nil
+        local eq = char and char:FindFirstChildOfClass("Tool") or nil
+        if eq and isWestboundGunTool(eq) then
+            local obj = gunObjs[eq]
+            local gs = obj and rawget(obj, "GunStats")
+            if type(gs) == "table" then
+                local pt = rawget(gs, "prepTime")
+                local rs = rawget(gs, "ReloadSpeed")
+                local sh = rawget(obj, "Shots")
+                local mx = rawget(gs, "MaxShots")
+                return string.format("Игра: Westbound | Ствол: %s | Патроны: %s/%s | Задержка: %.2fs | Перезарядка: %.2fs | Найдено стволов: %d",
+                    eq.Name, tostring(sh or "?"), tostring(mx or "?"),
+                    type(pt) == "number" and pt or 0,
+                    type(rs) == "number" and rs or 0,
+                    hooked)
+            end
+            return string.format("Игра: Westbound | Ствол: %s (идёт привязка...) | Найдено стволов: %d", eq.Name, hooked)
+        end
+        return string.format("Игра: Westbound обнаружен | Возьмите оружие в руки или используйте моды | Привязано стволов: %d", hooked)
+    end
+
+    return {
+        isSupported = isSupported,
+        isModActive = isModActive,
+        update = update,
+        rescan = rescan,
+        reset = restoreAll,
+        cleanup = restoreAll,
+        getStatusText = getStatusText,
+    }
+end)()
 local SaveManager
 Library, SaveManager = (function()
     local TweenSvc = game:GetService("TweenService")
@@ -23676,8 +24283,8 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 6 or order == 7 or order == 10 then
-                local secTxt = (order == 1 and "БОЙ И ФАРМ") or (order == 6 and "ВХ И УГРОЗЫ") or (order == 7 and "ВИЗУАЛ И МИР") or "СИСТЕМА"
+            if order == 1 or order == 6 or order == 7 or order == 10 or order == 12 then
+                local secTxt = (order == 1 and "БОЙ И ФАРМ") or (order == 6 and "ВХ И УГРОЗЫ") or (order == 7 and "ВИЗУАЛ И МИР") or (order == 10 and "СИСТЕМА") or "ИГРЫ"
                 regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 16),
                     BackgroundTransparency = 1,
@@ -24149,6 +24756,7 @@ local Tabs = {
     World     = Window:AddTab("Мир и Камера", "globe"),
     Help      = Window:AddTab("Справка", "info"),
     UI        = Window:AddTab("Настройки UI", "settings"),
+    Westbound = Window:AddTab("Westbound", "weapon"),
 }
 
 local SYNC = {}
@@ -27898,6 +28506,13 @@ do
             Wp.FastReload, Wp.InstantReload, Wp.NoEquipDelay = false, false, false
             Wp.RangeBoost, Wp.BulletSpeedBoost, Wp.NoBulletDrop = false, false, false
         end
+        if root.Westbound then
+            local Wb = root.Westbound
+            Wb.RapidFire, Wb.FullAuto, Wb.NoShotCooldown = false, false, false
+            Wb.InfClip, Wb.FastReload, Wb.InstantReload = false, false, false
+            Wb.NoRecoil, Wb.NoSpread, Wb.NoEquipDelay = false, false, false
+            Wb.NoForceZoom, Wb.NoScopeOverlay = false, false
+        end
         if root.Protection then
             local Pr = root.Protection
             Pr.AntiFling, Pr.AntiRagdoll, Pr.AntiSit, Pr.AntiAFK = false, false, false, false
@@ -27936,6 +28551,7 @@ do
         Fx.clearLocalEffects()
         ThirdPerson.restore()
         Aimbot.cleanup()
+        if Westbound and Westbound.cleanup then Westbound.cleanup() end
         Movement.cleanup()
         Combat.cleanup()
         WorldMod.restore()
@@ -28727,6 +29343,24 @@ do
     if p.Weapon.BulletSpeedBoost == nil then p.Weapon.BulletSpeedBoost = false end
     if type(p.Weapon.BulletSpeedMult) ~= "number" then p.Weapon.BulletSpeedMult = 3.0 end
     if p.Weapon.NoBulletDrop == nil then p.Weapon.NoBulletDrop = false end
+    if type(p.Westbound) ~= "table" then p.Westbound = {} end
+    local wb = p.Westbound
+    if wb.RapidFire == nil then wb.RapidFire = false end
+    if type(wb.FireMult) ~= "number" or wb.FireMult < 1.1 then wb.FireMult = 3.0 end
+    if wb.FullAuto == nil then wb.FullAuto = false end
+    if wb.BypassFanCap == nil then wb.BypassFanCap = true end
+    if wb.NoShotCooldown == nil then wb.NoShotCooldown = false end
+    if wb.InfClip == nil then wb.InfClip = false end
+    if wb.FastReload == nil then wb.FastReload = false end
+    if type(wb.ReloadMult) ~= "number" or wb.ReloadMult < 1.1 then wb.ReloadMult = 3.0 end
+    if wb.InstantReload == nil then wb.InstantReload = false end
+    if wb.NoRecoil == nil then wb.NoRecoil = false end
+    if type(wb.RecoilPct) ~= "number" then wb.RecoilPct = 100 end
+    if wb.NoSpread == nil then wb.NoSpread = false end
+    if type(wb.SpreadPct) ~= "number" then wb.SpreadPct = 100 end
+    if wb.NoEquipDelay == nil then wb.NoEquipDelay = false end
+    if wb.NoForceZoom == nil then wb.NoForceZoom = false end
+    if wb.NoScopeOverlay == nil then wb.NoScopeOverlay = false end
     if type(p.Crosshair) ~= "table" then p.Crosshair = {} end
     if p.Crosshair.TargetReact == nil then p.Crosshair.TargetReact = false end
     if typeof(p.Crosshair.TargetReactColor) ~= "Color3" then p.Crosshair.TargetReactColor = rgb(242, 66, 94) end
@@ -28989,6 +29623,165 @@ do
 end
 end
 
+do
+    CUR_TAB, CUR_GROUP = "Westbound", "Темп стрельбы и Авто-огонь"
+    local wbl = Tabs.Westbound:AddLeftGroupbox("Темп стрельбы и Авто-огонь")
+    local wbStatusLbl = wbl:AddLabel("Статус: проверка Westbound...", true)
+
+    addToggle(wbl, "WbRapidFire", "Rapid Fire (Скорострельность)", { "Westbound", "RapidFire" },
+        "Уменьшает prepTime в GunStats — ускоряет выстрелы для винтовок, дробовиков, револьверов и снайперок Westbound.",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+    withDep(wbl, "WbRapidFire", true, function(d)
+        addSlider(d, "WbFireMult", "Множитель скорострельности (x)", { "Westbound", "FireMult" }, 1.2, 10.0, 1,
+            "Во сколько раз сократить задержку prepTime между выстрелами.")
+        addToggle(d, "WbBypassFanCap", "Снять лимит FanFire (0.16s)", { "Westbound", "BypassFanCap" },
+            "Отключает принудительный порог 0.16-0.20 сек у револьверов и позволяет зажимать из них даже в прицеле.")
+        addToggle(d, "WbNoShotCooldown", "Сброс кулдауна (No Debounce)", { "Westbound", "NoShotCooldown" },
+            "Моментально сбрасывает shotDebounce у текущего оружия, позволяя стрелять с максимальной частотой кликов.")
+    end)
+    addToggle(wbl, "WbFullAuto", "Авто-огонь для всех стволов (Full Auto)", { "Westbound", "FullAuto" },
+        "Включает AutoFire на любых винтовках, дробовиках и револьверах — достаточно зажать ЛКМ.",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+
+    CUR_GROUP = "Боеприпасы и Перезарядка"
+    local wba = Tabs.Westbound:AddLeftGroupbox("Боеприпасы и Перезарядка")
+    addToggle(wba, "WbInfClip", "Бесконечный магазин (Без перезарядки)", { "Westbound", "InfClip" },
+        "Удерживает Shots >= 5 и MaxShots >= 6, чтобы однозарядные и обычные стволы не уходили в перезарядку (для полной серверной синхронизации можно использовать Instant Reload).",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+    addToggle(wba, "WbFastReload", "Быстрая перезарядка (ReloadSpeed)", { "Westbound", "FastReload" },
+        "Уменьшает задержку ReloadSpeed и ускоряет анимацию перезарядки (работает для полной и поштучной перезарядки).",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+    withDep(wba, "WbFastReload", true, function(d)
+        addSlider(d, "WbReloadMult", "Ускорение перезарядки (x)", { "Westbound", "ReloadMult" }, 1.2, 12.0, 1,
+            "Во сколько раз ускорить ReloadSpeed и ReloadAnimationSpeed.")
+    end)
+    addToggle(wba, "WbInstantReload", "Мгновенная перезарядка (0 сек)", { "Westbound", "InstantReload" },
+        "Обнуляет ReloadSpeed и разгоняет анимацию перезарядки — полезно для Sharps / Gold Buffalo Rifle и дробовиков с полной синхронизацией патронов.",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+
+    CUR_GROUP = "Точность и Отдача"
+    local wbr = Tabs.Westbound:AddRightGroupbox("Точность и Отдача")
+    addToggle(wbr, "WbNoRecoil", "Убрать отдачу камеры (No Recoil)", { "Westbound", "NoRecoil" },
+        "Повышает camShakeResist и отключает shakeCam на активном оружии Westbound (убирает как вертикальный подброс, так и горизонтальную тряску).",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+    withDep(wbr, "WbNoRecoil", true, function(d)
+        addSlider(d, "WbRecoilPct", "Снижение отдачи (%)", { "Westbound", "RecoilPct" }, 10, 100, 0,
+            "100% — полное отключение shakeCam; меньше 100% — смягчение через camShakeResist.")
+    end)
+    addToggle(wbr, "WbNoSpread", "Убрать разброс пуль (No Spread)", { "Westbound", "NoSpread" },
+        "Снижает или полностью обнуляет HipFireAccuracy, ZoomAccuracy и Spread — пули летят точно в перекрестие даже от бедра и на автомате.",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+    withDep(wbr, "WbNoSpread", true, function(d)
+        addSlider(d, "WbSpreadPct", "Снижение разброса (%)", { "Westbound", "SpreadPct" }, 10, 100, 0,
+            "100% — абсолютная точность 0; меньше 100% — пропорциональное сужение разброса.")
+    end)
+
+    CUR_GROUP = "Оптика и Удобство (Westbound)"
+    local wbh = Tabs.Westbound:AddRightGroupbox("Оптика и Удобство (Westbound)")
+    addToggle(wbh, "WbNoEquipDelay", "Мгновенное доставание (No Equip Delay)", { "Westbound", "NoEquipDelay" },
+        "Обнуляет EquipDelay и equipTime при переключении оружия в руках.",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+    addToggle(wbh, "WbNoForceZoom", "Убрать принудительный зум (ForceZoom)", { "Westbound", "NoForceZoom" },
+        "Отключает ForceZoom (например, на Henry Rifle), чтобы камера не дёргалась в прицел перед выстрелом.",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+    addToggle(wbh, "WbNoScopeOverlay", "Убрать чёрную рамку прицела (Scope)", { "Westbound", "NoScopeOverlay" },
+        "Скрывает затемнённый оверлей ScopeGui у снайперских винтовок (Sharps Rifle, Gold Buffalo Rifle) во время прицеливания.",
+        function(v)
+            if not v then Westbound.reset() end
+        end)
+
+    CUR_GROUP = "Управление Westbound"
+    local wbm = Tabs.Westbound:AddRightGroupbox("Управление Westbound")
+    wbm:AddButton({
+        Text = "Пресет: Westbound PvP (Оптимальный)",
+        Tooltip = "Включает Rapid x3, Full Auto, снятие лимита FanFire, мгновенную перезарядку, 100% No Recoil / No Spread, No Equip Delay и No ForceZoom.",
+        Func = function()
+            local W = cfg().Westbound
+            W.RapidFire = true
+            W.FireMult = 3.0
+            W.FullAuto = true
+            W.BypassFanCap = true
+            W.NoShotCooldown = false
+            W.InstantReload = true
+            W.NoRecoil = true
+            W.RecoilPct = 100
+            W.NoSpread = true
+            W.SpreadPct = 100
+            W.NoEquipDelay = true
+            W.NoForceZoom = true
+            W.NoScopeOverlay = true
+            syncUI()
+            Library:Notify({ Title = "Westbound", Description = "Оптимальный PvP-пресет Westbound включён", Time = 2.5 })
+        end,
+    })
+    wbm:AddButton({
+        Text = "Обновить статус и пересканировать",
+        Tooltip = "Повторно привязывает текущее оружие в рюкзаке и руках к контроллерам GunLocalModule и обновляет строку статуса.",
+        Func = function()
+            Westbound.rescan()
+            if wbStatusLbl and wbStatusLbl.SetText then
+                pcall(function() wbStatusLbl:SetText(Westbound.getStatusText()) end)
+            end
+            Library:Notify({ Title = "Westbound", Description = "Оружие Westbound пересканировано", Time = 2.0 })
+        end,
+    })
+    wbm:AddButton({
+        Text = "Сбросить все моды Westbound",
+        Tooltip = "Выключает все переключатели Westbound и откатывает GunStats и контроллеры оружия к оригинальным значениям.",
+        Func = function()
+            local W = cfg().Westbound
+            W.RapidFire = false
+            W.FullAuto = false
+            W.NoShotCooldown = false
+            W.InfClip = false
+            W.FastReload = false
+            W.InstantReload = false
+            W.NoRecoil = false
+            W.NoSpread = false
+            W.NoEquipDelay = false
+            W.NoForceZoom = false
+            W.NoScopeOverlay = false
+            Westbound.reset()
+            syncUI()
+            if wbStatusLbl and wbStatusLbl.SetText then
+                pcall(function() wbStatusLbl:SetText(Westbound.getStatusText()) end)
+            end
+            Library:Notify({ Title = "Westbound", Description = "Моды Westbound отключены и сброшены", Time = 2.0 })
+        end,
+    })
+
+    if wbStatusLbl and wbStatusLbl.SetText then
+        pcall(function() wbStatusLbl:SetText(Westbound.getStatusText()) end)
+    end
+    task.spawn(function()
+        while not isUnloaded do
+            if Window and Window._visible and Tabs.Westbound and Tabs.Westbound.page and Tabs.Westbound.page.Visible then
+                if wbStatusLbl and wbStatusLbl.SetText then
+                    pcall(function() wbStatusLbl:SetText(Westbound.getStatusText()) end)
+                end
+            end
+            task.wait(0.6)
+        end
+    end)
+end
 local function cleanup()
     if cleaned then return end
     cleaned, isUnloaded = true, true
@@ -29021,6 +29814,7 @@ local function cleanup()
 
     Aware.cleanup()
     Aimbot.cleanup()
+    if Westbound and Westbound.cleanup then Westbound.cleanup() end
     Movement.cleanup()
     Combat.cleanup()
     ThirdPerson.restore()
@@ -29276,6 +30070,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("movement", Movement.update, dt)
     run("third person", ThirdPerson.update)
     run("aimbot", Aimbot.update, dt)
+    run("westbound", Westbound.update, dt)
     run("combat", Combat.update, dt)
     run("self chams", Fx.updateSelfChams)
     run("local effects", Fx.updateLocalEffects, dt)
@@ -29333,6 +30128,9 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 local w, o = p.World, p.Optimization
                 local optOn = o and (o.FPSBoostLevel ~= "Выкл (Off)")
                 Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.AmbientEnabled or w.Grading or w.BloomEnabled or optOn)
+            end
+            if Tabs.Westbound and Tabs.Westbound.SetActiveDot then
+                Tabs.Westbound:SetActiveDot(Westbound and Westbound.isModActive and Westbound.isModActive() or false)
             end
         end
     end

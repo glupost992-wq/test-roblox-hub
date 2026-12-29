@@ -16,6 +16,7 @@ local Tabs = {
     World     = Window:AddTab("Мир и Камера", "globe"),
     Help      = Window:AddTab("Справка", "info"),
     UI        = Window:AddTab("Настройки UI", "settings"),
+    Westbound = Window:AddTab("Westbound", "weapon"),
 }
 
 local SYNC = {}

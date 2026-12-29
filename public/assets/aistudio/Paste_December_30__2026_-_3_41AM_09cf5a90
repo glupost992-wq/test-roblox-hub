@@ -1,0 +1,1030 @@
+-- Decompiled with Potassium's decompiler.
+
+local class = require(game.ReplicatedStorage.General.LuaOO.class);
+local GunVariables = require(script:WaitForChild("GunVariables"));
+local RunService = game:GetService("RunService");
+local TweenService = game:GetService("TweenService");
+math.randomseed(tick());
+local AmmoHud = script.Parent:WaitForChild("AmmoHud");
+local Scope = script:WaitForChild("Scope");
+local u1 = 2;
+local u2 = 0.8;
+local v4 = class(function(p3) -- Line: 36
+    -- upvalues: GunVariables (copy)
+    p3.Mobile = require(script.Parent:WaitForChild("MobileTools"));
+    p3.Character = GunVariables.player.Character;
+
+    if not p3.Character or p3.Character.Parent == nil then
+        repeat
+            wait();
+        until GunVariables.player.Character and GunVariables.player.Character.Parent == workspace;
+
+        p3.Character = GunVariables.player.Character;
+    end;
+
+    p3.Humanoid = p3.Character:WaitForChild("Humanoid");
+    p3.Root = p3.Character:WaitForChild("HumanoidRootPart");
+
+    return p3;
+end);
+
+function v4.CreateGun(p5, p6) -- Line: 50
+    p5.GunInfo = p6;
+    p5.GunStats = p6.GunStats;
+    p5.Tool = p6.Tool;
+    p5.AmmoType = p6.GunStats.AmmoName;
+    p5.Sounds = p6.Sounds;
+    p5.ShotsFired = 0;
+    p5:SetUpGun();
+end;
+
+function v4.CreateUniqueId(p7) -- Line: 65
+    p7.ShotsFired = p7.ShotsFired + 1;
+
+    return p7.ShotsFired;
+end;
+
+function v4.SetUpGrip(p8) -- Line: 112
+    local RightHand = p8.Tool.Parent:FindFirstChild("RightHand");
+    RightHand:WaitForChild("RightGrip"):Destroy();
+    p8.Tool.Handle.RightGrip.Part0 = RightHand;
+end;
+
+function v4.StopAnimations(p9, p10) -- Line: 120
+    for _, v in next, p9.Animations do
+        v:Stop(p10);
+    end;
+end;
+
+function v4.LoadAnimations(p11, p12) -- Line: 126
+    wait(0.5);
+
+    for i, v in next, p12 do
+        local Animation = Instance.new("Animation");
+        Animation.AnimationId = v;
+        Animation.Parent = script.Parent;
+        p12[i] = p11.Humanoid:LoadAnimation(Animation);
+    end;
+
+    p11.Animations = p12;
+
+    return p12;
+end;
+
+function v4.ChangeTransparency(p13, p14, p15) -- Line: 140
+    -- upvalues: GunVariables (copy)
+    p14.Transparency = p15;
+    GunVariables.Events.ChangePropertyEvent:FireServer(p14, {
+        Transparency = p15
+    });
+end;
+
+function v4.SetToolTransparency(p16, p17, p18) -- Line: 145
+    -- upvalues: GunVariables (copy)
+    for _, v in next, p16.Tool:GetChildren() do
+        if v:IsA("BasePart") then
+            v.Transparency = p17;
+
+            if not p18 then
+                GunVariables.Events.ChangePropertyEvent:FireServer(v, {
+                    Transparency = p17
+                });
+            end;
+        end;
+    end;
+end;
+
+function v4.ToggleDisplayTool(p19, p20) -- Line: 156
+    -- upvalues: GunVariables (copy)
+    local v21 = p20 and 0 or 1;
+
+    if p19.Tool.ToolTip == "Main" and GunVariables.player.Loadout.Primary.Value == p19.Tool.Name then
+        local PrimaryDisplay = p19.Character:FindFirstChild("PrimaryDisplay");
+
+        if PrimaryDisplay then
+            for _, v in next, PrimaryDisplay:GetChildren() do
+                v.Transparency = v21;
+                GunVariables.Events.ChangePropertyEvent:FireServer(v, {
+                    Transparency = v21
+                });
+            end;
+
+            local Bottom = PrimaryDisplay:FindFirstChild("Bottom");
+            local v22 = Bottom and Bottom:FindFirstChild("Beam");
+
+            if v22 then
+                v22.Enabled = p20;
+                GunVariables.Events.ChangePropertyEvent:FireServer(v22, {
+                    Enabled = p20
+                });
+            end;
+        end;
+    else
+        local v23 = p19.Tool.ToolTip == "Pistol" and p19.Character:FindFirstChild("PistolDisplay");
+
+        if v23 then
+            for _, v in next, v23:GetChildren() do
+                if v.Name ~= "FakePart" then
+                    v.Transparency = v21;
+                end;
+
+                GunVariables.Events.ChangePropertyEvent:FireServer(v, {
+                    Transparency = v21
+                });
+            end;
+        end;
+    end;
+end;
+
+function v4.SetUpGun(u24) -- Line: 193
+    -- upvalues: Scope (copy), GunVariables (copy), AmmoHud (copy)
+    if u24.GunStats.ScopeGui then
+        u24.GunStats.ScopeGui = Scope:Clone();
+        u24.GunStats.Scope = u24.GunStats.ScopeGui:WaitForChild("Scope");
+    end;
+
+    u24.Handle = u24.Tool:WaitForChild("Handle");
+    u24.AmmoVal = GunVariables.player:WaitForChild("Consumables"):WaitForChild(u24.AmmoType);
+    u24.TotalAmmoClient = u24.AmmoVal.Value;
+    u24.NewAmmoGui = AmmoHud:Clone();
+    u24.NewFrame = u24.NewAmmoGui:WaitForChild("Frame");
+    u24.ImageLabel = u24.NewFrame:WaitForChild("ImageLabel");
+    u24.CurrentAmmo = u24.ImageLabel:WaitForChild("Current");
+    u24.TotalAmmo = u24.ImageLabel:WaitForChild("Total");
+    u24.isVibrationSupported = GunVariables.HapticService:IsVibrationSupported(Enum.UserInputType.Gamepad1);
+    u24.Mouse = nil;
+    u24.Equipped = false;
+    u24.shotDebounce = false;
+    u24.reloading = false;
+    u24.reloadManual = false;
+    u24.cancelReloading = false;
+    u24.Shots = 0;
+
+    if u24.Tool:WaitForChild("FullyLoaded").Value then
+        u24.Shots = u24.GunStats.MaxShots;
+    end;
+
+    u24.TotalAmmo.Text = u24.TotalAmmoClient;
+    u24.CurrentAmmo.Text = u24.Shots;
+    u24.AmmoChangedConnection = nil;
+    local Value = u24.AmmoVal.Value;
+    u24.AmmoChangedConnection = u24.AmmoVal.Changed:connect(function() -- Line: 235
+        -- upvalues: u24 (copy), Value (ref)
+        if Value < u24.AmmoVal.Value then
+            u24.TotalAmmoClient = u24.AmmoVal.Value;
+        end;
+
+        Value = u24.AmmoVal.Value;
+        u24.TotalAmmo.Text = u24.TotalAmmoClient;
+    end);
+    u24.Tool.Equipped:connect(function(p25) -- Line: 243
+        -- upvalues: u24 (copy)
+        u24:OnEquipped(p25);
+    end);
+    u24:SetToolTransparency(1);
+end;
+
+function v4.changeAmmoGui(p26, p27) -- Line: 250
+    -- upvalues: GunVariables (copy)
+    local _ = p26.Shots;
+    local v28 = p26.CurrentAmmo:Clone();
+    v28.Position = v28.Position - UDim2.new(0, 0, 0.55, 0);
+    v28.Text = p26.Shots;
+    v28.Parent = p26.ImageLabel;
+    p26.CurrentAmmo:TweenPosition(UDim2.new(0.075, 0, 1, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Sine, 0.2, true);
+    v28:TweenPosition(UDim2.new(0.075, 0, 0.25, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Sine, 0.2, true);
+    GunVariables.debris:AddItem(p26.CurrentAmmo, 1);
+    p26.CurrentAmmo = v28;
+end;
+
+function v4.shakeCam(p29) -- Line: 263
+    -- upvalues: GunVariables (copy)
+    p29:updateHapticFeedback(30 / p29.GunStats.camShakeResist, "Both", 0.2, 120 / p29.GunStats.camShakeResist);
+    local v30 = math.random(8, 12) / p29.GunStats.camShakeResist;
+    local v31 = math.random(-6, 6) / 400;
+    local Vector3_new_ret = Vector3.new(v30, v31, 0);
+    GunVariables.CameraController:SetRecoil(Vector3_new_ret, 0.08, 0.5);
+end;
+
+function v4.shootBullet(p32, p33, p34, p35) -- Line: 277
+    -- upvalues: u1 (ref), GunVariables (copy)
+    local v36 = p32.Handle.CFrame * p32.GunStats.FiringOffset.p;
+    local v37;
+
+    if p32.zooming then
+        v37 = p32.GunStats.ZoomAccuracy;
+    elseif p35 then
+        v37 = p32.GunStats.HipFireAccuracy * u1;
+    elseif p32.GunStats.AutoFire then
+        if p32.zooming then
+            v37 = p32.GunStats.ZoomAccuracy * u1;
+        else
+            v37 = p32.GunStats.HipFireAccuracy * u1;
+        end;
+    else
+        v37 = p32.GunStats.HipFireAccuracy;
+    end;
+
+    for i = 1, not p32.GunStats.BulletCount and 1 or p32.GunStats.BulletCount do
+        local v38 = math.random(-v37, v37) / 1000;
+        local v39 = math.random(-v37, v37) / 1000;
+        local v40 = CFrame.new(v36, p34) * CFrame.Angles(v39, v38, 0);
+        local v41 = {
+            Speed = 80,
+            AmmoType = p32.GunStats.AmmoName,
+            cframe = v40,
+            Tool = p32.Tool,
+            BulletOwner = GunVariables.player,
+            PlayerRootPos = p32.Root.Position,
+            GunType = p32.GunStats.GunType,
+            ShotID = p32:CreateUniqueId()
+        };
+        GunVariables.CreateShot.CreateShot(v41);
+        local _ = i;
+    end;
+
+    p32:shakeCam();
+end;
+
+function v4.MoveControlGuisUpOrDown(p42, p43) -- Line: 326
+    -- upvalues: GunVariables (copy)
+    local v44 = p43 == "Up" and 15 or (p43 == "Down" and 1 or nil);
+
+    if GunVariables.InputType.Value == "touch" and GunVariables.player.PlayerGui then
+        print("Moving:", p43);
+        local TouchGui = GunVariables.player.PlayerGui:FindFirstChild("TouchGui");
+        local ContextActionGui = GunVariables.player.PlayerGui:FindFirstChild("ContextActionGui");
+
+        if TouchGui then
+            TouchGui.DisplayOrder = v44;
+        end;
+
+        if ContextActionGui then
+            ContextActionGui.DisplayOrder = v44;
+        end;
+    end;
+end;
+
+function v4.enableSecondFireButton(p45, p46) -- Line: 346
+end;
+
+function v4.cycleZoom(p47, p48, p49) -- Line: 363
+    -- upvalues: GunVariables (copy)
+    if p48 then
+        if p47.ZoomingIn then
+            return;
+        end;
+
+        if not (p47.reloading or p47.shotDebounce) then
+            GunVariables.animType.Value = p47.GunStats.toolZoomAnimationType;
+            p47:PlayAnimation("Zoom", true);
+        end;
+
+        if p47.GunStats.Scope then
+            p47.ZoomingIn = true;
+            p47.WasInFirstPerson = (p47.Root.Position - workspace.CurrentCamera.CFrame.Position).magnitude < 2.5;
+            GunVariables.UserInputService.MouseIconEnabled = false;
+            GunVariables.player.CameraMaxZoomDistance = 0;
+            wait(0.2);
+
+            if not (p47.Equipped and p47.Mouse) then
+                p47.ZoomingIn = false;
+
+                return;
+            end;
+
+            local ViewSizeX = p47.Mouse.ViewSizeX;
+            local ViewSizeY = p47.Mouse.ViewSizeY;
+
+            if ViewSizeY * 1.6 < ViewSizeX then
+                p47.GunStats.Scope.Size = UDim2.new(0, ViewSizeX, 0, ViewSizeX * 0.625);
+            else
+                p47.GunStats.Scope.Size = UDim2.new(0, ViewSizeY * 1.6, 0, ViewSizeY);
+            end;
+
+            p47:SetToolTransparency(1, true);
+            p47.GunStats.Scope.Visible = true;
+            p47:MoveControlGuisUpOrDown("Up");
+            p47.ZoomingIn = false;
+        end;
+
+        p47.zooming = true;
+        GunVariables.MouseLockEnabled.Value = true;
+        GunVariables.UserInputService.MouseDeltaSensitivity = p47.GunStats.ZoomMouseSpeed;
+        GunVariables.player.StateConfig.GamepadZoom.Value = p47.GunStats.ZoomMouseSpeed;
+        GunVariables.CameraController:SetFOV(p47.GunStats.ZoomFOV, 0.25);
+        p47.Character.WalkState.Value = "Zooming";
+        p47:enableSecondFireButton(true);
+
+        return;
+    end;
+
+    p47:enableSecondFireButton(false);
+    p47.ZoomingIn = false;
+
+    if p47.Drawing then
+        p47.Drawing = false;
+        p47:PlayAnimation("Draw", false);
+    end;
+
+    p47.zooming = false;
+
+    if not (p47.reloading or p47.shotDebounce) then
+        GunVariables.animType.Value = p47.GunStats.toolIdleAnimationType;
+        p47:PlayAnimation("Hold", true);
+    end;
+
+    p47:PlayAnimation("Zoom", false);
+
+    if p47.Character.WalkState.Value == "Zooming" then
+        p47.Character.WalkState.Value = "Walking";
+    end;
+
+    if p47.GunStats.Scope then
+        GunVariables.player.CameraMode = "Classic";
+        p47.GunStats.Scope.Visible = false;
+        p47:MoveControlGuisUpOrDown("Down");
+        GunVariables.UserInputService.MouseIconEnabled = true;
+
+        if p47.reloading then
+            p47.Mouse.Icon = "http://www.roblox.com/asset/?id=3836686743";
+        else
+            p47.Mouse.Icon = "http://www.roblox.com/asset/?id=3836685141";
+        end;
+
+        p47:SetToolTransparency(0, true);
+
+        if GunVariables.player.CameraMaxZoomDistance < 9 then
+            GunVariables.player.CameraMaxZoomDistance = 9;
+        end;
+
+        if not p47.WasInFirstPerson then
+            GunVariables.player.CameraMinZoomDistance = 9;
+            delay(0.01, function() -- Line: 446
+                -- upvalues: GunVariables (ref)
+                GunVariables.player.CameraMinZoomDistance = 0;
+            end);
+        end;
+    end;
+
+    GunVariables.UserInputService.MouseDeltaSensitivity = 0.5;
+    GunVariables.player.StateConfig.GamepadZoom.Value = 0;
+    GunVariables.MouseLockEnabled.Value = false;
+    GunVariables.CameraController:SetFOV("Default", 0.5);
+end;
+
+function v4.MuzzleFlash(p50) -- Line: 460
+    -- upvalues: TweenService (copy)
+    local Flash = p50.Handle:FindFirstChild("Flash");
+
+    if Flash then
+        Flash.Image.ImageTransparency = 0;
+        local TweenInfo_new_ret = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0);
+        TweenService:Create(Flash.Image, TweenInfo_new_ret, {
+            ImageTransparency = 1
+        }):Play();
+    end;
+end;
+
+function v4.fireGun(u51, u52) -- Line: 477
+    -- upvalues: GunVariables (copy)
+    print("Fan firing: " .. tostring(u52));
+    local Head = GunVariables.player.Character:FindFirstChild("Head");
+
+    if u51.Handle and Head then
+        GunVariables.MouseLockEnabled.Value = true;
+        u51.reloading = false;
+        u51.Shots = u51.Shots - 1;
+        local v53;
+
+        if GunVariables.InputType.Value == "touch" then
+            v53 = u51.Mobile:RaycastScreenCenter();
+        else
+            if u51.Mouse.Target and u51.Mouse.Target.CanCollide == false then
+                u51.Mouse.TargetFilter = u51.Mouse.Target;
+            end;
+
+            v53 = u51.Mouse.Hit.p;
+        end;
+
+        u51:changeAmmoGui();
+
+        if u52 then
+            GunVariables.animType.Value = "Gun";
+            u51:PlayAnimation("FanFire", true);
+        else
+            GunVariables.animType.Value = u51.GunStats.FireAnimationType;
+            u51:PlayAnimation("Fire", true);
+        end;
+
+        u51:shootBullet(Head, v53, u52);
+        u51:MuzzleFlash();
+
+        if u51.GunStats.GunType == "Shotgun" and (u51.Mouse and u51.Mouse.Hit) then
+            local Part = Instance.new("Part");
+            Part.Anchored = true;
+            Part.Transparency = 1;
+            Part.Size = Vector3.new(0.1, 0.1, 0.1);
+            Part.CFrame = CFrame.new(u51.Handle.CFrame * u51.GunStats.FiringOffset.p, u51.Mouse.Hit.p);
+            Part.CanCollide = false;
+            local Smoke = Instance.new("Smoke", Part);
+            Smoke.Opacity = 0.3;
+            Smoke.RiseVelocity = 3;
+            Smoke.Size = 1;
+            Smoke.Color = Color3.fromRGB(180, 180, 180);
+            delay(0.5, function() -- Line: 524
+                -- upvalues: Smoke (copy)
+                Smoke.Enabled = false;
+            end);
+            GunVariables.debris:AddItem(Part, 10);
+            Part.Parent = u51.Tool.Parent;
+        end;
+
+        local v54;
+
+        if u52 then
+            v54 = u51.Animations.FanFire.Length;
+        else
+            v54 = u51.Animations.Fire.Length;
+        end;
+
+        delay(v54, function() -- Line: 539
+            -- upvalues: u51 (copy), u52 (copy), GunVariables (ref)
+            if u51.shotDebounce then
+                return;
+            end;
+
+            if not (u52 or (not u51.Equipped or u51.reloading)) then
+                if u51.zooming then
+                    u51:PlayAnimation("Zoom", true);
+                    GunVariables.animType.Value = u51.GunStats.toolZoomAnimationType;
+                else
+                    u51:PlayAnimation("Hold", true);
+                end;
+            end;
+
+            if u51.Equipped and not u51.zooming then
+                GunVariables.MouseLockEnabled.Value = false;
+            end;
+        end);
+    end;
+end;
+
+function v4.updateHapticFeedback(p55, p56, p57, u58, p59) -- Line: 556
+    -- upvalues: GunVariables (copy)
+    if GunVariables.InputType.Value ~= "controller" or not p55.isVibrationSupported then
+        return;
+    end;
+
+    if p56 == 0 then
+        GunVariables.HapticService:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Small, 0);
+        GunVariables.HapticService:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large, 0);
+
+        return;
+    end;
+
+    if p57 == "Both" then
+        GunVariables.HapticService:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large, p56);
+        GunVariables.HapticService:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Small, p59);
+    else
+        GunVariables.HapticService:SetMotor(Enum.UserInputType.Gamepad1, p57, p56);
+    end;
+
+    spawn(function() -- Line: 566
+        -- upvalues: u58 (copy), GunVariables (ref)
+        wait(u58);
+        GunVariables.HapticService:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Small, 0);
+        GunVariables.HapticService:SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large, 0);
+    end);
+end;
+
+function v4.ReloadFull(u60) -- Line: 577
+    -- upvalues: GunVariables (copy)
+    u60.reloading = true;
+    u60.Mouse.Icon = "http://www.roblox.com/asset/?id=3836686743";
+
+    if u60.GunStats.ReloadAnimationType then
+        GunVariables.animType.Value = u60.GunStats.ReloadAnimationType;
+    else
+        GunVariables.animType.Value = "Gun";
+    end;
+
+    u60:PlayAnimation("Reload", true);
+    u60.ReloadStopped = u60.Animations.Reload.Stopped:Connect(function() -- Line: 588
+        -- upvalues: u60 (copy), GunVariables (ref)
+        u60.ReloadStopped:Disconnect();
+
+        if u60.Equipped then
+            if u60.zooming then
+                u60:PlayAnimation("Zoom", true);
+                GunVariables.animType.Value = u60.GunStats.toolZoomAnimationType;
+
+                return;
+            end;
+
+            u60:PlayAnimation("Hold", true);
+            u60:PlayAnimation("Zoom", false);
+            GunVariables.animType.Value = u60.GunStats.toolIdleAnimationType;
+        end;
+    end);
+    local v61 = 0;
+
+    while u60.Equipped and v61 < u60.GunStats.ReloadSpeed do
+        v61 = v61 + 0.1;
+        wait(0.1);
+    end;
+
+    if not u60.Equipped then
+        return;
+    end;
+
+    u60:updateHapticFeedback(0.3, Enum.VibrationMotor.Small, 0.1);
+    u60.reloading = false;
+    local v62 = u60.GunStats.MaxShots - u60.Shots;
+
+    if u60.AmmoVal.Value < v62 then
+        v62 = u60.AmmoVal.Value;
+    end;
+
+    u60.Shots = u60.Shots + v62;
+    u60:changeAmmoGui();
+    GunVariables.Events.useAmmoEvent:FireServer(u60.AmmoVal, v62);
+    u60.TotalAmmoClient = u60.TotalAmmoClient - v62;
+    u60.TotalAmmo.Text = u60.TotalAmmoClient;
+    u60.reloading = false;
+    u60.cancelReloading = false;
+    u60.reloadManual = false;
+    u60.Mouse.Icon = "http://www.roblox.com/asset/?id=3836685141";
+end;
+
+function v4.reloadGun(u63) -- Line: 631
+    -- upvalues: u1 (ref), GunVariables (copy)
+    u63:cycleZoom(false);
+
+    if not u63.Mouse then
+        return;
+    end;
+
+    if u63.GunStats.FullReload then
+        u63:ReloadFull();
+
+        return;
+    end;
+
+    if not u63.Mouse then
+        return;
+    end;
+
+    u1 = 0;
+    spawn(function() -- Line: 640
+        -- upvalues: u63 (copy), GunVariables (ref)
+        u63.reloading = true;
+        u63.Mouse.Icon = "http://www.roblox.com/asset/?id=3836686743";
+        GunVariables.animType.Value = "Gun";
+        u63:PlayAnimation("Reload", true);
+
+        while u63.Shots < u63.GunStats.MaxShots and (u63.reloading and (u63.TotalAmmoClient > 0 and (u63.AmmoVal.Value > 0 and not u63.cancelReloading))) do
+            wait(u63.GunStats.ReloadSpeed);
+
+            if not (u63.Equipped and u63.reloading) then
+                break;
+            end;
+
+            u63.Sounds.Reload.Pitch = math.random(12, 13) * 0.1;
+            u63.Sounds.Reload:Play();
+            u63.Shots = u63.Shots + 1;
+            u63:changeAmmoGui();
+            GunVariables.Events.useAmmoEvent:FireServer(u63.AmmoVal);
+            u63.TotalAmmoClient = u63.TotalAmmoClient - 1;
+            u63.TotalAmmo.Text = u63.TotalAmmoClient;
+            u63:updateHapticFeedback(0.15, Enum.VibrationMotor.Small, 0.1);
+        end;
+
+        if u63.Equipped then
+            u63:PlayAnimation("Reload", false);
+            u63.reloading = false;
+            u63.cancelReloading = false;
+            u63.reloadManual = false;
+            u63.Mouse.Icon = "http://www.roblox.com/asset/?id=3836685141";
+
+            if u63.zooming then
+                u63:PlayAnimation("Zoom", true);
+                GunVariables.animType.Value = u63.GunStats.toolZoomAnimationType;
+
+                return;
+            end;
+
+            GunVariables.animType.Value = u63.GunStats.toolIdleAnimationType;
+        end;
+    end);
+end;
+
+function v4.setUpAnimations(u64) -- Line: 675
+    u64:SetUpGrip();
+    u64:PlayAnimation("Equip", true);
+
+    if u64.GunStats.EquipDelay then
+        wait(u64.GunStats.EquipDelay);
+    end;
+
+    if not u64.Equipped then
+        return;
+    end;
+
+    u64:ToggleDisplayTool(false);
+    u64.Sounds.Equip.Pitch = math.random(9, 11) * 0.1;
+    u64.Sounds.Equip:Play();
+    u64:SetToolTransparency(0);
+    wait(u64.GunStats.equipTime);
+
+    if not u64.Equipped then
+        return;
+    end;
+
+    u64:PlayAnimation("Hold");
+
+    if not u64.humanoidDied then
+        u64.humanoidDied = u64.Humanoid.Died:Connect(function() -- Line: 693
+            -- upvalues: u64 (copy)
+            u64.Equipped = false;
+
+            for _, v in next, u64.Sounds do
+                v:Stop();
+            end;
+        end);
+    end;
+
+    local PlayingAnimationTracks = u64.Humanoid:GetPlayingAnimationTracks();
+
+    for _, v in next, PlayingAnimationTracks do
+        if v.Name == "toolnone" then
+            v:Stop();
+        end;
+    end;
+end;
+
+function v4.unEquipped(u65, p66) -- Line: 711
+    -- upvalues: GunVariables (copy), u2 (ref)
+    u65:ToggleDisplayTool(true);
+
+    if GunVariables.InputType.Value == "touch" then
+        u65.Mobile:ToggleAimIcon(false);
+    end;
+
+    if u65.ReloadStopped then
+        u65.ReloadStopped:Disconnect();
+    end;
+
+    if u65.AmmoChangedConnection then
+        u65.AmmoChangedConnection:Disconnect();
+    end;
+
+    if u65.unequipConnection then
+        u65.unequipConnection:Disconnect();
+    end;
+
+    if u65.walkStateChanged then
+        u65.walkStateChanged:Disconnect();
+    end;
+
+    if u65.NewAmmoGui.Parent == GunVariables.player.PlayerGui then
+        u65.NewFrame:TweenPosition(UDim2.new(1, 0, u2, 0), Enum.EasingDirection.In, Enum.EasingStyle.Sine, 0.2, true, function() -- Line: 731
+            -- upvalues: u65 (copy)
+            if u65.NewAmmoGui then
+                u65.NewAmmoGui.Parent = nil;
+            end;
+        end);
+    end;
+
+    if u65.Character.WalkState.Value == "Zooming" then
+        u65.Character.WalkState.Value = "Walking";
+    end;
+
+    GunVariables.UserInputService.MouseDeltaSensitivity = 1;
+    GunVariables.MouseLockEnabled.Value = false;
+    GunVariables.MouseRotateEnabled.Value = false;
+    u65.Firing = false;
+    u65.reloading = false;
+    u65.cancelReloading = false;
+    u65.zooming = false;
+    GunVariables.CameraController:SetFOV("Default", 0.5);
+
+    if u65.Mouse then
+        u65.Mouse.Icon = "";
+    end;
+
+    u65.Mouse = nil;
+    GunVariables.player.CameraMode = "Classic";
+
+    if u65.GunStats.Scope then
+        u65.GunStats.Scope.Visible = false;
+    end;
+
+    GunVariables.UserInputService.MouseDeltaSensitivity = 1;
+    GunVariables.UserInputService.MouseIconEnabled = true;
+    u65:SetToolTransparency(1);
+    GunVariables.animType.Value = "Camera";
+    GunVariables.ContextActionService:UnbindAction("Reload");
+    GunVariables.ContextActionService:UnbindAction("Zoom");
+    GunVariables.ContextActionService:UnbindAction("Fire");
+    u65:enableSecondFireButton(false);
+
+    if u65.humanoidDied then
+        u65.humanoidDied:Disconnect();
+    end;
+
+    for _, v in next, u65.Sounds do
+        v:Stop();
+    end;
+
+    u65:StopAnimations();
+end;
+
+function v4.Fire(u67) -- Line: 772
+    -- upvalues: GunVariables (copy), RunService (copy)
+    if u67.shotDebounce or u67.ZoomingIn then
+        return;
+    end;
+
+    if u67.Humanoid and u67.Humanoid.Health > 0 then
+        if u67.Shots > 0 then
+            if u67.reloading and u67.Shots > 0 then
+                u67.cancelReloading = true;
+
+                return;
+            end;
+
+            if not u67.zooming and (u67.GunStats.ForceZoom and GunVariables.AimLockSetting.Value) then
+                u67:cycleZoom(true);
+                RunService.RenderStepped:Wait();
+
+                if not u67.Equipped then
+                    return;
+                end;
+            end;
+
+            u67.shotDebounce = true;
+
+            if u67.zooming then
+                u67:PlayAnimation("Zoom", true);
+            end;
+
+            u67.reloadManual = false;
+
+            if u67.GunStats.GunType ~= "Sniper" then
+                u67.Mouse.Icon = "http://www.roblox.com/asset/?id=3836686743";
+            end;
+
+            local prepTime = u67.GunStats.prepTime;
+            local v68;
+
+            if u67.GunStats.FanFire and not u67.zooming then
+                v68 = true;
+
+                if u67.GunStats.GunType == "Rifle" then
+                    prepTime = 0.2;
+                else
+                    prepTime = 0.16;
+                end;
+            else
+                v68 = false;
+            end;
+
+            u67:fireGun(v68);
+            delay(prepTime, function() -- Line: 813
+                -- upvalues: u67 (copy), GunVariables (ref)
+                u67.shotDebounce = false;
+
+                if not u67.Equipped then
+                    return;
+                end;
+
+                if u67.GunStats.GunType ~= "Sniper" and not u67.reloading then
+                    if u67.reloadManual and u67.TotalAmmoClient > 0 then
+                        if u67.GunStats.GunType == "Sniper" then
+                            u67:cycleZoom(false);
+                        end;
+
+                        u67:reloadGun();
+
+                        return;
+                    end;
+
+                    u67.Mouse.Icon = "http://www.roblox.com/asset/?id=3836685141";
+
+                    if not u67.zooming then
+                        GunVariables.animType.Value = u67.GunStats.toolIdleAnimationType;
+                    end;
+                end;
+            end);
+
+            if u67.Shots == 0 and u67.TotalAmmoClient > 0 then
+                u67.reloading = true;
+                wait(prepTime);
+
+                if not u67.Equipped or u67.reloadManual then
+                    return;
+                end;
+
+                if u67.GunStats.GunType == "Sniper" then
+                    u67.reloading = true;
+                    u67:cycleZoom(false);
+                end;
+
+                u67:reloadGun();
+            end;
+        elseif u67.Sounds.Empty and not (u67.Sounds.Empty.Playing or (u67.Animations.Reload.IsPlaying or u67.reloading)) then
+            u67.Sounds.Empty:Play();
+        end;
+    end;
+end;
+
+function v4.MouseClick(p69, p70) -- Line: 853
+    -- upvalues: GunVariables (copy), u1 (ref)
+    if p69.shotDebounce or p69.Firing then
+        return;
+    end;
+
+    if not (p69.GunStats.FanFire or (p69.GunStats.AutoFire or GunVariables.InputType.Value == "touch")) then
+        p69:Fire();
+
+        return;
+    end;
+
+    local v71 = 0;
+    local v72 = nil;
+
+    if p69.Shots == 0 then
+        p69:Fire();
+
+        return;
+    end;
+
+    p69.Firing = true;
+
+    while p69.Firing and (p69.Shots > 0 and not p70) or p70 and not p69.Mobile:IsInputEnded(p70) do
+        p69:Fire();
+        local v73 = p69.GunStats.GunType == "Rifle" and 0.06 or 1.6;
+        local v74 = p69.GunStats.FanFire and 0.16 or p69.GunStats.prepTime;
+
+        if p69.GunStats.FanFire and (GunVariables.InputType.Value ~= "touch" and p69.zooming) then
+            break;
+        end;
+
+        if p69.GunStats.AutoFire then
+            v74 = p69.GunStats.prepTime;
+            v73 = 0.1;
+        end;
+
+        if p69.GunStats.FanFire or p69.GunStats.AutoFire then
+            if u1 == 0 then
+                v72 = nil;
+                v71 = 0;
+            end;
+
+            v71 = (not v72 or tick() - v72 >= p69.GunStats.prepTime + 0.1) and 0 or v71 + 1;
+            v72 = tick();
+            u1 = v71 * v73 + 3;
+        end;
+
+        wait(v74);
+    end;
+
+    p69.Firing = false;
+end;
+
+function v4.MouseUp(p75) -- Line: 906
+    p75.Firing = false;
+end;
+
+function v4.OnEquipped(u76, p77) -- Line: 910
+    -- upvalues: GunVariables (copy), u2 (ref)
+    if not (u76.Character and u76.Humanoid) then
+        return;
+    end;
+
+    if GunVariables.InputType.Value == "touch" then
+        u76.Mobile:ToggleAimIcon(true);
+        u2 = 0.48;
+    end;
+
+    u76.Equipped = true;
+    u76.unequipConnection = u76.Tool.Unequipped:Connect(function() -- Line: 921
+        -- upvalues: u76 (copy)
+        u76.Equipped = false;
+        u76:unEquipped();
+    end);
+    GunVariables.MouseRotateEnabled.Value = true;
+    u76:setUpAnimations();
+
+    if not u76.Equipped then
+        return;
+    end;
+
+    u76.Mouse = p77;
+    u76.reloadManual = false;
+    u76.reloading = false;
+
+    if u76.AmmoVal.Clip.Value == 0 then
+        u76.Shots = 0;
+    end;
+
+    u76.TotalAmmoClient = u76.AmmoVal.Value;
+    u76.TotalAmmo.Text = u76.TotalAmmoClient;
+    u76.NewFrame:WaitForChild("AmmoType").Text = u76.GunStats.AmmoName;
+    u76.CurrentAmmo.Text = u76.Shots;
+    u76.NewAmmoGui.Parent = GunVariables.player.PlayerGui;
+    u76.NewFrame.Position = UDim2.new(1, 0, u2, 0);
+    u76.NewFrame:TweenPosition(UDim2.new(0.89, 0, u2, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Sine, 0.2, true);
+
+    if u76.GunStats.ScopeGui then
+        u76.GunStats.ScopeGui.Parent = GunVariables.player.PlayerGui;
+    end;
+
+    if u76.Shots == 0 and u76.TotalAmmoClient > 0 then
+        u76:reloadGun();
+    else
+        GunVariables.animType.Value = u76.GunStats.toolIdleAnimationType;
+    end;
+
+    if not u76.Equipped then
+        return;
+    end;
+
+    u76.Mouse.Icon = "http://www.roblox.com/asset/?id=3836685141";
+    GunVariables.ContextActionService:BindAction("Reload", function(p78, p79) -- Line: 967
+        -- upvalues: u76 (copy)
+        if p79 == Enum.UserInputState.Begin and (u76.Equipped and (u76.Shots < u76.GunStats.MaxShots and not (u76.reloading or (u76.reloadManual or (u76.TotalAmmoClient <= 0 or u76.cancelReloading))))) then
+            u76.reloadManual = true;
+
+            if not u76.shotDebounce then
+                u76:reloadGun();
+            end;
+        end;
+    end, true, Enum.KeyCode.R, Enum.KeyCode.ButtonX);
+    GunVariables.ContextActionService:BindAction("Zoom", function(p80, p81, p82) -- Line: 982
+        -- upvalues: GunVariables (ref), u76 (copy)
+        if p82.KeyCode == "e" and GunVariables.AimLockSetting.Value or p82.UserInputType == Enum.UserInputType.MouseButton2 and not GunVariables.AimLockSetting.Value then
+            return Enum.ContextActionResult.Pass;
+        end;
+
+        if u76.GunStats.Scope or (GunVariables.InputType.Value == "touch" or GunVariables.player.Settings.Aim.Value == false) then
+            if p81 == Enum.UserInputState.Begin then
+                if u76.reloading then
+                    return;
+                end;
+
+                if u76.zooming then
+                    u76:cycleZoom(false);
+
+                    return;
+                end;
+
+                u76:cycleZoom(true);
+            end;
+        else
+            if p81 == Enum.UserInputState.End and u76.zooming then
+                u76:cycleZoom(false);
+
+                return;
+            end;
+
+            if p81 == Enum.UserInputState.Begin and not u76.zooming then
+                u76:cycleZoom(true);
+            end;
+        end;
+    end, true, "e", Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2);
+    u76.Firing = false;
+
+    if GunVariables.InputType.Value == "touch" then
+        GunVariables.ContextActionService:BindAction("Fire", function(p83, p84, p85) -- Line: 1018
+            -- upvalues: u76 (copy)
+            if p85.UserInputState == Enum.UserInputState.Begin then
+                u76:MouseClick(p85);
+
+                return;
+            end;
+
+            u76.Firing = false;
+        end, true);
+    else
+        p77.Button1Down:connect(function() -- Line: 1009
+            -- upvalues: u76 (copy)
+            u76:MouseClick();
+        end);
+        p77.Button1Up:connect(function() -- Line: 1012
+            -- upvalues: u76 (copy)
+            u76:MouseUp();
+        end);
+    end;
+
+    GunVariables.MobileTouchButtons();
+    u76.walkStateChanged = u76.Character.WalkState.Changed:Connect(function() -- Line: 1032
+        -- upvalues: u76 (copy)
+        if u76.Character.WalkState.Value == "Sprinting" then
+            u76:cycleZoom(false);
+        end;
+    end);
+end;
+
+return v4;

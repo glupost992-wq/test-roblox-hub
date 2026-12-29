@@ -87,6 +87,10 @@
       "description": "Combat Hitbox, upgraded Desync, visual Spin/Pitch, AutoPeek, FakeLag, weapon mods, trackFPS"
     },
     {
+      "path": "modules/features/westbound.lua",
+      "description": "Dedicated Westbound GunStats and GunLocalModule weapon modifier"
+    },
+    {
       "path": "modules/ui/library.lua",
       "description": "UI Library and SaveManager"
     },
@@ -145,6 +149,10 @@
     {
       "path": "modules/ui/tabs/settings_and_sanitize.lua",
       "description": "Tab: UI Settings, Configs & Profile sanitization"
+    },
+    {
+      "path": "modules/ui/tabs/westbound.lua",
+      "description": "Tab: Dedicated Westbound gun mods"
     },
     {
       "path": "modules/core/99_main.lua",

@@ -30,6 +30,7 @@ local function cleanup()
 
     Aware.cleanup()
     Aimbot.cleanup()
+    if Westbound and Westbound.cleanup then Westbound.cleanup() end
     Movement.cleanup()
     Combat.cleanup()
     ThirdPerson.restore()
@@ -285,6 +286,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
     run("movement", Movement.update, dt)
     run("third person", ThirdPerson.update)
     run("aimbot", Aimbot.update, dt)
+    run("westbound", Westbound.update, dt)
     run("combat", Combat.update, dt)
     run("self chams", Fx.updateSelfChams)
     run("local effects", Fx.updateLocalEffects, dt)
@@ -342,6 +344,9 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 local w, o = p.World, p.Optimization
                 local optOn = o and (o.FPSBoostLevel ~= "Выкл (Off)")
                 Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.AmbientEnabled or w.Grading or w.BloomEnabled or optOn)
+            end
+            if Tabs.Westbound and Tabs.Westbound.SetActiveDot then
+                Tabs.Westbound:SetActiveDot(Westbound and Westbound.isModActive and Westbound.isModActive() or false)
             end
         end
     end
