@@ -55,6 +55,16 @@ local Westbound = (function()
     local animalHighlights = {}
     local lastServerVisSyncAt = 0
     local visLastRainbowSentAt = 0
+
+    local robEventCache = nil
+    local robEventTriedAt = -10
+    local robGcScanning = false
+    local chestVisuals = {}
+    local lastChestFireAt = setmetatable({}, { __mode = "k" })
+    local lastChestVisUpdateAt = 0
+    local chestFarmBusy = false
+    local chestQuickBusy = false
+    local chestFarmGen = 0
     local MAT_ENUM = {
         Neon = Enum.Material.Neon,
         ForceField = Enum.Material.ForceField,
@@ -246,6 +256,13 @@ local Westbound = (function()
             or W.AnimalESP == true
     end
 
+    local function hasAnyChestModEnabled(W)
+        if type(W) ~= "table" then return false end
+        return W.ChestESP == true
+            or W.ChestInstantLoot == true
+            or W.ChestAutoFarm == true
+    end
+
     local function isModActive()
         if not isSupported() then return false end
         return hasAnyGunModEnabled(cfg().Westbound)
@@ -259,6 +276,11 @@ local Westbound = (function()
     local function isVisActive()
         if not isSupported() then return false end
         return hasAnyVisModEnabled(cfg().Westbound)
+    end
+
+    local function isChestActive()
+        if not isSupported() then return false end
+        return hasAnyChestModEnabled(cfg().Westbound)
     end
 
     local function isWestboundGunTool(inst)
@@ -1614,12 +1636,359 @@ local Westbound = (function()
         end
     end
 
+    local function getRobEvent()
+        if robEventCache and robEventCache.Parent then return robEventCache end
+        local now = clock()
+        if (now - robEventTriedAt) < 2.5 then return nil end
+        robEventTriedAt = now
+        if rsCache == nil then
+            local ok, rs = pcall(function() return game:GetService("ReplicatedStorage") end)
+            rsCache = ok and rs or false
+        end
+        if rsCache then
+            local ge = rsCache:FindFirstChild("GeneralEvents")
+            if ge then
+                local ev = ge:FindFirstChild("RobEvent") or ge:FindFirstChild("Rob") or ge:FindFirstChild("Robbery")
+                if ev and ev:IsA("RemoteEvent") then
+                    robEventCache = ev
+                    return ev
+                end
+            end
+            local ev = rsCache:FindFirstChild("RobEvent", true) or rsCache:FindFirstChild("Rob", true)
+            if ev and ev:IsA("RemoteEvent") then
+                robEventCache = ev
+                return ev
+            end
+        end
+        local api = getApi()
+        if api.getgc and not robGcScanning then
+            robGcScanning = true
+            task.spawn(function()
+                local okG, objs = pcall(api.getgc, true)
+                if okG and type(objs) == "table" then
+                    for i = 1, #objs do
+                        if (i % 1000) == 0 then
+                            task.wait()
+                            if isUnloaded then break end
+                        end
+                        local t = objs[i]
+                        if type(t) == "table" then
+                            local ev = rawget(t, "RobEvent")
+                            if typeof(ev) == "Instance" and ev:IsA("RemoteEvent") and ev.Parent then
+                                robEventCache = ev
+                                break
+                            end
+                        end
+                    end
+                end
+                robGcScanning = false
+            end)
+        end
+        return robEventCache
+    end
+
+    local function getChestInfo(child)
+        if typeof(child) ~= "Instance" or not child.Parent then return nil end
+        local opened = child:FindFirstChild("Opened")
+        if not (opened and opened:IsA("ValueBase")) then return nil end
+        if opened.Value == true then return nil end
+        local chestPart = (child:IsA("Model") and child.PrimaryPart) or child:FindFirstChildWhichIsA("BasePart", true)
+        if not isPartValid(chestPart) then return nil end
+        local targetArg = (chestPart.Parent and chestPart.Parent.Parent) or child
+        return chestPart, opened, targetArg
+    end
+
+    local function clearChestVisuals()
+        for ch, entry in pairs(chestVisuals) do
+            if entry.hl then safeDestroy(entry.hl) end
+            if entry.bb then safeDestroy(entry.bb) end
+            chestVisuals[ch] = nil
+        end
+        table.clear(chestVisuals)
+    end
+
+    local function restoreChestsOnly()
+        chestFarmGen += 1
+        chestFarmBusy = false
+        clearChestVisuals()
+    end
+
+    local function findNearestUnopenedChest(refPos)
+        local cf = workspace:FindFirstChild("ChestFolder")
+        if not cf then return nil end
+        local bestChild, bestPart, bestOpened, bestArg = nil, nil, nil, nil
+        local bestDist = math.huge
+        for _, child in ipairs(cf:GetChildren()) do
+            local chestPart, opened, targetArg = getChestInfo(child)
+            if chestPart then
+                local d = refPos and (partPos(chestPart) - refPos).Magnitude or 0
+                if d < bestDist then
+                    bestDist = d
+                    bestChild = child
+                    bestPart = chestPart
+                    bestOpened = opened
+                    bestArg = targetArg
+                end
+            end
+        end
+        return bestChild, bestPart, bestOpened, bestArg, bestDist
+    end
+
+    local function countUnopenedChests()
+        local cf = workspace:FindFirstChild("ChestFolder")
+        if not cf then return 0 end
+        local cnt = 0
+        for _, child in ipairs(cf:GetChildren()) do
+            if getChestInfo(child) then
+                cnt += 1
+            end
+        end
+        return cnt
+    end
+
+    local function lootNearestChest()
+        if not isSupported() then
+            pcall(function() Library:Notify({ Title = "Westbound", Description = "Сервер не является Westbound", Time = 2 }) end)
+            return false
+        end
+        if chestQuickBusy then return false end
+        local char = LP and (getChar(LP) or LP.Character) or nil
+        local hum = char and char:FindFirstChildOfClass("Humanoid") or nil
+        local hrp = getRootPart(char)
+        if not (char and hum and hrp) or hum.Health <= 0 then return false end
+
+        local child, chestPart, opened, targetArg = findNearestUnopenedChest(partPos(hrp))
+        if not (child and chestPart) then
+            pcall(function() Library:Notify({ Title = "Сундуки", Description = "Закрытых сундуков сейчас нет", Time = 2 }) end)
+            return false
+        end
+
+        chestQuickBusy = true
+        task.spawn(function()
+            local robEv = getRobEvent()
+            if not robEv then
+                task.wait(0.2)
+                robEv = getRobEvent()
+            end
+            if not robEv then
+                pcall(function() Library:Notify({ Title = "Сундуки", Description = "Ивент RobEvent не найден в игре", Time = 2.5 }) end)
+                chestQuickBusy = false
+                return
+            end
+
+            pcall(function()
+                hrp.CFrame = chestPart.CFrame * cfNew(0, 3.2, 0)
+                hrp.AssemblyLinearVelocity = v3(0, 0, 0)
+                hrp.AssemblyAngularVelocity = v3(0, 0, 0)
+            end)
+            task.wait(0.16)
+            if chestPart.Parent and opened.Parent and not opened.Value then
+                pcall(function() robEv:FireServer("TreasureChest", targetArg) end)
+                local t0 = clock()
+                while opened.Parent and not opened.Value and (clock() - t0) < 0.7 do
+                    task.wait(0.05)
+                end
+            end
+            if opened and opened.Value == true then
+                pcall(function() Library:Notify({ Title = "Сундуки", Description = "Сундук открыт!", Time = 1.8 }) end)
+            else
+                pcall(function() Library:Notify({ Title = "Сундуки", Description = "Запрос отправлен (проверь сундук рядом)", Time = 2 }) end)
+            end
+            chestQuickBusy = false
+        end)
+        return true
+    end
+
+    local function startChestAutoFarmLoop()
+        if chestFarmBusy then return end
+        chestFarmBusy = true
+        local myGen = chestFarmGen
+        task.spawn(function()
+            local startCF = nil
+            local lootedAny = false
+            while not isUnloaded and myGen == chestFarmGen and cfg().Westbound.ChestAutoFarm == true do
+                local char = LP and (getChar(LP) or LP.Character) or nil
+                local hum = char and char:FindFirstChildOfClass("Humanoid") or nil
+                local hrp = getRootPart(char)
+                if not (char and hum and hrp) or hum.Health <= 0 then
+                    task.wait(0.3)
+                else
+                    local robEv = getRobEvent()
+                    if not robEv then
+                        task.wait(0.25)
+                    else
+                        local child, chestPart, opened, targetArg = findNearestUnopenedChest(partPos(hrp))
+                        if child and chestPart then
+                            if not startCF then
+                                startCF = hrp.CFrame
+                            end
+                            pcall(function()
+                                hrp.CFrame = chestPart.CFrame * cfNew(0, 3.2, 0)
+                                hrp.AssemblyLinearVelocity = v3(0, 0, 0)
+                                hrp.AssemblyAngularVelocity = v3(0, 0, 0)
+                            end)
+                            task.wait(0.16)
+                            if myGen ~= chestFarmGen or isUnloaded or cfg().Westbound.ChestAutoFarm ~= true then break end
+                            if chestPart.Parent and opened.Parent and not opened.Value then
+                                pcall(function() robEv:FireServer("TreasureChest", targetArg) end)
+                                local t0 = clock()
+                                local retried = false
+                                while opened.Parent and not opened.Value and (clock() - t0) < 0.85 do
+                                    if myGen ~= chestFarmGen or isUnloaded or cfg().Westbound.ChestAutoFarm ~= true then break end
+                                    if not retried and (clock() - t0) >= 0.42 then
+                                        retried = true
+                                        pcall(function()
+                                            hrp.CFrame = chestPart.CFrame * cfNew(0, 3.2, 0)
+                                            hrp.AssemblyLinearVelocity = v3(0, 0, 0)
+                                            robEv:FireServer("TreasureChest", targetArg)
+                                        end)
+                                    end
+                                    task.wait(0.05)
+                                end
+                                if opened and opened.Value == true then
+                                    lootedAny = true
+                                end
+                            end
+                            local dly = clamp(cfg().Westbound.ChestFarmDelay or 0.35, 0.15, 2.5)
+                            local w0 = clock()
+                            while (clock() - w0) < dly do
+                                if myGen ~= chestFarmGen or isUnloaded or cfg().Westbound.ChestAutoFarm ~= true then break end
+                                task.wait(0.05)
+                            end
+                        else
+                            if lootedAny and startCF and cfg().Westbound.ChestReturnBack ~= false and hrp.Parent then
+                                pcall(function()
+                                    hrp.CFrame = startCF
+                                    hrp.AssemblyLinearVelocity = v3(0, 0, 0)
+                                    hrp.AssemblyAngularVelocity = v3(0, 0, 0)
+                                end)
+                                lootedAny = false
+                                startCF = nil
+                            end
+                            task.wait(0.55)
+                        end
+                    end
+                end
+            end
+            chestFarmBusy = false
+        end)
+    end
+
+    local function stepChestSystem(W, char)
+        if not hasAnyChestModEnabled(W) then
+            if next(chestVisuals) ~= nil or chestFarmBusy then
+                restoreChestsOnly()
+            end
+            return
+        end
+
+        local cf = workspace:FindFirstChild("ChestFolder")
+        if not cf then
+            if next(chestVisuals) ~= nil then
+                clearChestVisuals()
+            end
+            return
+        end
+
+        if W.ChestESP then
+            local now = clock()
+            local col = typeof(W.ChestESPColor) == "Color3" and W.ChestESPColor or rgb(255, 215, 75)
+            for ch, entry in pairs(chestVisuals) do
+                if typeof(ch) ~= "Instance" or not ch.Parent or ch.Parent ~= cf or not getChestInfo(ch) then
+                    if entry.hl then safeDestroy(entry.hl) end
+                    if entry.bb then safeDestroy(entry.bb) end
+                    chestVisuals[ch] = nil
+                end
+            end
+            local hrp = getRootPart(char)
+            local myPos = hrp and partPos(hrp) or cameraPos
+            local updText = (now - lastChestVisUpdateAt) >= 0.22
+            if updText then lastChestVisUpdateAt = now end
+            for _, child in ipairs(cf:GetChildren()) do
+                local chestPart = getChestInfo(child)
+                if chestPart then
+                    local entry = chestVisuals[child]
+                    if not entry then
+                        local hl = Instance.new("Highlight")
+                        hl.Name = "_GlupostWbChestHL"
+                        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                        hl.FillTransparency = 0.45
+                        hl.OutlineTransparency = 0.05
+                        hl.OutlineColor = rgb(255, 250, 215)
+                        hl.FillColor = col
+                        hl.Adornee = child
+                        hl.Parent = child
+
+                        local bb = Instance.new("BillboardGui")
+                        bb.Name = "_GlupostWbChestBB"
+                        bb.AlwaysOnTop = true
+                        bb.Size = UDim2.new(0, 130, 0, 28)
+                        bb.StudsOffsetWorldSpace = v3(0, 3.2, 0)
+                        bb.Adornee = chestPart
+                        bb.Parent = chestPart
+                        local lbl = Instance.new("TextLabel")
+                        lbl.BackgroundTransparency = 1
+                        lbl.Size = UDim2.new(1, 0, 1, 0)
+                        lbl.Font = Enum.Font.GothamBold
+                        lbl.TextSize = 13
+                        lbl.TextStrokeTransparency = 0.35
+                        lbl.TextColor3 = col
+                        lbl.Parent = bb
+
+                        entry = { hl = hl, bb = bb, lbl = lbl }
+                        chestVisuals[child] = entry
+                        updText = true
+                    else
+                        if entry.hl and entry.hl.Parent then entry.hl.FillColor = col end
+                        if entry.lbl and entry.lbl.Parent then entry.lbl.TextColor3 = col end
+                    end
+                    if updText and entry.lbl and entry.lbl.Parent then
+                        local d = myPos and math.floor((partPos(chestPart) - myPos).Magnitude + 0.5) or 0
+                        entry.lbl.Text = "Сундук • " .. tostring(d) .. "m"
+                    end
+                end
+            end
+        elseif next(chestVisuals) ~= nil then
+            clearChestVisuals()
+        end
+
+        if W.ChestInstantLoot then
+            local hrp = getRootPart(char)
+            local hum = char and char:FindFirstChildOfClass("Humanoid") or nil
+            if hrp and hum and hum.Health > 0 then
+                local robEv = getRobEvent()
+                if robEv then
+                    local myPos = partPos(hrp)
+                    local now = clock()
+                    for _, child in ipairs(cf:GetChildren()) do
+                        local chestPart, _, targetArg = getChestInfo(child)
+                        if chestPart and (partPos(chestPart) - myPos).Magnitude <= 11.5 then
+                            if (now - (lastChestFireAt[child] or 0)) >= 0.65 then
+                                lastChestFireAt[child] = now
+                                pcall(function() robEv:FireServer("TreasureChest", targetArg) end)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if W.ChestAutoFarm then
+            startChestAutoFarmLoop()
+        elseif chestFarmBusy then
+            chestFarmGen += 1
+            chestFarmBusy = false
+        end
+    end
+
     local function restoreAll()
         restoreGunsOnly()
         restoreVisualsOnly()
+        restoreChestsOnly()
         disconnectWorkspaceDynListeners(true)
         restoreDynStock()
         dynQuickBusy = false
+        chestQuickBusy = false
     end
 
     local function patchAllKnown(W, stateKey)
@@ -1785,6 +2154,7 @@ local Westbound = (function()
         local cam = workspace.CurrentCamera
         stepDynamiteSystem(W, char, cam)
         stepWestboundVisuals(W, char)
+        stepChestSystem(W, char)
 
         if not hasAnyGunModEnabled(W) then
             if lastStateKey ~= nil then
@@ -1851,6 +2221,8 @@ local Westbound = (function()
         end
         local dynStock = getDynamiteStock()
         local dynStr = dynStock ~= nil and (" | Динамит: " .. tostring(dynStock) .. (cfg().Westbound.DynInfinite and " (Inf)" or " шт.")) or ""
+        local closedChests = countUnopenedChests()
+        local chestStr = workspace:FindFirstChild("ChestFolder") and (" | Сундуки: " .. tostring(closedChests)) or ""
         local char = (LP and (getChar(LP) or LP.Character)) or nil
         local eq = char and char:FindFirstChildOfClass("Tool") or nil
         if eq and isWestboundGunTool(eq) then
@@ -1861,16 +2233,16 @@ local Westbound = (function()
                 local rs = rawget(gs, "ReloadSpeed")
                 local sh = rawget(obj, "Shots")
                 local mx = rawget(gs, "MaxShots")
-                return string.format("Игра: Westbound | Ствол: %s | Патроны: %s/%s | Задержка: %.2fs | Перезарядка: %.2fs | Стволов: %d%s",
+                return string.format("Игра: Westbound | Ствол: %s | Патроны: %s/%s | Задержка: %.2fs | Перезарядка: %.2fs | Стволов: %d%s%s",
                     eq.Name, tostring(sh or "?"), tostring(mx or "?"),
                     type(pt) == "number" and pt or 0,
                     type(rs) == "number" and rs or 0,
-                    hooked, dynStr)
+                    hooked, dynStr, chestStr)
             end
             local bindHint = hasAnyGunModEnabled(cfg().Westbound) and "привязка..." or "включите любой мод оружия"
-            return string.format("Игра: Westbound | Ствол: %s (%s) | Стволов: %d%s", eq.Name, bindHint, hooked, dynStr)
+            return string.format("Игра: Westbound | Ствол: %s (%s) | Стволов: %d%s%s", eq.Name, bindHint, hooked, dynStr, chestStr)
         end
-        return string.format("Игра: Westbound обнаружен | Стволов привязано: %d%s", hooked, dynStr)
+        return string.format("Игра: Westbound обнаружен | Стволов привязано: %d%s%s", hooked, dynStr, chestStr)
     end
 
     return {
@@ -1878,11 +2250,14 @@ local Westbound = (function()
         isModActive = isModActive,
         isDynActive = isDynActive,
         isVisActive = isVisActive,
+        isChestActive = isChestActive,
         throwDynamiteQuick = throwDynamiteQuick,
+        lootNearestChest = lootNearestChest,
         update = update,
         rescan = rescan,
         reset = restoreAll,
         resetVisuals = restoreVisualsOnly,
+        resetChests = restoreChestsOnly,
         cleanup = restoreAll,
         getStatusText = getStatusText,
     }

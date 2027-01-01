@@ -31,6 +31,7 @@ do
             Wb.NoForceZoom, Wb.NoScopeOverlay = false, false
             Wb.DynMagnet, Wb.DynInfinite, Wb.DynCursorThrow, Wb.DynFastThrow, Wb.DynESP = false, false, false, false, false
             Wb.ServerInvisible, Wb.ServerInvisGun, Wb.GunVisual, Wb.CharVisual, Wb.AnimalESP = false, false, false, false, false
+            Wb.ChestESP, Wb.ChestInstantLoot, Wb.ChestAutoFarm = false, false, false
         end
         if root.Protection then
             local Pr = root.Protection
@@ -904,6 +905,12 @@ do
     if type(wb.CharTransp) ~= "number" then wb.CharTransp = 0 end
     if wb.AnimalESP == nil then wb.AnimalESP = false end
     if typeof(wb.AnimalESPColor) ~= "Color3" then wb.AnimalESPColor = rgb(255, 175, 65) end
+    if wb.ChestESP == nil then wb.ChestESP = false end
+    if typeof(wb.ChestESPColor) ~= "Color3" then wb.ChestESPColor = rgb(255, 215, 75) end
+    if wb.ChestInstantLoot == nil then wb.ChestInstantLoot = false end
+    if wb.ChestAutoFarm == nil then wb.ChestAutoFarm = false end
+    if type(wb.ChestFarmDelay) ~= "number" or wb.ChestFarmDelay < 0.15 then wb.ChestFarmDelay = 0.35 end
+    if wb.ChestReturnBack == nil then wb.ChestReturnBack = true end
     if type(p.Crosshair) ~= "table" then p.Crosshair = {} end
     if p.Crosshair.TargetReact == nil then p.Crosshair.TargetReact = false end
     if typeof(p.Crosshair.TargetReactColor) ~= "Color3" then p.Crosshair.TargetReactColor = rgb(242, 66, 94) end

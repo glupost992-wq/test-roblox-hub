@@ -89,6 +89,41 @@ do
         end,
     })
 
+    CUR_GROUP = "Сундуки (Treasure Chests)"
+    local wbc = Tabs.Westbound:AddLeftGroupbox("Сундуки (Treasure Chests)")
+    addToggle(wbc, "WbChestESP", "ESP только закрытых сундуков", { "Westbound", "ChestESP" },
+        "Подсвечивает сквозь стены и показывает дистанцию только до НЕОТКРЫТЫХ сундуков в ChestFolder (исчезает сразу после лута).",
+        function(v)
+            if not v and Westbound.resetChests then Westbound.resetChests() end
+        end)
+    withDep(wbc, "WbChestESP", true, function(d)
+        addColorPicker(d, "WbChestESPCol", "Цвет закрытых сундуков", { "Westbound", "ChestESPColor" })
+    end)
+    addToggle(wbc, "WbChestInstantLoot", "Мгновенный лут рядом (Без удержания)", { "Westbound", "ChestInstantLoot" },
+        "Автоматически открывает любой закрытый сундук через RobEvent, как только ты подходишь к нему (в радиусе 11 стадов).")
+    addToggle(wbc, "WbChestAutoFarm", "Авто-фарм закрытых сундуков (ТП)", { "Westbound", "ChestAutoFarm" },
+        "По очереди телепортирует к каждому закрытому сундуку в ChestFolder и собирает их без удержания 1 секунды.",
+        function(v)
+            if not v and Westbound.resetChests then Westbound.resetChests() end
+        end)
+    withDep(wbc, "WbChestAutoFarm", true, function(d)
+        addSlider(d, "WbChestFarmDelay", "Пауза между сундуками (сек)", { "Westbound", "ChestFarmDelay" }, 0.2, 2.5, 2,
+            "Задержка перед переходом к следующему сундуку.")
+        addToggle(d, "WbChestReturnBack", "Возвращаться обратно после сбора", { "Westbound", "ChestReturnBack" },
+            "После того как все закрытые сундуки собраны, возвращает персонажа на исходную позицию.")
+    end)
+    wbc:AddLabel("Собрать ближайший сундук"):AddKeyPicker("KeyWbChestLoot", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Собрать ближайший сундук",
+    })
+    regSearch("Собрать ближайший сундук (KeyWbChestLoot)", "Мгновенно телепортирует к ближайшему закрытому сундуку и открывает его")
+    wbc:AddButton({
+        Text = "ТП и открыть ближайший сундук",
+        Tooltip = "Телепортирует к ближайшему неоткрытому сундуку (Opened = false) и открывает его через RobEvent.",
+        Func = function()
+            if Westbound.lootNearestChest then Westbound.lootNearestChest() end
+        end,
+    })
+
     CUR_GROUP = "Точность и Отдача"
     local wbr = Tabs.Westbound:AddRightGroupbox("Точность и Отдача")
     addToggle(wbr, "WbNoRecoil", "Убрать отдачу камеры (No Recoil)", { "Westbound", "NoRecoil" },
@@ -242,6 +277,9 @@ do
             W.GunVisual = false
             W.CharVisual = false
             W.AnimalESP = false
+            W.ChestESP = false
+            W.ChestInstantLoot = false
+            W.ChestAutoFarm = false
             Westbound.reset()
             syncUI()
             if wbStatusLbl and wbStatusLbl.SetText then

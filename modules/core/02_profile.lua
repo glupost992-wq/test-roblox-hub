@@ -207,6 +207,12 @@ local Profile = {
         CharTransp = 0,
         AnimalESP = false,
         AnimalESPColor = Color3.fromRGB(255, 175, 65),
+        ChestESP = false,
+        ChestESPColor = Color3.fromRGB(255, 215, 75),
+        ChestInstantLoot = false,
+        ChestAutoFarm = false,
+        ChestFarmDelay = 0.35,
+        ChestReturnBack = true,
     },
     Radar = {
         Enabled = false, Size = 148, Range = 300, Position = "BottomLeft",
