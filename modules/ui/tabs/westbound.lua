@@ -128,6 +128,55 @@ do
             if not v then Westbound.reset() end
         end)
 
+    CUR_GROUP = "Визуалы Westbound (ChangeProperty)"
+    local wbv = Tabs.Westbound:AddRightGroupbox("Визуалы Westbound (ChangeProperty)")
+    addToggle(wbv, "WbServerInvisible", "Невидимость персонажа (Server)", { "Westbound", "ServerInvisible" },
+        "Скрывает все части тела, аксессуары и кобуру на сервере через ивент ChangeProperty (другие игроки не видят твоего персонажа).",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    addToggle(wbv, "WbServerInvisGhost", "Призрачный вид для себя (Ghost)", { "Westbound", "ServerInvisGhost" },
+        "Пока включена серверная невидимость себя или ствола, оставляет модели полупрозрачными только на твоём экране.")
+    addToggle(wbv, "WbServerInvisGun", "Невидимое оружие (Server)", { "Westbound", "ServerInvisGun" },
+        "Отправляет Transparency = 1 для оружия в руках и на теле через ChangeProperty, скрывая ствол от других игроков.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    addToggle(wbv, "WbGunVisual", "Скин / Материал оружия", { "Westbound", "GunVisual" },
+        "Красит экипированное оружие и меняет его материал (Neon, ForceField и др.), пытаясь синхронизировать свойства через ChangeProperty.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    withDep(wbv, "WbGunVisual", true, function(d)
+        addColorPicker(d, "WbGunColor", "Цвет оружия", { "Westbound", "GunColor" })
+        addDropdown(d, "WbGunMaterial", "Материал оружия", { "Westbound", "GunMaterial" },
+            { "Без смены", "Neon", "ForceField", "Glass", "Foil", "Ice", "SmoothPlastic" },
+            "Материал деталей активного оружия в руках.")
+        addToggle(d, "WbGunRainbow", "Радужный перелив (Rainbow)", { "Westbound", "GunRainbow" },
+            "Плавно переливает цвет оружия по спектру (серверная отправка с ограничением частоты без флуда).")
+    end)
+    addToggle(wbv, "WbCharVisual", "Скин / Материал персонажа", { "Westbound", "CharVisual" },
+        "Применяет цвет, материал и прозрачность к персонажу локально и отправляет через ChangeProperty.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    withDep(wbv, "WbCharVisual", true, function(d)
+        addColorPicker(d, "WbCharColor", "Цвет персонажа", { "Westbound", "CharColor" })
+        addDropdown(d, "WbCharMaterial", "Материал персонажа", { "Westbound", "CharMaterial" },
+            { "Без смены", "Neon", "ForceField", "Glass", "Foil", "Ice", "SmoothPlastic" },
+            "Материал частей тела и аксессуаров персонажа.")
+        addSlider(d, "WbCharTransp", "Прозрачность тела (%)", { "Westbound", "CharTransp" }, 0, 95, 0,
+            "Прозрачность частей персонажа через ChangeProperty (работает, когда не включена полная невидимость).")
+    end)
+    addToggle(wbv, "WbAnimalESP", "Подсветка животных (Охота ESP)", { "Westbound", "AnimalESP" },
+        "Подсвечивает сквозь стены диких животных Westbound (медведей, бизонов, оленей, волков и др.) для быстрой охоты.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    withDep(wbv, "WbAnimalESP", true, function(d)
+        addColorPicker(d, "WbAnimalESPCol", "Цвет подсветки животных", { "Westbound", "AnimalESPColor" })
+    end)
+
     CUR_GROUP = "Управление Westbound"
     local wbm = Tabs.Westbound:AddRightGroupbox("Управление Westbound")
     wbm:AddButton({
@@ -188,6 +237,11 @@ do
             W.DynCursorThrow = false
             W.DynFastThrow = false
             W.DynESP = false
+            W.ServerInvisible = false
+            W.ServerInvisGun = false
+            W.GunVisual = false
+            W.CharVisual = false
+            W.AnimalESP = false
             Westbound.reset()
             syncUI()
             if wbStatusLbl and wbStatusLbl.SetText then

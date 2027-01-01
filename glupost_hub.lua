@@ -479,6 +479,19 @@ local Profile = {
         DynBurstCount = 1,
         DynRestoreWeapon = true,
         DynESP = false,
+        ServerInvisible = false,
+        ServerInvisGhost = true,
+        ServerInvisGun = false,
+        GunVisual = false,
+        GunColor = Color3.fromRGB(115, 225, 255),
+        GunMaterial = "Neon",
+        GunRainbow = false,
+        CharVisual = false,
+        CharColor = Color3.fromRGB(165, 130, 255),
+        CharMaterial = "ForceField",
+        CharTransp = 0,
+        AnimalESP = false,
+        AnimalESPColor = Color3.fromRGB(255, 175, 65),
     },
     Radar = {
         Enabled = false, Size = 148, Range = 300, Position = "BottomLeft",
@@ -20017,8 +20030,24 @@ local Westbound = (function()
     local lastFullScanAt = 0
     local useAmmoEventCache = nil
     local useAmmoTriedAt = -10
+    local changePropEventCache = nil
+    local changePropTriedAt = -10
     local infClipState = setmetatable({}, { __mode = "k" })
     local lastDebClearAt = setmetatable({}, { __mode = "k" })
+
+    local origVisProps = setmetatable({}, { __mode = "k" })
+    local serverSentProps = setmetatable({}, { __mode = "k" })
+    local animalHighlights = {}
+    local lastServerVisSyncAt = 0
+    local visLastRainbowSentAt = 0
+    local MAT_ENUM = {
+        Neon = Enum.Material.Neon,
+        ForceField = Enum.Material.ForceField,
+        Glass = Enum.Material.Glass,
+        Foil = Enum.Material.Foil,
+        Ice = Enum.Material.Ice,
+        SmoothPlastic = Enum.Material.SmoothPlastic,
+    }
 
     local function noopShake() end
 
@@ -20116,6 +20145,43 @@ local Westbound = (function()
         return nil
     end
 
+    local function getChangePropEvent()
+        if changePropEventCache and changePropEventCache.Parent then return changePropEventCache end
+        local now = clock()
+        if (now - changePropTriedAt) < 2.0 then return nil end
+        changePropTriedAt = now
+        local gsFolder = getGS()
+        if gsFolder then
+            local events = gsFolder:FindFirstChild("Events")
+            if events then
+                local ev = events:FindFirstChild("ChangeProperty") or events:FindFirstChild("ChangePropertyEvent")
+                if ev and ev:IsA("RemoteEvent") then
+                    changePropEventCache = ev
+                    return ev
+                end
+            end
+        end
+        if rsCache then
+            local ev = rsCache:FindFirstChild("ChangeProperty", true) or rsCache:FindFirstChild("ChangePropertyEvent", true)
+            if ev and ev:IsA("RemoteEvent") then
+                changePropEventCache = ev
+                return ev
+            end
+        end
+        local glm = gsFolder and gsFolder:FindFirstChild("GunLocalModule")
+        local gvMod = glm and glm:FindFirstChild("GunVariables")
+        local reqFn = getReqFn()
+        if gvMod and gvMod:IsA("ModuleScript") and reqFn then
+            local ok, gv = pcall(reqFn, gvMod)
+            local ev = ok and type(gv) == "table" and type(gv.Events) == "table" and (gv.Events.ChangePropertyEvent or gv.Events.ChangeProperty)
+            if typeof(ev) == "Instance" and ev:IsA("RemoteEvent") then
+                changePropEventCache = ev
+                return ev
+            end
+        end
+        return nil
+    end
+
     local function isSupported()
         if supported == true then return true end
         local now = clock()
@@ -20156,6 +20222,15 @@ local Westbound = (function()
             or W.DynESP == true
     end
 
+    local function hasAnyVisModEnabled(W)
+        if type(W) ~= "table" then return false end
+        return W.ServerInvisible == true
+            or W.ServerInvisGun == true
+            or W.GunVisual == true
+            or W.CharVisual == true
+            or W.AnimalESP == true
+    end
+
     local function isModActive()
         if not isSupported() then return false end
         return hasAnyGunModEnabled(cfg().Westbound)
@@ -20164,6 +20239,11 @@ local Westbound = (function()
     local function isDynActive()
         if not isSupported() then return false end
         return hasAnyDynModEnabled(cfg().Westbound)
+    end
+
+    local function isVisActive()
+        if not isSupported() then return false end
+        return hasAnyVisModEnabled(cfg().Westbound)
     end
 
     local function isWestboundGunTool(inst)
@@ -20362,13 +20442,15 @@ local Westbound = (function()
         end
     end
 
-    local function disconnectWorkspaceDynListeners()
+    local function disconnectWorkspaceDynListeners(forceAnimal)
         if wsDynConn then safeDestroy(wsDynConn); wsDynConn = nil end
         if wsDynRemConn then safeDestroy(wsDynRemConn); wsDynRemConn = nil end
         if hbDynConn then safeDestroy(hbDynConn); hbDynConn = nil end
-        if wsAnimalConn then safeDestroy(wsAnimalConn); wsAnimalConn = nil end
-        animalPoolSeeded = false
-        table.clear(animalPool)
+        if forceAnimal or not cfg().Westbound.AnimalESP then
+            if wsAnimalConn then safeDestroy(wsAnimalConn); wsAnimalConn = nil end
+            animalPoolSeeded = false
+            table.clear(animalPool)
+        end
         table.clear(trackedDynamites)
         clearDynHighlights()
     end
@@ -21236,9 +21318,291 @@ local Westbound = (function()
         lastStateKey = nil
     end
 
+    local function clearAnimalHighlights()
+        for m, hl in pairs(animalHighlights) do
+            safeDestroy(hl)
+            animalHighlights[m] = nil
+        end
+    end
+
+    local function restoreVisualsOnly()
+        clearAnimalHighlights()
+        if not hasAnyDynModEnabled(cfg().Westbound) then
+            if wsAnimalConn then safeDestroy(wsAnimalConn); wsAnimalConn = nil end
+            animalPoolSeeded = false
+            table.clear(animalPool)
+        end
+        local ev = getChangePropEvent()
+        for inst, orig in pairs(origVisProps) do
+            if typeof(inst) == "Instance" and inst.Parent then
+                pcall(function()
+                    inst.Transparency = orig.Transparency
+                    if orig.isPart then
+                        inst.Color = orig.Color
+                        inst.Material = orig.Material
+                    end
+                end)
+                local sent = serverSentProps[inst]
+                if ev and sent and inst:IsDescendantOf(workspace) then
+                    local rev = {}
+                    local hasRev = false
+                    if sent.Transparency ~= nil and sent.Transparency ~= orig.Transparency then
+                        rev.Transparency = orig.Transparency
+                        hasRev = true
+                    end
+                    if orig.isPart then
+                        if sent.Color ~= nil and sent.Color ~= orig.Color then
+                            rev.Color = orig.Color
+                            hasRev = true
+                        end
+                        if sent.Material ~= nil and sent.Material ~= orig.Material then
+                            rev.Material = orig.Material
+                            hasRev = true
+                        end
+                    end
+                    if hasRev then
+                        pcall(function() ev:FireServer(inst, rev) end)
+                    end
+                end
+            end
+            serverSentProps[inst] = nil
+            origVisProps[inst] = nil
+        end
+        table.clear(serverSentProps)
+        table.clear(origVisProps)
+        lastServerVisSyncAt = 0
+        visLastRainbowSentAt = 0
+    end
+
+    local function snapshotVisInst(inst)
+        local o = origVisProps[inst]
+        if o then return o end
+        if inst:IsA("BasePart") then
+            o = {
+                Transparency = inst.Transparency,
+                Color = inst.Color,
+                Material = inst.Material,
+                isPart = true,
+            }
+        elseif inst:IsA("Decal") or inst:IsA("Texture") then
+            o = {
+                Transparency = inst.Transparency,
+                isPart = false,
+            }
+        else
+            return nil
+        end
+        origVisProps[inst] = o
+        return o
+    end
+
+    local function sendChangePropDelta(ev, inst, props, now, minInterval, budgetTbl)
+        if not ev or not (inst and inst.Parent) then return end
+        local sent = serverSentProps[inst]
+        if not sent then
+            sent = { sentAt = 0 }
+            serverSentProps[inst] = sent
+        end
+        if (now - (sent.sentAt or 0)) < (minInterval or 0.25) then return end
+        if props.Transparency == 1 and sent.Transparency == 1 and inst:IsA("BasePart") and inst.Transparency < 0.35 then
+            sent.Transparency = nil
+        end
+        local delta = {}
+        local count = 0
+        for k, v in pairs(props) do
+            if sent[k] ~= v then
+                delta[k] = v
+                count += 1
+            end
+        end
+        if count == 0 then return end
+        if budgetTbl and budgetTbl.used >= budgetTbl.limit then return end
+        if budgetTbl then budgetTbl.used += 1 end
+        pcall(function() ev:FireServer(inst, delta) end)
+        for k, v in pairs(delta) do
+            sent[k] = v
+        end
+        sent.sentAt = now
+    end
+
+    local function stepWestboundVisuals(W, char)
+        if not hasAnyVisModEnabled(W) then
+            if next(origVisProps) ~= nil or next(animalHighlights) ~= nil then
+                restoreVisualsOnly()
+            end
+            return
+        end
+
+        if W.AnimalESP then
+            ensureAnimalPool(char)
+            local col = typeof(W.AnimalESPColor) == "Color3" and W.AnimalESPColor or rgb(255, 175, 65)
+            for m, hl in pairs(animalHighlights) do
+                if typeof(m) ~= "Instance" or not m.Parent or not m:IsDescendantOf(workspace) or not isAnimalModelAlive(m) then
+                    safeDestroy(hl)
+                    animalHighlights[m] = nil
+                end
+            end
+            for m in pairs(animalPool) do
+                if typeof(m) ~= "Instance" or not m.Parent or not m:IsDescendantOf(workspace) or hasBadAnimalAncestor(m, char) then
+                    animalPool[m] = nil
+                    if animalHighlights[m] then
+                        safeDestroy(animalHighlights[m])
+                        animalHighlights[m] = nil
+                    end
+                elseif isAnimalModelAlive(m) then
+                    local hl = animalHighlights[m]
+                    if not (hl and hl.Parent == m) then
+                        if hl then safeDestroy(hl) end
+                        hl = Instance.new("Highlight")
+                        hl.Name = "_GlupostWbAnimalHL"
+                        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                        hl.FillTransparency = 0.55
+                        hl.OutlineTransparency = 0.1
+                        hl.OutlineColor = rgb(255, 240, 210)
+                        hl.Adornee = m
+                        hl.Parent = m
+                        animalHighlights[m] = hl
+                    end
+                    hl.FillColor = col
+                end
+            end
+        elseif next(animalHighlights) ~= nil then
+            clearAnimalHighlights()
+        end
+
+        if not (char and char.Parent) then return end
+        local needBody = W.ServerInvisible == true or W.CharVisual == true
+        local needGun = W.ServerInvisGun == true or W.GunVisual == true
+        local needDisplay = W.ServerInvisible == true or W.ServerInvisGun == true
+        if not (needBody or needGun or needDisplay) then
+            if next(origVisProps) ~= nil then
+                restoreVisualsOnly()
+            end
+            return
+        end
+
+        local now = clock()
+        local doServerSync = (now - lastServerVisSyncAt) >= 0.18
+        if doServerSync then
+            lastServerVisSyncAt = now
+        end
+        local ev = doServerSync and getChangePropEvent() or nil
+        local budget = doServerSync and { used = 0, limit = 14 } or nil
+        local ghostLocal = (W.ServerInvisGhost ~= false)
+
+        if needBody then
+            for _, desc in ipairs(char:GetDescendants()) do
+                if (desc:IsA("BasePart") or desc:IsA("Decal") or desc:IsA("Texture"))
+                    and desc.Name ~= "HumanoidRootPart"
+                    and desc.Name ~= "DynamitePart"
+                    and desc.Name ~= "FakePart"
+                    and not desc:FindFirstAncestorOfClass("Tool") then
+                    local pModel = desc.Parent
+                    local inDisp = false
+                    while pModel and pModel ~= char do
+                        if pModel.Name == "PrimaryDisplay" or pModel.Name == "PistolDisplay" then
+                            inDisp = true
+                            break
+                        end
+                        pModel = pModel.Parent
+                    end
+                    if not inDisp then
+                        local orig = snapshotVisInst(desc)
+                        if orig then
+                            if W.ServerInvisible then
+                                if ev then
+                                    sendChangePropDelta(ev, desc, { Transparency = 1 }, now, 0.5, budget)
+                                end
+                                local locT = (orig.isPart and ghostLocal and orig.Transparency < 0.85) and 0.55 or 1
+                                pcall(function() desc.Transparency = locT end)
+                            elseif W.CharVisual then
+                                local tgtT = orig.Transparency >= 0.95 and orig.Transparency or clamp((W.CharTransp or 0) / 100, 0, 0.95)
+                                local srvProps = { Transparency = tgtT }
+                                pcall(function() desc.Transparency = tgtT end)
+                                if orig.isPart then
+                                    local c = typeof(W.CharColor) == "Color3" and W.CharColor or rgb(165, 130, 255)
+                                    local mat = MAT_ENUM[W.CharMaterial]
+                                    srvProps.Color = c
+                                    pcall(function() desc.Color = c end)
+                                    if mat then
+                                        srvProps.Material = mat
+                                        pcall(function() desc.Material = mat end)
+                                    else
+                                        pcall(function() desc.Material = orig.Material end)
+                                    end
+                                end
+                                if ev then
+                                    sendChangePropDelta(ev, desc, srvProps, now, 0.45, budget)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if needDisplay then
+            for _, dispName in ipairs({ "PrimaryDisplay", "PistolDisplay" }) do
+                local disp = char:FindFirstChild(dispName)
+                if disp then
+                    for _, desc in ipairs(disp:GetDescendants()) do
+                        if (desc:IsA("BasePart") or desc:IsA("Decal") or desc:IsA("Texture")) and desc.Name ~= "FakePart" then
+                            local orig = snapshotVisInst(desc)
+                            if orig then
+                                if ev then
+                                    sendChangePropDelta(ev, desc, { Transparency = 1 }, now, 0.5, budget)
+                                end
+                                local locT = (orig.isPart and ghostLocal and orig.Transparency < 0.85) and 0.55 or 1
+                                pcall(function() desc.Transparency = locT end)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if needGun then
+            local eqTool = char:FindFirstChildOfClass("Tool")
+            if eqTool then
+                local rainbowCol = W.GunRainbow and hsv((now * 0.35) % 1, 0.85, 1) or nil
+                local gunCol = rainbowCol or (typeof(W.GunColor) == "Color3" and W.GunColor or rgb(115, 225, 255))
+                local gunMat = MAT_ENUM[W.GunMaterial]
+                local allowRainbowServer = not W.GunRainbow or ((now - visLastRainbowSentAt) >= 0.28)
+                for _, desc in ipairs(eqTool:GetDescendants()) do
+                    if (desc:IsA("BasePart") or desc:IsA("Decal") or desc:IsA("Texture")) and desc.Name ~= "DynamitePart" then
+                        local orig = snapshotVisInst(desc)
+                        if orig then
+                            if W.ServerInvisGun then
+                                if ev then
+                                    sendChangePropDelta(ev, desc, { Transparency = 1 }, now, 0.45, budget)
+                                end
+                                local locT = (orig.isPart and ghostLocal and orig.Transparency < 0.85) and 0.45 or 1
+                                pcall(function() desc.Transparency = locT end)
+                            elseif W.GunVisual and orig.isPart then
+                                pcall(function()
+                                    desc.Color = gunCol
+                                    desc.Material = gunMat or orig.Material
+                                end)
+                                if ev and allowRainbowServer then
+                                    local gProps = { Color = gunCol }
+                                    if gunMat then gProps.Material = gunMat end
+                                    sendChangePropDelta(ev, desc, gProps, now, W.GunRainbow and 0.28 or 0.5, budget)
+                                end
+                            end
+                        end
+                    end
+                end
+                if ev and W.GunRainbow and allowRainbowServer and budget and budget.used > 0 then
+                    visLastRainbowSentAt = now
+                end
+            end
+        end
+    end
+
     local function restoreAll()
         restoreGunsOnly()
-        disconnectWorkspaceDynListeners()
+        restoreVisualsOnly()
+        disconnectWorkspaceDynListeners(true)
         restoreDynStock()
         dynQuickBusy = false
     end
@@ -21405,6 +21769,7 @@ local Westbound = (function()
         local char = (LP and (getChar(LP) or LP.Character)) or nil
         local cam = workspace.CurrentCamera
         stepDynamiteSystem(W, char, cam)
+        stepWestboundVisuals(W, char)
 
         if not hasAnyGunModEnabled(W) then
             if lastStateKey ~= nil then
@@ -21497,10 +21862,12 @@ local Westbound = (function()
         isSupported = isSupported,
         isModActive = isModActive,
         isDynActive = isDynActive,
+        isVisActive = isVisActive,
         throwDynamiteQuick = throwDynamiteQuick,
         update = update,
         rescan = rescan,
         reset = restoreAll,
+        resetVisuals = restoreVisualsOnly,
         cleanup = restoreAll,
         getStatusText = getStatusText,
     }
@@ -29462,6 +29829,55 @@ do
             if not v then Westbound.reset() end
         end)
 
+    CUR_GROUP = "Визуалы Westbound (ChangeProperty)"
+    local wbv = Tabs.Westbound:AddRightGroupbox("Визуалы Westbound (ChangeProperty)")
+    addToggle(wbv, "WbServerInvisible", "Невидимость персонажа (Server)", { "Westbound", "ServerInvisible" },
+        "Скрывает все части тела, аксессуары и кобуру на сервере через ивент ChangeProperty (другие игроки не видят твоего персонажа).",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    addToggle(wbv, "WbServerInvisGhost", "Призрачный вид для себя (Ghost)", { "Westbound", "ServerInvisGhost" },
+        "Пока включена серверная невидимость себя или ствола, оставляет модели полупрозрачными только на твоём экране.")
+    addToggle(wbv, "WbServerInvisGun", "Невидимое оружие (Server)", { "Westbound", "ServerInvisGun" },
+        "Отправляет Transparency = 1 для оружия в руках и на теле через ChangeProperty, скрывая ствол от других игроков.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    addToggle(wbv, "WbGunVisual", "Скин / Материал оружия", { "Westbound", "GunVisual" },
+        "Красит экипированное оружие и меняет его материал (Neon, ForceField и др.), пытаясь синхронизировать свойства через ChangeProperty.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    withDep(wbv, "WbGunVisual", true, function(d)
+        addColorPicker(d, "WbGunColor", "Цвет оружия", { "Westbound", "GunColor" })
+        addDropdown(d, "WbGunMaterial", "Материал оружия", { "Westbound", "GunMaterial" },
+            { "Без смены", "Neon", "ForceField", "Glass", "Foil", "Ice", "SmoothPlastic" },
+            "Материал деталей активного оружия в руках.")
+        addToggle(d, "WbGunRainbow", "Радужный перелив (Rainbow)", { "Westbound", "GunRainbow" },
+            "Плавно переливает цвет оружия по спектру (серверная отправка с ограничением частоты без флуда).")
+    end)
+    addToggle(wbv, "WbCharVisual", "Скин / Материал персонажа", { "Westbound", "CharVisual" },
+        "Применяет цвет, материал и прозрачность к персонажу локально и отправляет через ChangeProperty.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    withDep(wbv, "WbCharVisual", true, function(d)
+        addColorPicker(d, "WbCharColor", "Цвет персонажа", { "Westbound", "CharColor" })
+        addDropdown(d, "WbCharMaterial", "Материал персонажа", { "Westbound", "CharMaterial" },
+            { "Без смены", "Neon", "ForceField", "Glass", "Foil", "Ice", "SmoothPlastic" },
+            "Материал частей тела и аксессуаров персонажа.")
+        addSlider(d, "WbCharTransp", "Прозрачность тела (%)", { "Westbound", "CharTransp" }, 0, 95, 0,
+            "Прозрачность частей персонажа через ChangeProperty (работает, когда не включена полная невидимость).")
+    end)
+    addToggle(wbv, "WbAnimalESP", "Подсветка животных (Охота ESP)", { "Westbound", "AnimalESP" },
+        "Подсвечивает сквозь стены диких животных Westbound (медведей, бизонов, оленей, волков и др.) для быстрой охоты.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    withDep(wbv, "WbAnimalESP", true, function(d)
+        addColorPicker(d, "WbAnimalESPCol", "Цвет подсветки животных", { "Westbound", "AnimalESPColor" })
+    end)
+
     CUR_GROUP = "Управление Westbound"
     local wbm = Tabs.Westbound:AddRightGroupbox("Управление Westbound")
     wbm:AddButton({
@@ -29522,6 +29938,11 @@ do
             W.DynCursorThrow = false
             W.DynFastThrow = false
             W.DynESP = false
+            W.ServerInvisible = false
+            W.ServerInvisGun = false
+            W.GunVisual = false
+            W.CharVisual = false
+            W.AnimalESP = false
             Westbound.reset()
             syncUI()
             if wbStatusLbl and wbStatusLbl.SetText then
@@ -29720,6 +30141,7 @@ do
             Wb.NoRecoil, Wb.NoSpread, Wb.NoEquipDelay = false, false, false
             Wb.NoForceZoom, Wb.NoScopeOverlay = false, false
             Wb.DynMagnet, Wb.DynInfinite, Wb.DynCursorThrow, Wb.DynFastThrow, Wb.DynESP = false, false, false, false, false
+            Wb.ServerInvisible, Wb.ServerInvisGun, Wb.GunVisual, Wb.CharVisual, Wb.AnimalESP = false, false, false, false, false
         end
         if root.Protection then
             local Pr = root.Protection
@@ -30580,6 +31002,19 @@ do
     if type(wb.DynBurstCount) ~= "number" or wb.DynBurstCount < 1 then wb.DynBurstCount = 1 end
     if wb.DynRestoreWeapon == nil then wb.DynRestoreWeapon = true end
     if wb.DynESP == nil then wb.DynESP = false end
+    if wb.ServerInvisible == nil then wb.ServerInvisible = false end
+    if wb.ServerInvisGhost == nil then wb.ServerInvisGhost = true end
+    if wb.ServerInvisGun == nil then wb.ServerInvisGun = false end
+    if wb.GunVisual == nil then wb.GunVisual = false end
+    if typeof(wb.GunColor) ~= "Color3" then wb.GunColor = rgb(115, 225, 255) end
+    if not wb.GunMaterial or wb.GunMaterial == "" then wb.GunMaterial = "Neon" end
+    if wb.GunRainbow == nil then wb.GunRainbow = false end
+    if wb.CharVisual == nil then wb.CharVisual = false end
+    if typeof(wb.CharColor) ~= "Color3" then wb.CharColor = rgb(165, 130, 255) end
+    if not wb.CharMaterial or wb.CharMaterial == "" then wb.CharMaterial = "ForceField" end
+    if type(wb.CharTransp) ~= "number" then wb.CharTransp = 0 end
+    if wb.AnimalESP == nil then wb.AnimalESP = false end
+    if typeof(wb.AnimalESPColor) ~= "Color3" then wb.AnimalESPColor = rgb(255, 175, 65) end
     if type(p.Crosshair) ~= "table" then p.Crosshair = {} end
     if p.Crosshair.TargetReact == nil then p.Crosshair.TargetReact = false end
     if typeof(p.Crosshair.TargetReactColor) ~= "Color3" then p.Crosshair.TargetReactColor = rgb(242, 66, 94) end
@@ -31192,7 +31627,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.AmbientEnabled or w.Grading or w.BloomEnabled or optOn)
             end
             if Tabs.Westbound and Tabs.Westbound.SetActiveDot then
-                local wbOn = Westbound and ((Westbound.isModActive and Westbound.isModActive()) or (Westbound.isDynActive and Westbound.isDynActive())) or false
+                local wbOn = Westbound and ((Westbound.isModActive and Westbound.isModActive()) or (Westbound.isDynActive and Westbound.isDynActive()) or (Westbound.isVisActive and Westbound.isVisActive())) or false
                 Tabs.Westbound:SetActiveDot(wbOn)
             end
         end

@@ -30,6 +30,7 @@ do
             Wb.NoRecoil, Wb.NoSpread, Wb.NoEquipDelay = false, false, false
             Wb.NoForceZoom, Wb.NoScopeOverlay = false, false
             Wb.DynMagnet, Wb.DynInfinite, Wb.DynCursorThrow, Wb.DynFastThrow, Wb.DynESP = false, false, false, false, false
+            Wb.ServerInvisible, Wb.ServerInvisGun, Wb.GunVisual, Wb.CharVisual, Wb.AnimalESP = false, false, false, false, false
         end
         if root.Protection then
             local Pr = root.Protection
@@ -890,6 +891,19 @@ do
     if type(wb.DynBurstCount) ~= "number" or wb.DynBurstCount < 1 then wb.DynBurstCount = 1 end
     if wb.DynRestoreWeapon == nil then wb.DynRestoreWeapon = true end
     if wb.DynESP == nil then wb.DynESP = false end
+    if wb.ServerInvisible == nil then wb.ServerInvisible = false end
+    if wb.ServerInvisGhost == nil then wb.ServerInvisGhost = true end
+    if wb.ServerInvisGun == nil then wb.ServerInvisGun = false end
+    if wb.GunVisual == nil then wb.GunVisual = false end
+    if typeof(wb.GunColor) ~= "Color3" then wb.GunColor = rgb(115, 225, 255) end
+    if not wb.GunMaterial or wb.GunMaterial == "" then wb.GunMaterial = "Neon" end
+    if wb.GunRainbow == nil then wb.GunRainbow = false end
+    if wb.CharVisual == nil then wb.CharVisual = false end
+    if typeof(wb.CharColor) ~= "Color3" then wb.CharColor = rgb(165, 130, 255) end
+    if not wb.CharMaterial or wb.CharMaterial == "" then wb.CharMaterial = "ForceField" end
+    if type(wb.CharTransp) ~= "number" then wb.CharTransp = 0 end
+    if wb.AnimalESP == nil then wb.AnimalESP = false end
+    if typeof(wb.AnimalESPColor) ~= "Color3" then wb.AnimalESPColor = rgb(255, 175, 65) end
     if type(p.Crosshair) ~= "table" then p.Crosshair = {} end
     if p.Crosshair.TargetReact == nil then p.Crosshair.TargetReact = false end
     if typeof(p.Crosshair.TargetReactColor) ~= "Color3" then p.Crosshair.TargetReactColor = rgb(242, 66, 94) end

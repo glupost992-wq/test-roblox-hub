@@ -348,7 +348,7 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 Tabs.World:SetActiveDot(p.ThirdPerson.Enabled or w.NoFog or w.Fullbright or w.NoShadows or w.NoEffects or w.ExposureEnabled or w.TimeEnabled or w.FOVEnabled or w.SpeedFOV or w.Weather ~= "None" or w.Preset ~= "None" or w.AmbientEnabled or w.Grading or w.BloomEnabled or optOn)
             end
             if Tabs.Westbound and Tabs.Westbound.SetActiveDot then
-                local wbOn = Westbound and ((Westbound.isModActive and Westbound.isModActive()) or (Westbound.isDynActive and Westbound.isDynActive())) or false
+                local wbOn = Westbound and ((Westbound.isModActive and Westbound.isModActive()) or (Westbound.isDynActive and Westbound.isDynActive()) or (Westbound.isVisActive and Westbound.isVisActive())) or false
                 Tabs.Westbound:SetActiveDot(wbOn)
             end
         end
