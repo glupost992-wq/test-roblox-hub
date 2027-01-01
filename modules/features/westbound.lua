@@ -2420,6 +2420,84 @@ local Westbound = (function()
         return string.format("Игра: Westbound обнаружен | Стволов привязано: %d%s%s%s", hooked, dynStr, chestStr, cpStr)
     end
 
+    local function getInventoryStatusText()
+        if not isSupported() then
+            return "Инвентарь: ожидание загрузки Westbound..."
+        end
+        local parts = {}
+        local cons = LP and LP:FindFirstChild("Consumables")
+        if cons then
+            local hp = cons:FindFirstChild("Health Potion")
+            if hp and hp:IsA("ValueBase") then
+                tinsert(parts, "Зелья: " .. tostring(hp.Value))
+            end
+            local dynStock = getDynamiteStock()
+            if dynStock ~= nil then
+                tinsert(parts, "Динамит: " .. tostring(dynStock))
+            end
+            local char = (LP and (getChar(LP) or LP.Character)) or nil
+            local bp = LP and LP:FindFirstChild("Backpack")
+            for _, container in ipairs({ char, bp }) do
+                if container then
+                    for _, tl in ipairs(container:GetChildren()) do
+                        if tl:IsA("Tool") and tl.ToolTip == "Throw" then
+                            local cn = tl:FindFirstChild("ConsumableName")
+                            if cn and cn:IsA("ValueBase") and type(cn.Value) == "string" and cn.Value ~= "" and cn.Value ~= "BIG Dynamite" and cn.Value ~= "Dynamite" then
+                                local cv = cons:FindFirstChild(cn.Value)
+                                if cv and cv:IsA("ValueBase") then
+                                    tinsert(parts, cn.Value .. ": " .. tostring(cv.Value))
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        local loadout = LP and LP:FindFirstChild("Loadout")
+        local stats = LP and LP:FindFirstChild("Stats")
+        local slotParts = {}
+        if loadout then
+            local toolSlot = loadout:FindFirstChild("Tool")
+            if toolSlot and toolSlot:IsA("ValueBase") and type(toolSlot.Value) == "string" and toolSlot.Value ~= "" then
+                local lvlObj = stats and stats:FindFirstChild(toolSlot.Value .. "Level")
+                local lvlTxt = (lvlObj and lvlObj:IsA("ValueBase")) and (" (Lv. " .. tostring(lvlObj.Value) .. ")") or ""
+                tinsert(parts, "Инструмент: " .. toolSlot.Value .. lvlTxt)
+            end
+            local slotDefs = {
+                { "Primary", "Осн" },
+                { "Secondary", "Доп" },
+                { "Pistol", "Пистолет" },
+                { "Melee", "Ближний" },
+                { "Lasso", "Лассо" },
+            }
+            for _, sd in ipairs(slotDefs) do
+                local sv = loadout:FindFirstChild(sd[1])
+                if sv and sv:IsA("ValueBase") and type(sv.Value) == "string" and sv.Value ~= "" then
+                    tinsert(slotParts, sd[2] .. ": " .. sv.Value)
+                end
+            end
+        end
+
+        local stateCfg = LP and LP:FindFirstChild("StateConfig")
+        if stateCfg then
+            local gunVal = stateCfg:FindFirstChild("Gun")
+            if gunVal and gunVal:IsA("BoolValue") then
+                tinsert(parts, gunVal.Value and "Режим: оружие" or "Режим: свободный")
+            end
+            local animVal = stateCfg:FindFirstChild("AnimationType")
+            if animVal and animVal:IsA("ValueBase") and type(animVal.Value) == "string" and animVal.Value ~= "" and animVal.Value ~= "None" then
+                tinsert(parts, "Аним: " .. animVal.Value)
+            end
+        end
+
+        local line1 = #parts > 0 and table.concat(parts, " | ") or "Расходники: нет данных"
+        if #slotParts > 0 then
+            return line1 .. "\nСлоты: " .. table.concat(slotParts, " | ")
+        end
+        return line1
+    end
+
     return {
         isSupported = isSupported,
         isModActive = isModActive,
@@ -2435,5 +2513,6 @@ local Westbound = (function()
         resetChests = restoreChestsOnly,
         cleanup = restoreAll,
         getStatusText = getStatusText,
+        getInventoryStatusText = getInventoryStatusText,
     }
 end)()

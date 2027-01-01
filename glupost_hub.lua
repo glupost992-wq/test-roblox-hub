@@ -22435,6 +22435,84 @@ local Westbound = (function()
         return string.format("Игра: Westbound обнаружен | Стволов привязано: %d%s%s%s", hooked, dynStr, chestStr, cpStr)
     end
 
+    local function getInventoryStatusText()
+        if not isSupported() then
+            return "Инвентарь: ожидание загрузки Westbound..."
+        end
+        local parts = {}
+        local cons = LP and LP:FindFirstChild("Consumables")
+        if cons then
+            local hp = cons:FindFirstChild("Health Potion")
+            if hp and hp:IsA("ValueBase") then
+                tinsert(parts, "Зелья: " .. tostring(hp.Value))
+            end
+            local dynStock = getDynamiteStock()
+            if dynStock ~= nil then
+                tinsert(parts, "Динамит: " .. tostring(dynStock))
+            end
+            local char = (LP and (getChar(LP) or LP.Character)) or nil
+            local bp = LP and LP:FindFirstChild("Backpack")
+            for _, container in ipairs({ char, bp }) do
+                if container then
+                    for _, tl in ipairs(container:GetChildren()) do
+                        if tl:IsA("Tool") and tl.ToolTip == "Throw" then
+                            local cn = tl:FindFirstChild("ConsumableName")
+                            if cn and cn:IsA("ValueBase") and type(cn.Value) == "string" and cn.Value ~= "" and cn.Value ~= "BIG Dynamite" and cn.Value ~= "Dynamite" then
+                                local cv = cons:FindFirstChild(cn.Value)
+                                if cv and cv:IsA("ValueBase") then
+                                    tinsert(parts, cn.Value .. ": " .. tostring(cv.Value))
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        local loadout = LP and LP:FindFirstChild("Loadout")
+        local stats = LP and LP:FindFirstChild("Stats")
+        local slotParts = {}
+        if loadout then
+            local toolSlot = loadout:FindFirstChild("Tool")
+            if toolSlot and toolSlot:IsA("ValueBase") and type(toolSlot.Value) == "string" and toolSlot.Value ~= "" then
+                local lvlObj = stats and stats:FindFirstChild(toolSlot.Value .. "Level")
+                local lvlTxt = (lvlObj and lvlObj:IsA("ValueBase")) and (" (Lv. " .. tostring(lvlObj.Value) .. ")") or ""
+                tinsert(parts, "Инструмент: " .. toolSlot.Value .. lvlTxt)
+            end
+            local slotDefs = {
+                { "Primary", "Осн" },
+                { "Secondary", "Доп" },
+                { "Pistol", "Пистолет" },
+                { "Melee", "Ближний" },
+                { "Lasso", "Лассо" },
+            }
+            for _, sd in ipairs(slotDefs) do
+                local sv = loadout:FindFirstChild(sd[1])
+                if sv and sv:IsA("ValueBase") and type(sv.Value) == "string" and sv.Value ~= "" then
+                    tinsert(slotParts, sd[2] .. ": " .. sv.Value)
+                end
+            end
+        end
+
+        local stateCfg = LP and LP:FindFirstChild("StateConfig")
+        if stateCfg then
+            local gunVal = stateCfg:FindFirstChild("Gun")
+            if gunVal and gunVal:IsA("BoolValue") then
+                tinsert(parts, gunVal.Value and "Режим: оружие" or "Режим: свободный")
+            end
+            local animVal = stateCfg:FindFirstChild("AnimationType")
+            if animVal and animVal:IsA("ValueBase") and type(animVal.Value) == "string" and animVal.Value ~= "" and animVal.Value ~= "None" then
+                tinsert(parts, "Аним: " .. animVal.Value)
+            end
+        end
+
+        local line1 = #parts > 0 and table.concat(parts, " | ") or "Расходники: нет данных"
+        if #slotParts > 0 then
+            return line1 .. "\nСлоты: " .. table.concat(slotParts, " | ")
+        end
+        return line1
+    end
+
     return {
         isSupported = isSupported,
         isModActive = isModActive,
@@ -22450,6 +22528,7 @@ local Westbound = (function()
         resetChests = restoreChestsOnly,
         cleanup = restoreAll,
         getStatusText = getStatusText,
+        getInventoryStatusText = getInventoryStatusText,
     }
 end)()
 local SaveManager
@@ -26221,8 +26300,8 @@ Library, SaveManager = (function()
 
         function win:AddTab(name, iconKind)
             local order = #win._tabs + 1
-            if order == 1 or order == 6 or order == 7 or order == 10 or order == 12 then
-                local secTxt = (order == 1 and "БОЙ И ФАРМ") or (order == 6 and "ВХ И УГРОЗЫ") or (order == 7 and "ВИЗУАЛ И МИР") or (order == 10 and "СИСТЕМА") or "ИГРЫ"
+            if order == 1 or order == 6 or order == 7 or order == 10 or order == 11 then
+                local secTxt = (order == 1 and "БОЙ И ФАРМ") or (order == 6 and "ВХ И УГРОЗЫ") or (order == 7 and "ВИЗУАЛ И МИР") or (order == 10 and "ИГРЫ") or "СИСТЕМА"
                 regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 16),
                     BackgroundTransparency = 1,
@@ -26692,9 +26771,9 @@ local Tabs = {
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
     Overlay   = Window:AddTab("HUD и Прицел", "layers"),
     World     = Window:AddTab("Мир и Камера", "globe"),
+    Westbound = Window:AddTab("Westbound", "weapon"),
     Help      = Window:AddTab("Справка", "info"),
     UI        = Window:AddTab("Настройки UI", "settings"),
-    Westbound = Window:AddTab("Westbound", "weapon"),
 }
 
 local SYNC = {}
@@ -30280,10 +30359,112 @@ do
     regSearch("Автоподбор / Лут ESP / Трейсеры / Bring / TP к вещам", "Компактный подбор дропов, подбор взглядом и ESP лута")
 end
 do
-    CUR_TAB, CUR_GROUP = "Westbound", "Темп стрельбы и Авто-огонь"
-    local wbl = Tabs.Westbound:AddLeftGroupbox("Темп стрельбы и Авто-огонь")
-    local wbStatusLbl = wbl:AddLabel("Статус: проверка Westbound...", true)
+    CUR_TAB, CUR_GROUP = "Westbound", "Управление Westbound"
+    local wbm = Tabs.Westbound:AddLeftGroupbox("Управление Westbound")
+    local wbStatusLbl = wbm:AddLabel("Статус: проверка Westbound...", true)
+    local wbInvLbl = wbm:AddLabel("Инвентарь: проверка...", true)
 
+    local function refreshWbStatus()
+        if wbStatusLbl and wbStatusLbl.SetText then
+            local okSt, stTxt = pcall(Westbound.getStatusText)
+            pcall(function()
+                wbStatusLbl:SetText(okSt and stTxt or ("Статус: ошибка проверки (" .. tostring(stTxt) .. ")"))
+            end)
+        end
+        if wbInvLbl and wbInvLbl.SetText and Westbound.getInventoryStatusText then
+            local okInv, invTxt = pcall(Westbound.getInventoryStatusText)
+            pcall(function()
+                wbInvLbl:SetText(okInv and invTxt or ("Инвентарь: ошибка (" .. tostring(invTxt) .. ")"))
+            end)
+        end
+    end
+
+    local function resetAllWestbound()
+        local W = cfg().Westbound
+        W.RapidFire = false
+        W.FullAuto = false
+        W.NoShotCooldown = false
+        W.InfClip = false
+        W.FastReload = false
+        W.InstantReload = false
+        W.NoRecoil = false
+        W.NoSpread = false
+        W.NoEquipDelay = false
+        W.NoForceZoom = false
+        W.NoScopeOverlay = false
+        W.DynMagnet = false
+        W.DynInfinite = false
+        W.DynCursorThrow = false
+        W.DynFastThrow = false
+        W.DynESP = false
+        W.ServerInvisible = false
+        W.ServerInvisGun = false
+        W.GunVisual = false
+        W.CharVisual = false
+        W.AnimalESP = false
+        W.ChestESP = false
+        W.ChestInstantLoot = false
+        W.ChestAutoFarm = false
+        if Westbound.reset then Westbound.reset() end
+        if Westbound.resetVisuals then Westbound.resetVisuals() end
+        if Westbound.resetChests then Westbound.resetChests() end
+        syncUI()
+        refreshWbStatus()
+    end
+
+    wbm:AddButton({
+        Text = "Пресет: Westbound PvP (Оптимальный)",
+        Tooltip = "Включает Rapid x3, Full Auto, снятие лимита FanFire, мгновенную перезарядку, 100% No Recoil / No Spread, No Equip Delay, No ForceZoom и Магнит/Подсветку динамита.",
+        Func = function()
+            local W = cfg().Westbound
+            W.RapidFire = true
+            W.FireMult = 3.0
+            W.FullAuto = true
+            W.BypassFanCap = true
+            W.NoShotCooldown = false
+            W.FastReload = false
+            W.InstantReload = true
+            W.NoRecoil = true
+            W.RecoilPct = 100
+            W.NoSpread = true
+            W.SpreadPct = 100
+            W.NoEquipDelay = true
+            W.NoForceZoom = true
+            W.NoScopeOverlay = true
+            W.DynMagnet = true
+            W.DynCursorThrow = true
+            W.DynFastThrow = true
+            W.DynESP = true
+            syncUI()
+            refreshWbStatus()
+            Library:Notify({ Title = "Westbound", Description = "Оптимальный PvP-пресет Westbound включён", Time = 2.5 })
+        end,
+    })
+    regSearch("Пресет: Westbound PvP (Оптимальный)", "Быстро включает оптимальный набор настроек для PvP в Westbound")
+
+    wbm:AddButton({
+        Text = "Обновить статус и пересканировать",
+        Tooltip = "Повторно привязывает текущее оружие в рюкзаке и руках к контроллерам GunLocalModule и обновляет строку статуса.",
+        Func = function()
+            Westbound.rescan()
+            refreshWbStatus()
+            Library:Notify({ Title = "Westbound", Description = "Оружие Westbound пересканировано", Time = 2.0 })
+        end,
+    })
+    regSearch("Обновить статус и пересканировать", "Повторно привязывает оружие Westbound и обновляет строку статуса")
+
+    wbm:AddButton({
+        Text = "Сбросить все моды Westbound",
+        Tooltip = "Выключает все переключатели Westbound (оружие, динамит, сундуки и визуалы) и откатывает значения к оригиналу.",
+        Func = function()
+            resetAllWestbound()
+            Library:Notify({ Title = "Westbound", Description = "Моды Westbound отключены и сброшены", Time = 2.0 })
+        end,
+    })
+    regSearch("Сбросить все моды Westbound", "Отключает все функции Westbound и восстанавливает исходные параметры")
+
+    CUR_GROUP = "Темп стрельбы и Авто-огонь"
+    local wbl = Tabs.Westbound:AddLeftGroupbox("Темп стрельбы и Авто-огонь")
     addToggle(wbl, "WbRapidFire", "Rapid Fire (Скорострельность)", { "Westbound", "RapidFire" },
         "Уменьшает prepTime в GunStats — ускоряет выстрелы для винтовок, дробовиков, револьверов и снайперок Westbound.",
         function(v)
@@ -30313,7 +30494,11 @@ do
     addToggle(wba, "WbFastReload", "Быстрая перезарядка (ReloadSpeed)", { "Westbound", "FastReload" },
         "Уменьшает задержку ReloadSpeed и ускоряет анимацию перезарядки (работает для полной и поштучной перезарядки).",
         function(v)
-            if not v then Westbound.reset() end
+            if v and not isSyncingUI and cfg().Westbound.InstantReload then
+                cfg().Westbound.InstantReload = false
+                safeSet("WbInstantReload", false)
+            end
+            if not v and not cfg().Westbound.InstantReload then Westbound.reset() end
         end)
     withDep(wba, "WbFastReload", true, function(d)
         addSlider(d, "WbReloadMult", "Ускорение перезарядки (x)", { "Westbound", "ReloadMult" }, 1.2, 12.0, 1,
@@ -30322,7 +30507,11 @@ do
     addToggle(wba, "WbInstantReload", "Мгновенная перезарядка (0 сек)", { "Westbound", "InstantReload" },
         "Обнуляет ReloadSpeed и разгоняет анимацию перезарядки — полезно для Sharps / Gold Buffalo Rifle и дробовиков с полной синхронизацией патронов.",
         function(v)
-            if not v then Westbound.reset() end
+            if v and not isSyncingUI and cfg().Westbound.FastReload then
+                cfg().Westbound.FastReload = false
+                safeSet("WbFastReload", false)
+            end
+            if not v and not cfg().Westbound.FastReload then Westbound.reset() end
         end)
 
     CUR_GROUP = "Динамит (BIG Dynamite)"
@@ -30369,41 +30558,7 @@ do
             Westbound.throwDynamiteQuick()
         end,
     })
-
-    CUR_GROUP = "Сундуки (Treasure Chests)"
-    local wbc = Tabs.Westbound:AddLeftGroupbox("Сундуки (Treasure Chests)")
-    addToggle(wbc, "WbChestESP", "ESP только закрытых сундуков", { "Westbound", "ChestESP" },
-        "Подсвечивает сквозь стены и показывает дистанцию только до НЕОТКРЫТЫХ сундуков в ChestFolder (исчезает сразу после лута).",
-        function(v)
-            if not v and Westbound.resetChests then Westbound.resetChests() end
-        end)
-    withDep(wbc, "WbChestESP", true, function(d)
-        addColorPicker(d, "WbChestESPCol", "Цвет закрытых сундуков", { "Westbound", "ChestESPColor" })
-    end)
-    addToggle(wbc, "WbChestInstantLoot", "Мгновенный лут рядом (Без удержания)", { "Westbound", "ChestInstantLoot" },
-        "Автоматически открывает любой закрытый сундук через RobEvent, как только ты подходишь к нему (в радиусе 11 стадов).")
-    addToggle(wbc, "WbChestAutoFarm", "Авто-фарм закрытых сундуков (ТП)", { "Westbound", "ChestAutoFarm" },
-        "По очереди телепортирует к каждому закрытому сундуку в ChestFolder и собирает их без удержания 1 секунды.",
-        function(v)
-            if not v and Westbound.resetChests then Westbound.resetChests() end
-        end)
-    withDep(wbc, "WbChestAutoFarm", true, function(d)
-        addSlider(d, "WbChestFarmDelay", "Пауза между сундуками (сек)", { "Westbound", "ChestFarmDelay" }, 0.2, 2.5, 2,
-            "Задержка перед переходом к следующему сундуку.")
-        addToggle(d, "WbChestReturnBack", "Возвращаться обратно после сбора", { "Westbound", "ChestReturnBack" },
-            "После того как все закрытые сундуки собраны, возвращает персонажа на исходную позицию.")
-    end)
-    wbc:AddLabel("Собрать ближайший сундук"):AddKeyPicker("KeyWbChestLoot", {
-        Default = "None", Mode = "Toggle", NoUI = true, Text = "Собрать ближайший сундук",
-    })
-    regSearch("Собрать ближайший сундук (KeyWbChestLoot)", "Мгновенно телепортирует к ближайшему закрытому сундуку и открывает его")
-    wbc:AddButton({
-        Text = "ТП и открыть ближайший сундук",
-        Tooltip = "Телепортирует к ближайшему неоткрытому сундуку (Opened = false) и открывает его через RobEvent.",
-        Func = function()
-            if Westbound.lootNearestChest then Westbound.lootNearestChest() end
-        end,
-    })
+    regSearch("Кинуть динамит сейчас (Quick Bomb)", "Мгновенно поджигает и запускает BIG Dynamite на цель магнита или в точку прицела")
 
     CUR_GROUP = "Точность и Отдача"
     local wbr = Tabs.Westbound:AddRightGroupbox("Точность и Отдача")
@@ -30444,6 +30599,50 @@ do
             if not v then Westbound.reset() end
         end)
 
+    CUR_GROUP = "Сундуки и Охота (Westbound)"
+    local wbc = Tabs.Westbound:AddRightGroupbox("Сундуки и Охота (Westbound)")
+    addToggle(wbc, "WbChestESP", "ESP только закрытых сундуков", { "Westbound", "ChestESP" },
+        "Подсвечивает сквозь стены и показывает дистанцию только до НЕОТКРЫТЫХ сундуков в ChestFolder (исчезает сразу после лута).",
+        function(v)
+            if not v and Westbound.resetChests then Westbound.resetChests() end
+        end)
+    withDep(wbc, "WbChestESP", true, function(d)
+        addColorPicker(d, "WbChestESPCol", "Цвет закрытых сундуков", { "Westbound", "ChestESPColor" })
+    end)
+    addToggle(wbc, "WbChestInstantLoot", "Мгновенный лут рядом (Без удержания)", { "Westbound", "ChestInstantLoot" },
+        "Автоматически открывает любой закрытый сундук через RobEvent, как только ты подходишь к нему (в радиусе 11 стадов).")
+    addToggle(wbc, "WbChestAutoFarm", "Авто-фарм закрытых сундуков (ТП)", { "Westbound", "ChestAutoFarm" },
+        "По очереди телепортирует к каждому закрытому сундуку в ChestFolder и собирает их без удержания 1 секунды.",
+        function(v)
+            if not v and Westbound.resetChests then Westbound.resetChests() end
+        end)
+    withDep(wbc, "WbChestAutoFarm", true, function(d)
+        addSlider(d, "WbChestFarmDelay", "Пауза между сундуками (сек)", { "Westbound", "ChestFarmDelay" }, 0.2, 2.5, 2,
+            "Задержка перед переходом к следующему сундуку.")
+        addToggle(d, "WbChestReturnBack", "Возвращаться обратно после сбора", { "Westbound", "ChestReturnBack" },
+            "После того как все закрытые сундуки собраны, возвращает персонажа на исходную позицию.")
+    end)
+    wbc:AddLabel("Собрать ближайший сундук"):AddKeyPicker("KeyWbChestLoot", {
+        Default = "None", Mode = "Toggle", NoUI = true, Text = "Собрать ближайший сундук",
+    })
+    regSearch("Собрать ближайший сундук (KeyWbChestLoot)", "Мгновенно телепортирует к ближайшему закрытому сундуку и открывает его")
+    wbc:AddButton({
+        Text = "ТП и открыть ближайший сундук",
+        Tooltip = "Телепортирует к ближайшему неоткрытому сундуку (Opened = false) и открывает его через RobEvent.",
+        Func = function()
+            if Westbound.lootNearestChest then Westbound.lootNearestChest() end
+        end,
+    })
+    regSearch("ТП и открыть ближайший сундук", "Телепортирует к ближайшему неоткрытому сундуку и открывает его")
+    addToggle(wbc, "WbAnimalESP", "Подсветка животных (Охота ESP)", { "Westbound", "AnimalESP" },
+        "Подсвечивает сквозь стены диких животных Westbound (медведей, бизонов, оленей, волков и др.) для быстрой охоты.",
+        function(v)
+            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
+        end)
+    withDep(wbc, "WbAnimalESP", true, function(d)
+        addColorPicker(d, "WbAnimalESPCol", "Цвет подсветки животных", { "Westbound", "AnimalESPColor" })
+    end)
+
     CUR_GROUP = "Визуалы Westbound (ChangeProperty)"
     local wbv = Tabs.Westbound:AddRightGroupbox("Визуалы Westbound (ChangeProperty)")
     addToggle(wbv, "WbServerInvisible", "Невидимость персонажа (Server)", { "Westbound", "ServerInvisible" },
@@ -30451,13 +30650,13 @@ do
         function(v)
             if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
         end)
-    addToggle(wbv, "WbServerInvisGhost", "Призрачный вид для себя (Ghost)", { "Westbound", "ServerInvisGhost" },
-        "Пока включена серверная невидимость себя или ствола, оставляет модели полупрозрачными только на твоём экране.")
     addToggle(wbv, "WbServerInvisGun", "Невидимое оружие (Server)", { "Westbound", "ServerInvisGun" },
         "Отправляет Transparency = 1 для оружия в руках и на теле через ChangeProperty, скрывая ствол от других игроков.",
         function(v)
             if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
         end)
+    addToggle(wbv, "WbServerInvisGhost", "Призрачный вид для себя (Ghost)", { "Westbound", "ServerInvisGhost" },
+        "Пока включена серверная невидимость себя или ствола, оставляет модели полупрозрачными только на твоём экране.")
     addToggle(wbv, "WbGunVisual", "Скин / Материал оружия", { "Westbound", "GunVisual" },
         "Красит экипированное оружие и меняет его материал (Neon, ForceField и др.), пытаясь синхронизировать свойства через ChangeProperty.",
         function(v)
@@ -30484,99 +30683,7 @@ do
         addSlider(d, "WbCharTransp", "Прозрачность тела (%)", { "Westbound", "CharTransp" }, 0, 95, 0,
             "Прозрачность частей персонажа через ChangeProperty (работает, когда не включена полная невидимость).")
     end)
-    addToggle(wbv, "WbAnimalESP", "Подсветка животных (Охота ESP)", { "Westbound", "AnimalESP" },
-        "Подсвечивает сквозь стены диких животных Westbound (медведей, бизонов, оленей, волков и др.) для быстрой охоты.",
-        function(v)
-            if not v and Westbound.resetVisuals then Westbound.resetVisuals() end
-        end)
-    withDep(wbv, "WbAnimalESP", true, function(d)
-        addColorPicker(d, "WbAnimalESPCol", "Цвет подсветки животных", { "Westbound", "AnimalESPColor" })
-    end)
 
-    CUR_GROUP = "Управление Westbound"
-    local wbm = Tabs.Westbound:AddRightGroupbox("Управление Westbound")
-    wbm:AddButton({
-        Text = "Пресет: Westbound PvP (Оптимальный)",
-        Tooltip = "Включает Rapid x3, Full Auto, снятие лимита FanFire, мгновенную перезарядку, 100% No Recoil / No Spread, No Equip Delay, No ForceZoom и Магнит/Подсветку динамита.",
-        Func = function()
-            local W = cfg().Westbound
-            W.RapidFire = true
-            W.FireMult = 3.0
-            W.FullAuto = true
-            W.BypassFanCap = true
-            W.NoShotCooldown = false
-            W.InstantReload = true
-            W.NoRecoil = true
-            W.RecoilPct = 100
-            W.NoSpread = true
-            W.SpreadPct = 100
-            W.NoEquipDelay = true
-            W.NoForceZoom = true
-            W.NoScopeOverlay = true
-            W.DynMagnet = true
-            W.DynCursorThrow = true
-            W.DynFastThrow = true
-            W.DynESP = true
-            syncUI()
-            Library:Notify({ Title = "Westbound", Description = "Оптимальный PvP-пресет Westbound включён", Time = 2.5 })
-        end,
-    })
-    wbm:AddButton({
-        Text = "Обновить статус и пересканировать",
-        Tooltip = "Повторно привязывает текущее оружие в рюкзаке и руках к контроллерам GunLocalModule и обновляет строку статуса.",
-        Func = function()
-            Westbound.rescan()
-            if wbStatusLbl and wbStatusLbl.SetText then
-                pcall(function() wbStatusLbl:SetText(Westbound.getStatusText()) end)
-            end
-            Library:Notify({ Title = "Westbound", Description = "Оружие Westbound пересканировано", Time = 2.0 })
-        end,
-    })
-    wbm:AddButton({
-        Text = "Сбросить все моды Westbound",
-        Tooltip = "Выключает все переключатели Westbound (оружие и динамит) и откатывает значения к оригиналу.",
-        Func = function()
-            local W = cfg().Westbound
-            W.RapidFire = false
-            W.FullAuto = false
-            W.NoShotCooldown = false
-            W.InfClip = false
-            W.FastReload = false
-            W.InstantReload = false
-            W.NoRecoil = false
-            W.NoSpread = false
-            W.NoEquipDelay = false
-            W.NoForceZoom = false
-            W.NoScopeOverlay = false
-            W.DynMagnet = false
-            W.DynInfinite = false
-            W.DynCursorThrow = false
-            W.DynFastThrow = false
-            W.DynESP = false
-            W.ServerInvisible = false
-            W.ServerInvisGun = false
-            W.GunVisual = false
-            W.CharVisual = false
-            W.AnimalESP = false
-            W.ChestESP = false
-            W.ChestInstantLoot = false
-            W.ChestAutoFarm = false
-            Westbound.reset()
-            syncUI()
-            if wbStatusLbl and wbStatusLbl.SetText then
-                pcall(function() wbStatusLbl:SetText(Westbound.getStatusText()) end)
-            end
-            Library:Notify({ Title = "Westbound", Description = "Моды Westbound отключены и сброшены", Time = 2.0 })
-        end,
-    })
-
-    local function refreshWbStatus()
-        if not (wbStatusLbl and wbStatusLbl.SetText) then return end
-        local okSt, stTxt = pcall(Westbound.getStatusText)
-        pcall(function()
-            wbStatusLbl:SetText(okSt and stTxt or ("Статус: ошибка проверки (" .. tostring(stTxt) .. ")"))
-        end)
-    end
     refreshWbStatus()
     task.spawn(function()
         while not isUnloaded do

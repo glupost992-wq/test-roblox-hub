@@ -14,9 +14,9 @@ local Tabs = {
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
     Overlay   = Window:AddTab("HUD и Прицел", "layers"),
     World     = Window:AddTab("Мир и Камера", "globe"),
+    Westbound = Window:AddTab("Westbound", "weapon"),
     Help      = Window:AddTab("Справка", "info"),
     UI        = Window:AddTab("Настройки UI", "settings"),
-    Westbound = Window:AddTab("Westbound", "weapon"),
 }
 
 local SYNC = {}
