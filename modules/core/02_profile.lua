@@ -598,6 +598,7 @@ local Profile = {
         ChibiSpeed = 1.0,
         ChibiClearMode = "Авто",
         ShowPreview = false,
+        HideOtherGameTabs = false,
         UiAccent = Color3.fromRGB(242, 66, 94),
     },
     ThreatWeights = { Visibility = 0.4, LookAtMe = 0.3, Distance = 0.2, Health = 0.1 },

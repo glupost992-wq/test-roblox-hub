@@ -883,6 +883,7 @@ local Profile = {
         ChibiSpeed = 1.0,
         ChibiClearMode = "Авто",
         ShowPreview = false,
+        HideOtherGameTabs = false,
         UiAccent = Color3.fromRGB(242, 66, 94),
     },
     ThreatWeights = { Visibility = 0.4, LookAtMe = 0.3, Distance = 0.2, Health = 0.1 },
@@ -26435,6 +26436,20 @@ Library, SaveManager = (function()
                     activeDot.Visible = v and true or false
                 end
             end
+            function tabObj:SetVisible(v)
+                local vis = v and true or false
+                if btn and btn.Parent then
+                    btn.Visible = vis
+                end
+                if not vis and win._activeTab == tabObj then
+                    for _, t in ipairs(win._tabs) do
+                        if t ~= tabObj and t.btn and t.btn.Visible then
+                            selectTab(t)
+                            break
+                        end
+                    end
+                end
+            end
             tinsert(win._tabs, tabObj)
 
             conn(btn.MouseEnter, function()
@@ -28466,6 +28481,7 @@ local function syncUI()
     if UiBg and UiBg.syncTheme then pcall(UiBg.syncTheme) end
     if UiBg and UiBg.apply then pcall(UiBg.apply) end
     if UiBg and UiBg.applyChibi then pcall(UiBg.applyChibi) end
+    if syncGameTabsVisibility then pcall(syncGameTabsVisibility) end
 end
 
 local function applyESPSync()
@@ -28477,6 +28493,17 @@ local function applyESPSync()
     safeSet("ProxTeams", e.HideTeammates)
     safeSet("LookAlertTeams", e.HideTeammates)
     safeSet("StepRingsTeams", e.HideTeammates)
+end
+
+local function syncGameTabsVisibility()
+    if not (Tabs and Tabs.Westbound and Tabs.Westbound.SetVisible) then return end
+    local hide = cfg().UI and cfg().UI.HideOtherGameTabs == true
+    if not hide then
+        Tabs.Westbound:SetVisible(true)
+        return
+    end
+    local ok, sup = pcall(function() return Westbound and Westbound.isSupported and Westbound.isSupported() end)
+    Tabs.Westbound:SetVisible(ok and sup == true)
 end
 
 do
@@ -30724,23 +30751,25 @@ do
         "Аимбот (Легит, TriggerBot, Предикт, Плавность)",
         "Silent и PvP (Magic Bullet, Hitbox, Anti-Aim)",
         "Оружие и HvH (Перезарядка / Баллистика / Peek / Lag)",
-        "Мувмент, BunnyHop и Транспорт",
-        "Фарм, Гринд и Автоподбор",
         "ВХ, Объекты, Радар и Угрозы",
         "Персонаж FX (Sandevistan / Стекло / Аниме)",
         "HUD и Прицел (Оверлей / Хитмаркер)",
         "Мир и Камера (3-е лицо / Погода / FOV)",
+        "Мувмент, BunnyHop и Транспорт",
+        "Фарм, Гринд и Автоподбор",
+        "Westbound (Оружие, Динамит, Сундуки, Охота)",
         "Горячие клавиши и пресеты",
         "Советы по FPS",
     }
 
     local HELP_TOPICS = {
         ["Общее и быстрый старт"] = table.concat({
-            "glupost hub — универсальный клиентский хаб с логичной сортировкой по 12 вкладкам.",
+            "glupost hub — универсальный клиентский хаб с 12 вкладками, сгруппированными по 4 разделам: Бой, Визуал и мир, Геймплей и режимы, Система.",
             "",
             "• При запуске все функции и горячие клавиши выключены по умолчанию (None) — ничего не мешает в игре и включается вручную.",
             "• Дополнительные настройки каждого модуля скрыты и раскрываются автоматически при его включении.",
-            "• В верхней панели меню есть быстрый поиск по настройкам (Ctrl+F), кнопка «Превью» (живой предпросмотр ВХ справа) и выбор темы в «Настройки UI».",
+            "• В верхней панели меню есть быстрый поиск по настройкам (Ctrl+F), кнопка «Превью» и выбор темы в «Настройки UI».",
+            "• В «Настройки UI» можно включить автоскрытие вкладок других игр (например, Westbound на сторонних серверах).",
             "• Скрыть или открыть меню: кнопка «×» и мини-кнопка на экране, либо назначьте клавишу меню в «Настройки UI».",
             "• Сбросить все включённые функции в 1 клик: кнопка «Выключить всё» в «Настройки UI».",
         }, "\n"),
@@ -30791,6 +30820,12 @@ do
             "• Камера от 3-го лица: зум колесом мыши, сдвиги из-за плеча, отображение тела и обход форс-камеры игры.",
             "• Освещение и Оптимизация: Fullbright, No Fog, No Shadows, No Blur/Effects, пресеты неба, погода, PBR-шейдеры и обратимый FPS Booster (Soft/High/Potato).",
             "• Угол обзора (свой и динамический Speed FOV), цветокоррекция и Bloom.",
+        }, "\n"),
+        ["Westbound (Оружие, Динамит, Сундуки, Охота)"] = table.concat({
+            "• Специализированная вкладка для игры Westbound (находится в разделе «Геймплей и режимы»).",
+            "• Оружие и оптика: настройка темпа, отдачи, разброса, перезарядки, доставания и прицела.",
+            "• Динамит и сундуки: быстрый бросок, подсветка и сбор закрытых сундуков, ESP животных и серверные визуалы.",
+            "• При желании вкладку можно скрывать вне серверов Westbound через переключатель в «Настройки UI».",
         }, "\n"),
         ["Горячие клавиши и пресеты"] = table.concat({
             "• По умолчанию все бинды отключены (None) — назначьте любые удобные клавиши прямо рядом с нужным модулем или в «Настройки UI → Горячие клавиши».",
@@ -30967,6 +31002,11 @@ do
         "Показывает компактную перетаскиваемую кнопку на экране, когда меню скрыто.",
         function()
             if Window and Window.SyncMiniButton then Window:SyncMiniButton() end
+        end)
+    addToggle(ui, "UiHideOtherGames", "Скрывать вкладки других игр", { "UI", "HideOtherGameTabs" },
+        "Скрывает профильные вкладки игр (например, Westbound), если вы сейчас запущены на другом сервере.",
+        function()
+            if syncGameTabsVisibility then syncGameTabsVisibility() end
         end)
     addToggle(ui, "UiChibiOn", "Чиби Эрис (маскот)", { "UI", "ChibiEris" },
         "Анимированная Чиби Эрис в углу окна меню (можно перетаскивать по окну и нажимать для фраз).",
@@ -32387,6 +32427,9 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
             if Tabs.Westbound and Tabs.Westbound.SetActiveDot then
                 local wbOn = Westbound and ((Westbound.isModActive and Westbound.isModActive()) or (Westbound.isDynActive and Westbound.isDynActive()) or (Westbound.isVisActive and Westbound.isVisActive()) or (Westbound.isChestActive and Westbound.isChestActive())) or false
                 Tabs.Westbound:SetActiveDot(wbOn)
+            end
+            if p.UI and p.UI.HideOtherGameTabs and syncGameTabsVisibility then
+                syncGameTabsVisibility()
             end
         end
     end

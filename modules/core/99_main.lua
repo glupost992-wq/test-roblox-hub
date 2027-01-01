@@ -353,6 +353,9 @@ Conns.render = RunService.RenderStepped:Connect(function(dt)
                 local wbOn = Westbound and ((Westbound.isModActive and Westbound.isModActive()) or (Westbound.isDynActive and Westbound.isDynActive()) or (Westbound.isVisActive and Westbound.isVisActive()) or (Westbound.isChestActive and Westbound.isChestActive())) or false
                 Tabs.Westbound:SetActiveDot(wbOn)
             end
+            if p.UI and p.UI.HideOtherGameTabs and syncGameTabsVisibility then
+                syncGameTabsVisibility()
+            end
         end
     end
 end)

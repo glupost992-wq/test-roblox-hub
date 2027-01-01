@@ -3902,6 +3902,20 @@ Library, SaveManager = (function()
                     activeDot.Visible = v and true or false
                 end
             end
+            function tabObj:SetVisible(v)
+                local vis = v and true or false
+                if btn and btn.Parent then
+                    btn.Visible = vis
+                end
+                if not vis and win._activeTab == tabObj then
+                    for _, t in ipairs(win._tabs) do
+                        if t ~= tabObj and t.btn and t.btn.Visible then
+                            selectTab(t)
+                            break
+                        end
+                    end
+                end
+            end
             tinsert(win._tabs, tabObj)
 
             conn(btn.MouseEnter, function()

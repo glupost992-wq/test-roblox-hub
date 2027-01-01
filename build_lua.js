@@ -272,10 +272,108 @@ function validateLuau(src) {
   };
 }
 
+function minifyLuau(src) {
+  const parts = [];
+  let i = 0;
+  let atLineStart = true;
+  const n = src.length;
+
+  function readLongBracket(pos) {
+    if (src[pos] !== "[") return -1;
+    let j = pos + 1;
+    while (src[j] === "=") j++;
+    if (src[j] === "[") return j - pos - 1;
+    return -1;
+  }
+
+  function trimTrailingSpacesOnLine() {
+    while (parts.length > 0) {
+      const last = parts[parts.length - 1];
+      if (last === " " || last === "\t") {
+        parts.pop();
+      } else {
+        break;
+      }
+    }
+  }
+
+  while (i < n) {
+    const c = src[i];
+    if (c === "-" && src[i + 1] === "-") {
+      i += 2;
+      const eq = readLongBracket(i);
+      if (eq >= 0) {
+        i += 2 + eq;
+        const close = "]" + "=".repeat(eq) + "]";
+        const endIdx = src.indexOf(close, i);
+        i = endIdx >= 0 ? endIdx + close.length : n;
+      } else {
+        while (i < n && src[i] !== "\n") i++;
+      }
+      continue;
+    }
+
+    if (c === "\n") {
+      trimTrailingSpacesOnLine();
+      if (parts.length > 0 && parts[parts.length - 1] !== "\n") {
+        parts.push("\n");
+      }
+      atLineStart = true;
+      i++;
+      continue;
+    }
+
+    if (atLineStart && (c === " " || c === "\t" || c === "\r")) {
+      i++;
+      continue;
+    }
+
+    const eq = readLongBracket(i);
+    if (eq >= 0) {
+      const close = "]" + "=".repeat(eq) + "]";
+      const endIdx = src.indexOf(close, i + 2 + eq);
+      const sliceEnd = endIdx >= 0 ? endIdx + close.length : n;
+      parts.push(src.slice(i, sliceEnd));
+      atLineStart = false;
+      i = sliceEnd;
+      continue;
+    }
+
+    if (c === '"' || c === "'" || c === "`") {
+      const q = c;
+      let j = i + 1;
+      while (j < n && src[j] !== q) {
+        if (src[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (q !== "`" && src[j] === "\n") break;
+        j++;
+      }
+      if (j < n && src[j] === q) j++;
+      parts.push(src.slice(i, j));
+      atLineStart = false;
+      i = j;
+      continue;
+    }
+
+    if (c !== "\r") {
+      parts.push(c);
+      atLineStart = false;
+    }
+    i++;
+  }
+
+  trimTrailingSpacesOnLine();
+  if (parts.length > 0 && parts[parts.length - 1] !== "\n") parts.push("\n");
+  return parts.join("");
+}
+
 function build() {
   const args = process.argv.slice(2);
   const checkOnly = args.includes("--check");
   const verifyParity = args.includes("--parity");
+  const doMinify = args.includes("--minify");
 
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8"));
   const parts = manifest.modules.map((m) => {
@@ -312,7 +410,35 @@ function build() {
     fs.writeFileSync(outPath, bundled, "utf8");
   }
 
-  console.log(JSON.stringify({ modules: manifest.modules.length, output: manifest.entryOutput, checkOnly, ok, ...report }, null, 2));
+  let minifyInfo;
+  if (doMinify) {
+    const minSrc = minifyLuau(bundled);
+    const minReport = validateLuau(minSrc);
+    const minOk =
+      minReport.errorsCount === 0 &&
+      minReport.delimRemaining === 0 &&
+      minReport.blockRemaining === 0 &&
+      minReport.fnScopesRemaining === 1 &&
+      minReport.topMaxLive <= 200 &&
+      minReport.over200.length === 0 &&
+      minReport.dupKeys.length === 0;
+    const minOutName = (manifest.entryOutput || "glupost_hub.lua").replace(/\.lua$/i, ".min.lua");
+    if (!checkOnly && minOk) {
+      fs.writeFileSync(path.join(ROOT, minOutName), minSrc, "utf8");
+    }
+    minifyInfo = {
+      output: minOutName,
+      ok: minOk,
+      bytes: Buffer.byteLength(minSrc, "utf8"),
+      savedBytes: Buffer.byteLength(bundled, "utf8") - Buffer.byteLength(minSrc, "utf8"),
+    };
+    if (!minOk) {
+      console.error("MINIFY_VALIDATION_FAILED", minReport);
+      process.exit(1);
+    }
+  }
+
+  console.log(JSON.stringify({ modules: manifest.modules.length, output: manifest.entryOutput, checkOnly, ok, ...report, ...(minifyInfo ? { minify: minifyInfo } : {}) }, null, 2));
   if (!ok) process.exit(1);
 }
 

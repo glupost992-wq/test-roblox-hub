@@ -23,6 +23,7 @@ local function syncUI()
     if UiBg and UiBg.syncTheme then pcall(UiBg.syncTheme) end
     if UiBg and UiBg.apply then pcall(UiBg.apply) end
     if UiBg and UiBg.applyChibi then pcall(UiBg.applyChibi) end
+    if syncGameTabsVisibility then pcall(syncGameTabsVisibility) end
 end
 
 local function applyESPSync()
@@ -34,6 +35,17 @@ local function applyESPSync()
     safeSet("ProxTeams", e.HideTeammates)
     safeSet("LookAlertTeams", e.HideTeammates)
     safeSet("StepRingsTeams", e.HideTeammates)
+end
+
+local function syncGameTabsVisibility()
+    if not (Tabs and Tabs.Westbound and Tabs.Westbound.SetVisible) then return end
+    local hide = cfg().UI and cfg().UI.HideOtherGameTabs == true
+    if not hide then
+        Tabs.Westbound:SetVisible(true)
+        return
+    end
+    local ok, sup = pcall(function() return Westbound and Westbound.isSupported and Westbound.isSupported() end)
+    Tabs.Westbound:SetVisible(ok and sup == true)
 end
 
 do

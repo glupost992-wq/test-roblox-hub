@@ -108,6 +108,11 @@ do
         function()
             if Window and Window.SyncMiniButton then Window:SyncMiniButton() end
         end)
+    addToggle(ui, "UiHideOtherGames", "Скрывать вкладки других игр", { "UI", "HideOtherGameTabs" },
+        "Скрывает профильные вкладки игр (например, Westbound), если вы сейчас запущены на другом сервере.",
+        function()
+            if syncGameTabsVisibility then syncGameTabsVisibility() end
+        end)
     addToggle(ui, "UiChibiOn", "Чиби Эрис (маскот)", { "UI", "ChibiEris" },
         "Анимированная Чиби Эрис в углу окна меню (можно перетаскивать по окну и нажимать для фраз).",
         function()
