@@ -745,6 +745,11 @@ Library, SaveManager = (function()
         elseif kind == "farm" then
             part(3.5, 3.5, 7.0, 7.0, 1, 45)
             ring(1.5, 1.5, 11, 11, 99, 1.1)
+        elseif kind == "star" then
+            ring(1, 1, 12, 12, 99, 1.2)
+            part(6.1, 2.6, 1.8, 8.8, 1)
+            part(2.6, 6.1, 8.8, 1.8, 1)
+            part(4.0, 4.0, 6.0, 6.0, 1, 45).BackgroundTransparency = 0.25
         else
             part(1, 3.2, 12, 1.6, 1); part(8, 1.8, 2.8, 4.2, 1)
             part(1, 9.2, 12, 1.6, 1); part(3, 7.8, 2.8, 4.2, 1)
@@ -3765,10 +3770,26 @@ Library, SaveManager = (function()
             return box
         end
 
-        function win:AddTab(name, iconKind)
+        function win:AddTab(name, iconKind, sectionTitle)
             local order = #win._tabs + 1
-            if order == 1 or order == 6 or order == 7 or order == 10 or order == 11 then
-                local secTxt = (order == 1 and "БОЙ И ФАРМ") or (order == 6 and "ВХ И УГРОЗЫ") or (order == 7 and "ВИЗУАЛ И МИР") or (order == 10 and "ИГРЫ") or "СИСТЕМА"
+            if type(sectionTitle) == "string" and sectionTitle ~= "" then
+                if order > 1 then
+                    local sepWrap = mk("Frame", {
+                        Size = UDim2.new(1, 0, 0, 5),
+                        BackgroundTransparency = 1,
+                        LayoutOrder = order * 10 - 7,
+                        ZIndex = 6,
+                    }, tabScroll)
+                    regTheme(mk("Frame", {
+                        AnchorPoint = v2(0.5, 0.5),
+                        Position = UDim2.fromScale(0.5, 0.5),
+                        Size = UDim2.new(1, -16, 0, 1),
+                        BackgroundColor3 = TH.Border,
+                        BackgroundTransparency = 0.5,
+                        BorderSizePixel = 0,
+                        ZIndex = 6,
+                    }, sepWrap), "BackgroundColor3", "Border")
+                end
                 regTheme(mk("TextLabel", {
                     Size = UDim2.new(1, 0, 0, 16),
                     BackgroundTransparency = 1,
@@ -3776,7 +3797,7 @@ Library, SaveManager = (function()
                     TextSize = 10,
                     TextColor3 = TH.Muted,
                     TextXAlignment = Enum.TextXAlignment.Left,
-                    Text = "  " .. secTxt,
+                    Text = "  " .. sectionTitle,
                     LayoutOrder = order * 10 - 5,
                     ZIndex = 6,
                 }, tabScroll), "TextColor3", "Muted")

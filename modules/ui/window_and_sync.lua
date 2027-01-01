@@ -5,17 +5,20 @@ Options = Library.Options
 Toggles = Library.Toggles
 
 local Tabs = {
-    Aimbot    = Window:AddTab("Аимбот", "crosshair"),
+    Aimbot    = Window:AddTab("Аимбот", "crosshair", "БОЙ"),
     RagePvP   = Window:AddTab("Silent и PvP", "skull"),
     Weapon    = Window:AddTab("Оружие и HvH", "weapon"),
-    Movement  = Window:AddTab("Мувмент", "bolt"),
-    Farm      = Window:AddTab("Фарм и Гринд", "farm"),
-    ESP       = Window:AddTab("ВХ и Угрозы", "eye"),
+
+    ESP       = Window:AddTab("ВХ и Угрозы", "eye", "ВИЗУАЛ И МИР"),
     SelfFX    = Window:AddTab("Персонаж FX", "sparkles"),
     Overlay   = Window:AddTab("HUD и Прицел", "layers"),
     World     = Window:AddTab("Мир и Камера", "globe"),
-    Westbound = Window:AddTab("Westbound", "weapon"),
-    Help      = Window:AddTab("Справка", "info"),
+
+    Movement  = Window:AddTab("Мувмент", "bolt", "ГЕЙМПЛЕЙ И РЕЖИМЫ"),
+    Farm      = Window:AddTab("Фарм и Гринд", "farm"),
+    Westbound = Window:AddTab("Westbound", "star"),
+
+    Help      = Window:AddTab("Справка", "info", "СИСТЕМА"),
     UI        = Window:AddTab("Настройки UI", "settings"),
 }
 
