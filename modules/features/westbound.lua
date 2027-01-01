@@ -52,9 +52,16 @@ local Westbound = (function()
 
     local origVisProps = setmetatable({}, { __mode = "k" })
     local serverSentProps = setmetatable({}, { __mode = "k" })
+    local lastLocalVisT = setmetatable({}, { __mode = "k" })
     local animalHighlights = {}
     local lastServerVisSyncAt = 0
     local visLastRainbowSentAt = 0
+    local lastVisChar = nil
+    local cpSigMode = nil
+    local cpHintShownAt = 0
+    local cpBodyProbePart = nil
+    local cpBodyProbeSentAt = 0
+    local cpBodyProbeWarned = false
 
     local robEventCache = nil
     local robEventTriedAt = -10
@@ -170,39 +177,74 @@ local Westbound = (function()
         return nil
     end
 
+    local function observeChangeProp(a1, a2, a3)
+        if cpSigMode ~= nil then return end
+        local detected = nil
+        if typeof(a1) == "Instance" then
+            if type(a2) == "string" then
+                detected = "prop_val"
+            elseif type(a2) == "table" then
+                detected = "prop_tbl"
+            end
+        elseif type(a1) == "string" and typeof(a2) == "Instance" then
+            detected = "val_inst"
+        elseif type(a1) == "table" then
+            if typeof(a1[1]) == "Instance" and type(a1[2]) == "string" then
+                detected = "arr_single"
+            elseif type(a1[1]) == "table" and typeof(a1[1][1]) == "Instance" then
+                detected = "arr_batch"
+            end
+        end
+        if detected then
+            cpSigMode = detected
+            table.clear(serverSentProps)
+            lastServerVisSyncAt = 0
+        end
+    end
+
     local function getChangePropEvent()
-        if changePropEventCache and changePropEventCache.Parent then return changePropEventCache end
+        if changePropEventCache and changePropEventCache.Parent then
+            Module._cpEvent = changePropEventCache
+            Module._cpObserver = observeChangeProp
+            return changePropEventCache
+        end
         local now = clock()
         if (now - changePropTriedAt) < 2.0 then return nil end
         changePropTriedAt = now
+        local foundEv = nil
         local gsFolder = getGS()
         if gsFolder then
             local events = gsFolder:FindFirstChild("Events")
             if events then
                 local ev = events:FindFirstChild("ChangeProperty") or events:FindFirstChild("ChangePropertyEvent")
                 if ev and ev:IsA("RemoteEvent") then
-                    changePropEventCache = ev
-                    return ev
+                    foundEv = ev
                 end
             end
         end
-        if rsCache then
+        if not foundEv and rsCache then
             local ev = rsCache:FindFirstChild("ChangeProperty", true) or rsCache:FindFirstChild("ChangePropertyEvent", true)
             if ev and ev:IsA("RemoteEvent") then
-                changePropEventCache = ev
-                return ev
+                foundEv = ev
             end
         end
-        local glm = gsFolder and gsFolder:FindFirstChild("GunLocalModule")
-        local gvMod = glm and glm:FindFirstChild("GunVariables")
-        local reqFn = getReqFn()
-        if gvMod and gvMod:IsA("ModuleScript") and reqFn then
-            local ok, gv = pcall(reqFn, gvMod)
-            local ev = ok and type(gv) == "table" and type(gv.Events) == "table" and (gv.Events.ChangePropertyEvent or gv.Events.ChangeProperty)
-            if typeof(ev) == "Instance" and ev:IsA("RemoteEvent") then
-                changePropEventCache = ev
-                return ev
+        if not foundEv then
+            local glm = gsFolder and gsFolder:FindFirstChild("GunLocalModule")
+            local gvMod = glm and glm:FindFirstChild("GunVariables")
+            local reqFn = getReqFn()
+            if gvMod and gvMod:IsA("ModuleScript") and reqFn then
+                local ok, gv = pcall(reqFn, gvMod)
+                local ev = ok and type(gv) == "table" and type(gv.Events) == "table" and (gv.Events.ChangePropertyEvent or gv.Events.ChangeProperty)
+                if typeof(ev) == "Instance" and ev:IsA("RemoteEvent") then
+                    foundEv = ev
+                end
             end
+        end
+        if foundEv then
+            changePropEventCache = foundEv
+            Module._cpEvent = foundEv
+            Module._cpObserver = observeChangeProp
+            return foundEv
         end
         return nil
     end
@@ -1103,7 +1145,7 @@ local Westbound = (function()
 
         if snap.ReloadSpeed ~= NIL and type(snap.ReloadSpeed) == "number" then
             if W.InstantReload then
-                rawset(gs, "ReloadSpeed", 0)
+                rawset(gs, "ReloadSpeed", (snap.ReloadSpeed <= 0) and 0 or 0.01)
             elseif W.FastReload then
                 rawset(gs, "ReloadSpeed", max(0.02, snap.ReloadSpeed / relMult))
             else
@@ -1124,7 +1166,11 @@ local Westbound = (function()
         for _, accKey in ipairs({ "HipFireAccuracy", "ZoomAccuracy", "Spread" }) do
             local sv = snap[accKey]
             if sv ~= NIL and type(sv) == "number" then
-                rawset(gs, accKey, W.NoSpread and (sv * spreadKeep) or sv)
+                if W.NoSpread then
+                    rawset(gs, accKey, (sv <= 0) and 0 or max(0.001, sv * spreadKeep))
+                else
+                    rawset(gs, accKey, sv)
+                end
             end
         end
 
@@ -1362,6 +1408,40 @@ local Westbound = (function()
         end
     end
 
+    local function fireChangeProp(ev, inst, props)
+        local mode = cpSigMode
+        if not mode then return false end
+        if mode == "prop_val" then
+            for k, v in pairs(props) do
+                pcall(function() ev:FireServer(inst, k, v) end)
+            end
+            return true
+        elseif mode == "prop_tbl" then
+            pcall(function() ev:FireServer(inst, props) end)
+            return true
+        elseif mode == "val_inst" then
+            for k, v in pairs(props) do
+                pcall(function() ev:FireServer(k, inst, v) end)
+            end
+            return true
+        elseif mode == "arr_single" then
+            for k, v in pairs(props) do
+                pcall(function() ev:FireServer({ inst, k, v }) end)
+            end
+            return true
+        elseif mode == "arr_batch" then
+            local batch = {}
+            for k, v in pairs(props) do
+                batch[#batch + 1] = { inst, k, v }
+            end
+            if #batch > 0 then
+                pcall(function() ev:FireServer(batch) end)
+            end
+            return true
+        end
+        return false
+    end
+
     local function restoreVisualsOnly()
         clearAnimalHighlights()
         if not hasAnyDynModEnabled(cfg().Westbound) then
@@ -1370,6 +1450,7 @@ local Westbound = (function()
             table.clear(animalPool)
         end
         local ev = getChangePropEvent()
+        local revSent = 0
         for inst, orig in pairs(origVisProps) do
             if typeof(inst) == "Instance" and inst.Parent then
                 pcall(function()
@@ -1380,7 +1461,7 @@ local Westbound = (function()
                     end
                 end)
                 local sent = serverSentProps[inst]
-                if ev and sent and inst:IsDescendantOf(workspace) then
+                if ev and cpSigMode and sent and revSent < 40 and inst:IsDescendantOf(workspace) then
                     local rev = {}
                     local hasRev = false
                     if sent.Transparency ~= nil and sent.Transparency ~= orig.Transparency then
@@ -1397,18 +1478,23 @@ local Westbound = (function()
                             hasRev = true
                         end
                     end
-                    if hasRev then
-                        pcall(function() ev:FireServer(inst, rev) end)
+                    if hasRev and fireChangeProp(ev, inst, rev) then
+                        revSent += 1
                     end
                 end
             end
             serverSentProps[inst] = nil
             origVisProps[inst] = nil
+            lastLocalVisT[inst] = nil
         end
         table.clear(serverSentProps)
         table.clear(origVisProps)
+        table.clear(lastLocalVisT)
         lastServerVisSyncAt = 0
         visLastRainbowSentAt = 0
+        cpBodyProbePart = nil
+        cpBodyProbeSentAt = 0
+        cpBodyProbeWarned = false
     end
 
     local function snapshotVisInst(inst)
@@ -1433,16 +1519,29 @@ local Westbound = (function()
         return o
     end
 
+    local function applyLocalTransparency(inst, tgtT)
+        pcall(function()
+            if abs(inst.Transparency - tgtT) > 0.005 then
+                inst.Transparency = tgtT
+            end
+            lastLocalVisT[inst] = tgtT
+        end)
+    end
+
     local function sendChangePropDelta(ev, inst, props, now, minInterval, budgetTbl)
-        if not ev or not (inst and inst.Parent) then return end
+        if not ev or not cpSigMode or not (inst and inst.Parent) then return false end
         local sent = serverSentProps[inst]
         if not sent then
             sent = { sentAt = 0 }
             serverSentProps[inst] = sent
         end
-        if (now - (sent.sentAt or 0)) < (minInterval or 0.25) then return end
-        if props.Transparency == 1 and sent.Transparency == 1 and inst:IsA("BasePart") and inst.Transparency < 0.35 then
-            sent.Transparency = nil
+        if (now - (sent.sentAt or 0)) < (minInterval or 0.30) then return false end
+        local lastLoc = lastLocalVisT[inst]
+        if props.Transparency ~= nil and sent.Transparency == props.Transparency and lastLoc ~= nil then
+            local curT = inst.Transparency
+            if abs(curT - lastLoc) > 0.08 and abs(curT - props.Transparency) > 0.08 then
+                sent.Transparency = nil
+            end
         end
         local delta = {}
         local count = 0
@@ -1452,14 +1551,17 @@ local Westbound = (function()
                 count += 1
             end
         end
-        if count == 0 then return end
-        if budgetTbl and budgetTbl.used >= budgetTbl.limit then return end
+        if count == 0 then return false end
+        if budgetTbl and budgetTbl.used >= budgetTbl.limit then return false end
         if budgetTbl then budgetTbl.used += 1 end
-        pcall(function() ev:FireServer(inst, delta) end)
-        for k, v in pairs(delta) do
-            sent[k] = v
+        if fireChangeProp(ev, inst, delta) then
+            for k, v in pairs(delta) do
+                sent[k] = v
+            end
+            sent.sentAt = now
+            return true
         end
-        sent.sentAt = now
+        return false
     end
 
     local function stepWestboundVisuals(W, char)
@@ -1467,6 +1569,7 @@ local Westbound = (function()
             if next(origVisProps) ~= nil or next(animalHighlights) ~= nil then
                 restoreVisualsOnly()
             end
+            lastVisChar = nil
             return
         end
 
@@ -1508,6 +1611,17 @@ local Westbound = (function()
         end
 
         if not (char and char.Parent) then return end
+        if lastVisChar ~= char then
+            lastVisChar = char
+            table.clear(origVisProps)
+            table.clear(serverSentProps)
+            table.clear(lastLocalVisT)
+            lastServerVisSyncAt = 0
+            cpBodyProbePart = nil
+            cpBodyProbeSentAt = 0
+            cpBodyProbeWarned = false
+        end
+
         local needBody = W.ServerInvisible == true or W.CharVisual == true
         local needGun = W.ServerInvisGun == true or W.GunVisual == true
         local needDisplay = W.ServerInvisible == true or W.ServerInvisGun == true
@@ -1519,13 +1633,47 @@ local Westbound = (function()
         end
 
         local now = clock()
-        local doServerSync = (now - lastServerVisSyncAt) >= 0.18
+        local cpEv = getChangePropEvent()
+        if cpEv and cpSigMode == nil then
+            if Aimbot and Aimbot.ensureObserverHook then
+                local okHook = Aimbot.ensureObserverHook()
+                if okHook == false then
+                    cpSigMode = "prop_val"
+                end
+            end
+            if cpSigMode == nil and cpHintShownAt == 0 then
+                cpHintShownAt = now
+                pcall(function()
+                    Library:Notify({
+                        Title = "Westbound Визуалы",
+                        Description = "Возьмите или наведите оружие на 1 сек, чтобы автоопределить формат ChangeProperty",
+                        Time = 3,
+                    })
+                end)
+            end
+        end
+
+        local doServerSync = (cpEv ~= nil and cpSigMode ~= nil and (now - lastServerVisSyncAt) >= 0.16)
         if doServerSync then
             lastServerVisSyncAt = now
         end
-        local ev = doServerSync and getChangePropEvent() or nil
-        local budget = doServerSync and { used = 0, limit = 14 } or nil
+        local ev = doServerSync and cpEv or nil
+        local budget = doServerSync and { used = 0, limit = 10 } or nil
         local ghostLocal = (W.ServerInvisGhost ~= false)
+
+        if cpBodyProbePart and cpBodyProbePart.Parent and cpBodyProbeSentAt > 0 and not cpBodyProbeWarned and (now - cpBodyProbeSentAt) >= 0.55 then
+            cpBodyProbeWarned = true
+            local pt = cpBodyProbePart.Transparency
+            if pt < 0.85 then
+                pcall(function()
+                    Library:Notify({
+                        Title = "Невидимость (Server)",
+                        Description = "ChangeProperty (" .. tostring(cpSigMode) .. ") отправлен, но сервер не изменил тело локально — в Westbound части тела могут игнорироваться сервером",
+                        Time = 4,
+                    })
+                end)
+            end
+        end
 
         if needBody then
             for _, desc in ipairs(char:GetDescendants()) do
@@ -1547,15 +1695,20 @@ local Westbound = (function()
                         local orig = snapshotVisInst(desc)
                         if orig then
                             if W.ServerInvisible then
-                                if ev then
-                                    sendChangePropDelta(ev, desc, { Transparency = 1 }, now, 0.5, budget)
+                                if ev and sendChangePropDelta(ev, desc, { Transparency = 1 }, now, 0.45, budget) then
+                                    if orig.isPart and not cpBodyProbePart and orig.Transparency < 0.35 then
+                                        cpBodyProbePart = desc
+                                        cpBodyProbeSentAt = now
+                                    end
                                 end
-                                local locT = (orig.isPart and ghostLocal and orig.Transparency < 0.85) and 0.55 or 1
-                                pcall(function() desc.Transparency = locT end)
+                                if not (desc == cpBodyProbePart and cpBodyProbeSentAt > 0 and (now - cpBodyProbeSentAt) < 0.55) then
+                                    local locT = (orig.isPart and ghostLocal and orig.Transparency < 0.85) and 0.55 or 1
+                                    applyLocalTransparency(desc, locT)
+                                end
                             elseif W.CharVisual then
                                 local tgtT = orig.Transparency >= 0.95 and orig.Transparency or clamp((W.CharTransp or 0) / 100, 0, 0.95)
                                 local srvProps = { Transparency = tgtT }
-                                pcall(function() desc.Transparency = tgtT end)
+                                applyLocalTransparency(desc, tgtT)
                                 if orig.isPart then
                                     local c = typeof(W.CharColor) == "Color3" and W.CharColor or rgb(165, 130, 255)
                                     local mat = MAT_ENUM[W.CharMaterial]
@@ -1587,10 +1740,10 @@ local Westbound = (function()
                             local orig = snapshotVisInst(desc)
                             if orig then
                                 if ev then
-                                    sendChangePropDelta(ev, desc, { Transparency = 1 }, now, 0.5, budget)
+                                    sendChangePropDelta(ev, desc, { Transparency = 1 }, now, 0.45, budget)
                                 end
                                 local locT = (orig.isPart and ghostLocal and orig.Transparency < 0.85) and 0.55 or 1
-                                pcall(function() desc.Transparency = locT end)
+                                applyLocalTransparency(desc, locT)
                             end
                         end
                     end
@@ -1614,7 +1767,7 @@ local Westbound = (function()
                                     sendChangePropDelta(ev, desc, { Transparency = 1 }, now, 0.45, budget)
                                 end
                                 local locT = (orig.isPart and ghostLocal and orig.Transparency < 0.85) and 0.45 or 1
-                                pcall(function() desc.Transparency = locT end)
+                                applyLocalTransparency(desc, locT)
                             elseif W.GunVisual and orig.isPart then
                                 pcall(function()
                                     desc.Color = gunCol
@@ -1623,7 +1776,7 @@ local Westbound = (function()
                                 if ev and allowRainbowServer then
                                     local gProps = { Color = gunCol }
                                     if gunMat then gProps.Material = gunMat end
-                                    sendChangePropDelta(ev, desc, gProps, now, W.GunRainbow and 0.28 or 0.5, budget)
+                                    sendChangePropDelta(ev, desc, gProps, now, W.GunRainbow and 0.28 or 0.45, budget)
                                 end
                             end
                         end
@@ -2049,61 +2202,82 @@ local Westbound = (function()
             local st = infClipState[obj]
             if not st then
                 st = {
+                    queuedCount = 0,
+                    sendAt = 0,
                     sentAt = 0,
                     lastShots = type(curShots) == "number" and curShots or origMax,
                     lastServerClip = serverClip,
-                    pending = 0,
+                    minClipSeen = serverClip,
+                    awaitingSync = false,
                     emptyNotified = false,
                 }
                 infClipState[obj] = st
             end
 
-            if serverClip ~= nil and st.lastServerClip ~= nil and serverClip > st.lastServerClip then
-                st.pending = max(0, (st.pending or 0) - (serverClip - st.lastServerClip))
+            if serverClip ~= nil then
+                if st.minClipSeen == nil or serverClip < st.minClipSeen then
+                    st.minClipSeen = serverClip
+                end
+                if st.lastServerClip ~= nil and serverClip > st.lastServerClip then
+                    st.awaitingSync = false
+                end
+                if serverClip >= origMax then
+                    st.awaitingSync = false
+                end
             end
             st.lastServerClip = serverClip
 
-            if (now - st.sentAt) >= 0.28 or (type(curShots) == "number" and curShots >= origMax) then
-                st.pending = 0
-            end
-
-            if type(curShots) == "number" and curShots < origMax then
-                if reserve > 0 and useAmmoEv then
-                    st.emptyNotified = false
-                    local shotsDelta = (type(st.lastShots) == "number" and curShots < st.lastShots) and (st.lastShots - curShots) or 0
-                    local missing = max(0, origMax - curShots - (st.pending or 0))
-                    local toSend = 0
-                    if shotsDelta > 0 then
-                        toSend = min(shotsDelta, origMax - curShots, reserve)
-                    elseif missing > 0 and (now - st.sentAt) >= 0.28 then
-                        toSend = min(missing, reserve)
+            if type(curShots) == "number" then
+                if curShots < st.lastShots and curShots < origMax then
+                    local shotsDelta = st.lastShots - curShots
+                    if reserve > 0 and useAmmoEv then
+                        st.emptyNotified = false
+                        st.queuedCount = min(origMax, (st.queuedCount or 0) + shotsDelta, reserve)
+                        st.sendAt = now + 0.045
+                        st.minClipSeen = serverClip
+                        st.awaitingSync = true
                     end
-
-                    if toSend > 0 then
-                        if type(gs) == "table" and rawget(gs, "FullReload") then
-                            pcall(function() useAmmoEv:FireServer(ammoVal, toSend) end)
-                        else
-                            for _ = 1, toSend do
-                                pcall(function() useAmmoEv:FireServer(ammoVal) end)
-                            end
+                elseif st.queuedCount == 0 and reserve > 0 and useAmmoEv and (now - st.sentAt) >= 0.30 then
+                    local clipTarget = (serverClip ~= nil) and min(origMax, serverClip) or curShots
+                    if curShots < origMax or (serverClip ~= nil and serverClip < origMax) then
+                        local need = max(origMax - curShots, (serverClip ~= nil) and (origMax - serverClip) or 0)
+                        if need > 0 and (clipTarget < origMax or curShots < origMax) then
+                            st.queuedCount = min(need, reserve)
+                            st.sendAt = now
+                            st.minClipSeen = serverClip
+                            st.awaitingSync = true
                         end
-                        st.pending = (st.pending or 0) + toSend
-                        st.sentAt = now
                     end
+                end
 
+                if st.queuedCount > 0 and now >= st.sendAt then
+                    if reserve > 0 and useAmmoEv then
+                        local nSend = (type(gs) == "table" and rawget(gs, "FullReload")) and 1 or min(st.queuedCount, reserve)
+                        for _ = 1, nSend do
+                            pcall(function() useAmmoEv:FireServer(ammoVal) end)
+                        end
+                        st.sentAt = now
+                        st.awaitingSync = true
+                    end
+                    st.queuedCount = 0
+                end
+
+                if reserve > 0 and curShots < origMax then
                     local syncedShots = nil
                     local elapsed = now - st.sentAt
                     if serverClip ~= nil then
-                        if serverClip > curShots and elapsed >= 0.06 then
+                        local clipGrew = (st.minClipSeen ~= nil and serverClip > st.minClipSeen)
+                        if serverClip > curShots and (clipGrew or (st.queuedCount == 0 and elapsed >= 0.22)) then
                             syncedShots = min(origMax, serverClip)
                         end
-                    elseif elapsed >= 0.09 then
+                    elseif st.queuedCount == 0 and st.sentAt > 0 and elapsed >= 0.22 then
                         syncedShots = min(origMax, curShots + min(origMax - curShots, reserve))
                     end
 
                     if syncedShots and syncedShots > curShots then
                         rawset(obj, "Shots", syncedShots)
                         curShots = syncedShots
+                        st.awaitingSync = false
                         local curLbl = rawget(obj, "CurrentAmmo")
                         if typeof(curLbl) == "Instance" and curLbl:IsA("TextLabel") then
                             pcall(function() curLbl.Text = tostring(syncedShots) end)
@@ -2126,7 +2300,7 @@ local Westbound = (function()
                 end
             end
 
-            if reserve > 0 and rawget(obj, "reloading") == true and (type(curShots) == "number" and (curShots > 0 or (now - st.sentAt) < 0.6)) then
+            if reserve > 0 and rawget(obj, "reloading") == true and (type(curShots) == "number" and (curShots > 0 or st.queuedCount > 0 or (now - st.sentAt) < 0.75)) then
                 rawset(obj, "reloading", false)
                 rawset(obj, "cancelReloading", true)
                 rawset(obj, "reloadManual", false)
@@ -2137,7 +2311,7 @@ local Westbound = (function()
         end
 
         if W.NoShotCooldown and W.RapidFire then
-            if rawget(obj, "shotDebounce") == true and type(curShots) == "number" and curShots > 0 then
+            if rawget(obj, "shotDebounce") == true and rawget(obj, "reloading") ~= true and type(curShots) == "number" and curShots > 0 then
                 if (now - (lastDebClearAt[obj] or 0)) >= 0.045 then
                     lastDebClearAt[obj] = now
                     rawset(obj, "shotDebounce", false)
@@ -2223,6 +2397,7 @@ local Westbound = (function()
         local dynStr = dynStock ~= nil and (" | Динамит: " .. tostring(dynStock) .. (cfg().Westbound.DynInfinite and " (Inf)" or " шт.")) or ""
         local closedChests = countUnopenedChests()
         local chestStr = workspace:FindFirstChild("ChestFolder") and (" | Сундуки: " .. tostring(closedChests)) or ""
+        local cpStr = hasAnyVisModEnabled(cfg().Westbound) and (" | CP: " .. tostring(cpSigMode or "ожидание...")) or ""
         local char = (LP and (getChar(LP) or LP.Character)) or nil
         local eq = char and char:FindFirstChildOfClass("Tool") or nil
         if eq and isWestboundGunTool(eq) then
@@ -2233,16 +2408,16 @@ local Westbound = (function()
                 local rs = rawget(gs, "ReloadSpeed")
                 local sh = rawget(obj, "Shots")
                 local mx = rawget(gs, "MaxShots")
-                return string.format("Игра: Westbound | Ствол: %s | Патроны: %s/%s | Задержка: %.2fs | Перезарядка: %.2fs | Стволов: %d%s%s",
+                return string.format("Игра: Westbound | Ствол: %s | Патроны: %s/%s | Задержка: %.2fs | Перезарядка: %.2fs | Стволов: %d%s%s%s",
                     eq.Name, tostring(sh or "?"), tostring(mx or "?"),
                     type(pt) == "number" and pt or 0,
                     type(rs) == "number" and rs or 0,
-                    hooked, dynStr, chestStr)
+                    hooked, dynStr, chestStr, cpStr)
             end
             local bindHint = hasAnyGunModEnabled(cfg().Westbound) and "привязка..." or "включите любой мод оружия"
-            return string.format("Игра: Westbound | Ствол: %s (%s) | Стволов: %d%s%s", eq.Name, bindHint, hooked, dynStr, chestStr)
+            return string.format("Игра: Westbound | Ствол: %s (%s) | Стволов: %d%s%s%s", eq.Name, bindHint, hooked, dynStr, chestStr, cpStr)
         end
-        return string.format("Игра: Westbound обнаружен | Стволов привязано: %d%s%s", hooked, dynStr, chestStr)
+        return string.format("Игра: Westbound обнаружен | Стволов привязано: %d%s%s%s", hooked, dynStr, chestStr, cpStr)
     end
 
     return {

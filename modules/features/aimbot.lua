@@ -100,6 +100,7 @@ local Aimbot = (function()
         fallbackParts = {},
         wsIgnList = {},
         wsIgnAt = -10,
+        isWestbound = false,
     }
     local wbFilter = {}
     local wbRayParams = RaycastParams.new()
@@ -3835,7 +3836,14 @@ end
             if origin ~= origin or dir ~= dir then return false end
             local mag = dir.Magnitude
             if mag < 0.05 then return false end
-            if mag < 3.5 then
+            if silentState.isWestbound then
+                if mag < 35 then
+                    local t = silentState.target
+                    if not isPartValid(t) or (t.Position - origin).Magnitude > max(mag * 1.8, 14) then
+                        return false
+                    end
+                end
+            elseif mag < 3.5 then
                 local t = silentState.target
                 if not isPartValid(t) or (t.Position - origin).Magnitude > 12 then
                     return false
@@ -4088,10 +4096,11 @@ end
             local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, origin)
             if not (tPos and tPart) then return nil, false end
 
-            local isMB = (A.SilentMagicBullet == true)
-            local isWB = (A.SilentWallbang == true) or isMB
-            local isHitscan = ((A.BulletSpeed or 0) <= 10)
-            local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and isHitscan)
+            local shortStep = silentState.isWestbound and (dir.Magnitude < 35)
+            local isMB = (not shortStep) and (A.SilentMagicBullet == true)
+            local isWB = (not shortStep) and ((A.SilentWallbang == true) or isMB)
+            local isHitscan = (not shortStep) and ((A.BulletSpeed or 0) <= 10)
+            local useSnap = (not shortStep) and (isWB or ((A.SilentLongRangeSnap ~= false) and isHitscan))
             local rawPos = basePos or tPart.Position
             local aimPos = isMB and tPart.Position or tPos
             local delta = aimPos - origin
@@ -4139,7 +4148,7 @@ end
             else
                 local startOff = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
                 local castOrigin = (startOff > 0) and (origin + u * startOff) or origin
-                local rayLen = min(14990, max(dir.Magnitude, targetDist - startOff + 16))
+                local rayLen = shortStep and min(max(dir.Magnitude * 1.6, 18), targetDist + 6) or min(14990, max(dir.Magnitude, targetDist - startOff + 16))
                 if ncMethod and setNCM then setNCM(ncMethod) end
                 local res = (params ~= nil) and castFn(ws, castOrigin, u * rayLen, params) or castFn(ws, castOrigin, u * rayLen)
                 local hitTarget = res ~= nil and isHitOnTarget(res.Instance, tPart, targetChar)
@@ -4191,10 +4200,11 @@ end
             local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, ray.Origin)
             if not (tPos and tPart) then return false end
 
-            local isMB = (A.SilentMagicBullet == true)
-            local isWB = (A.SilentWallbang == true) or isMB
-            local isHitscan = ((A.BulletSpeed or 0) <= 10)
-            local useSnap = isWB or ((A.SilentLongRangeSnap ~= false) and isHitscan)
+            local shortStep = silentState.isWestbound and (ray.Direction.Magnitude < 35)
+            local isMB = (not shortStep) and (A.SilentMagicBullet == true)
+            local isWB = (not shortStep) and ((A.SilentWallbang == true) or isMB)
+            local isHitscan = (not shortStep) and ((A.BulletSpeed or 0) <= 10)
+            local useSnap = (not shortStep) and (isWB or ((A.SilentLongRangeSnap ~= false) and isHitscan))
             local rawPos = basePos or tPart.Position
             local aimPos = isMB and tPart.Position or tPos
             local d = aimPos - ray.Origin
@@ -4236,7 +4246,8 @@ end
             end
 
             local off1 = (useSnap and targetDist > 14500) and (targetDist - 14000) or 0
-            local hp, hpos, hn, hm = callLegacy(Ray.new(ray.Origin + u * off1, u * min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16))))
+            local findLen = shortStep and min(max(ray.Direction.Magnitude * 1.6, 18), targetDist + 6) or min(14990, max(ray.Direction.Magnitude, targetDist - off1 + 16))
+            local hp, hpos, hn, hm = callLegacy(Ray.new(ray.Origin + u * off1, u * findLen))
             local hitTarget = isHitOnTarget(hp, tPart, targetChar)
             local isShootingNow = visState.m1Down or visState.autoHeldM1 or (clock() - max(visState.lastShotAt or 0, visState.lastFireInput or 0)) <= 0.25
             if (not hitTarget) and useSnap and isShootingNow then
@@ -4387,7 +4398,7 @@ end
                 if A and methodAllows(A, "cam") and typeof(origRay) == "Ray" then
                     local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, origRay.Origin)
                     if tPos and tPart then
-                        if A.SilentMagicBullet then
+                        if A.SilentMagicBullet and not silentState.isWestbound then
                             local spOrig, spDir = findMagicClearOrigin(origRay.Origin, tPart, targetChar, A, basePos)
                             return Ray.new(spOrig, spDir)
                         end
@@ -4407,6 +4418,13 @@ end
                     return oldNC(self, ...)
                 end
                 local m = getNCM and getNCM() or ""
+                local cpEv = Module._cpEvent
+                if cpEv and rawequal(self, cpEv) and (m == "FireServer" or m == "fireServer") then
+                    local obs = Module._cpObserver
+                    if type(obs) == "function" then
+                        pcall(obs, ...)
+                    end
+                end
                 if visState.autoHeldM1 and rawequal(self, UIS) then
                     if m == "IsMouseButtonPressed" or m == "isMouseButtonPressed" then
                         local btn = ...
@@ -4485,7 +4503,7 @@ end
                     if A and methodAllows(A, "cam") and typeof(origRay) == "Ray" then
                         local tPos, tPart, targetChar, basePos = safeGetSilentTarget(A, origRay.Origin)
                         if tPos and tPart then
-                            if A.SilentMagicBullet then
+                            if A.SilentMagicBullet and not silentState.isWestbound then
                                 local spOrig, spDir = findMagicClearOrigin(origRay.Origin, tPart, targetChar, A, basePos)
                                 return Ray.new(spOrig, spDir)
                             end
@@ -4514,7 +4532,7 @@ end
                                 if key == "Target" or key == "target" then
                                     return tPart
                                 end
-                                local isMB = (A.SilentMagicBullet == true)
+                                local isMB = (A.SilentMagicBullet == true) and not silentState.isWestbound
                                 local spawnPos, dir, aimPt
                                 if isMB then
                                     spawnPos, dir, aimPt = findMagicClearOrigin(silentState.camPos, tPart, targetChar, A, basePos)
@@ -5100,6 +5118,7 @@ end
         local aimActive = aimEnabled and (not blocked) and isAimKeyActive(A)
         local silentActive = silentEnabled and (not blocked) and isSilentKeyActive(A)
         local isWb = (Westbound and Westbound.isSupported and Westbound.isSupported()) == true
+        silentState.isWestbound = isWb
         local spreadRayOn = (not isWb) and noSpreadEnabled and (W and W.NoSpreadRays ~= false) and (not blocked)
         silentState.spreadRays = spreadRayOn
 
@@ -5474,6 +5493,8 @@ end
         ensureRecoilBound(false)
         restoreRapidTools()
         if isUnloaded or cleaned then
+            Module._cpEvent = nil
+            Module._cpObserver = nil
             restoreSilentHooks()
         end
     end
@@ -5488,6 +5509,9 @@ end
         toggleSilentState = toggleSilentState,
         toggleTriggerState = toggleTriggerState,
         cleanup = cleanup,
+        ensureObserverHook = function()
+            return ensureSilentHooks(false)
+        end,
         resetWeaponMods = function()
             restoreRapidTools()
         end,
