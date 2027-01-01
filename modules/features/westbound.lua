@@ -113,8 +113,18 @@ local Westbound = (function()
         if (now - useAmmoTriedAt) < 2.0 then return nil end
         useAmmoTriedAt = now
         local gsFolder = getGS()
+        if gsFolder then
+            local events = gsFolder:FindFirstChild("Events")
+            if events then
+                local ev = events:FindFirstChild("UseAmmo") or events:FindFirstChild("useAmmoEvent")
+                if ev and ev:IsA("RemoteEvent") then
+                    useAmmoEventCache = ev
+                    return ev
+                end
+            end
+        end
         if rsCache then
-            local ev = rsCache:FindFirstChild("useAmmoEvent", true)
+            local ev = rsCache:FindFirstChild("UseAmmo", true) or rsCache:FindFirstChild("useAmmoEvent", true)
             if ev and ev:IsA("RemoteEvent") then
                 useAmmoEventCache = ev
                 return ev
@@ -125,7 +135,7 @@ local Westbound = (function()
         local reqFn = getReqFn()
         if gvMod and gvMod:IsA("ModuleScript") and reqFn then
             local ok, gv = pcall(reqFn, gvMod)
-            local ev = ok and type(gv) == "table" and type(gv.Events) == "table" and gv.Events.useAmmoEvent
+            local ev = ok and type(gv) == "table" and type(gv.Events) == "table" and (gv.Events.useAmmoEvent or gv.Events.UseAmmo)
             if typeof(ev) == "Instance" and ev:IsA("RemoteEvent") then
                 useAmmoEventCache = ev
                 return ev
@@ -283,16 +293,13 @@ local Westbound = (function()
     local function prepDynamitePart(part)
         if typeof(part) ~= "Instance" or not part.Parent then return end
         pcall(function()
-            for _, ch in ipairs(part:GetChildren()) do
-                if ch:IsA("RopeConstraint") or ch:IsA("SpringConstraint") or ch.Name == "DynamiteWeld" then
-                    if ch:IsA("Constraint") or ch:IsA("JointInstance") then
-                        ch.Enabled = false
-                    end
-                    safeDestroy(ch)
+            local weld = part:FindFirstChild("DynamiteWeld")
+            if weld and (weld:IsA("Weld") or weld:IsA("WeldConstraint") or weld:IsA("JointInstance") or weld:IsA("Constraint")) then
+                if weld.Enabled then
+                    weld.Enabled = false
                 end
             end
             part.CanCollide = false
-            part.Massless = true
         end)
     end
 
@@ -362,15 +369,11 @@ local Westbound = (function()
         wsDynConn = workspace.ChildAdded:Connect(function(ch)
             if isUnloaded or not hasAnyDynModEnabled(cfg().Westbound) then return end
             if ch.Name == "DynamitePart" then
-                local lpChar = LP and (getChar(LP) or LP.Character)
-                registerWorkspaceDynamite(ch, cfg().Westbound, lpChar)
-                if not myThrownDynamites[ch] then
-                    task.defer(function()
-                        if isUnloaded or not ch.Parent then return end
-                        local dChar = LP and (getChar(LP) or LP.Character)
-                        registerWorkspaceDynamite(ch, cfg().Westbound, dChar)
-                    end)
-                end
+                task.defer(function()
+                    if isUnloaded or not ch.Parent then return end
+                    local lpChar = LP and (getChar(LP) or LP.Character)
+                    registerWorkspaceDynamite(ch, cfg().Westbound, lpChar)
+                end)
             end
         end)
         wsDynRemConn = workspace.ChildRemoved:Connect(function(ch)
@@ -707,7 +710,7 @@ local Westbound = (function()
                 trackedDynamites[part] = nil
             elseif part.Parent == workspace then
                 if W.DynMagnet then
-                    if (not info.prepped) or ((now - (info.spawnedAt or 0)) < 0.35 and (part:FindFirstChildOfClass("RopeConstraint") or part:FindFirstChild("DynamiteWeld"))) then
+                    if (not info.prepped) or ((now - (info.spawnedAt or 0)) < 0.4) then
                         prepDynamitePart(part)
                         info.prepped = true
                     end
@@ -723,7 +726,6 @@ local Westbound = (function()
                         pcall(function() tgtVel = tgt.AssemblyLinearVelocity end)
                         pcall(function()
                             part.CanCollide = false
-                            part.Massless = true
                             part.CFrame = tgt.CFrame * offset
                             part.AssemblyLinearVelocity = tgtVel
                             part.AssemblyAngularVelocity = v3(0, 0, 0)
@@ -900,19 +902,31 @@ local Westbound = (function()
                             end
                         end
 
-                        prepDynamitePart(part)
-                        trackedDynamites[part].prepped = true
                         pcall(function()
+                            local att0 = part:FindFirstChild("Attachment")
+                            local rootAtt = hrp and hrp:FindFirstChild("RootRigAttachment")
+                            if att0 and rootAtt and not part:FindFirstChildOfClass("RopeConstraint") then
+                                local rope = Instance.new("RopeConstraint")
+                                rope.Attachment0 = att0
+                                rope.Attachment1 = rootAtt
+                                rope.Length = 10000
+                                rope.Visible = false
+                                rope.Parent = part
+                            end
                             part.Parent = workspace
+                            part.CanCollide = false
+                            local weld = part:FindFirstChild("DynamiteWeld")
+                            if weld then weld.Enabled = false end
                             if dropCF then
                                 part.CFrame = dropCF
                                 part.AssemblyLinearVelocity = v3(0, 0, 0)
                                 part.AssemblyAngularVelocity = v3(0, 0, 0)
                             end
                         end)
-                        syncDynHeartbeat(cW)
                         pcall(function() func:InvokeServer("Throw") end)
                         prepDynamitePart(part)
+                        trackedDynamites[part].prepped = true
+                        syncDynHeartbeat(cW)
                         if not clearNativeDynRef(dynTool, part) then
                             clearedAll = false
                         end

@@ -47,7 +47,7 @@ do
     CUR_GROUP = "Динамит (BIG Dynamite)"
     local wbd = Tabs.Westbound:AddLeftGroupbox("Динамит (BIG Dynamite)")
     addToggle(wbd, "WbDynMagnet", "Липучий магнит динамита (Sticky Bomb)", { "Westbound", "DynMagnet" },
-        "Намертво приклеивает брошенный тобой DynamitePart к груди/телу выбранной цели — игрока или животного (отключает RopeConstraint и удерживает до взрыва).",
+        "Намертво приклеивает брошенный тобой DynamitePart к груди/телу выбранной цели — игрока или животного (удерживает на цели на каждом кадре вплоть до взрыва).",
         function(v)
             if not v then Westbound.reset() end
         end)
